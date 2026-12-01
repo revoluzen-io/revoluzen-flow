@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-30T16:27:33.141080+00:00",
+  "generated_at": "2026-12-01T23:22:47.160155+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "b8317409d2e5f7023824f0936b56f2ba8e559f4b56126db014a335e9f6e6346e",
+      "fingerprint": "0571173f80d07d43d7216fc66f653b865f88df2c8ae5d73a43554bd3426109ce",
       "kind": "spec",
-      "observed": "b8317409d2e5",
-      "pinned": "48609ae9b7e2",
+      "observed": "0571173f80d0",
+      "pinned": "b8317409d2e5",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
@@ -21,12 +21,12 @@
     },
     {
       "connector_id": "github",
-      "fingerprint": "d84f59f8b6bbcba620ffd5a7946131fc1d23927e26e4bf1540612a93e906626a",
+      "fingerprint": "3e5eacfcf42dfe57a75629a4da1a4b1b42a4d7e4c3b278cb9f62596b42fbc57f",
       "kind": "spec",
-      "observed": "d84f59f8b6bb",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "3e5eacfcf42d",
+      "pinned": "d84f59f8b6bb",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "intercom",
