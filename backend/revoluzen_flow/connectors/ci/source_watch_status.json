@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-01T23:22:47.160155+00:00",
+  "generated_at": "2026-12-10T20:29:24.015481+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "0571173f80d07d43d7216fc66f653b865f88df2c8ae5d73a43554bd3426109ce",
+      "fingerprint": "39fd34ca0cb169f322a7152a4c5159b4fcb8f3e50a9cefaa31442a1470e71ebc",
       "kind": "spec",
-      "observed": "0571173f80d0",
-      "pinned": "b8317409d2e5",
+      "observed": "39fd34ca0cb1",
+      "pinned": "0571173f80d0",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
@@ -21,39 +21,39 @@
     },
     {
       "connector_id": "github",
-      "fingerprint": "3e5eacfcf42dfe57a75629a4da1a4b1b42a4d7e4c3b278cb9f62596b42fbc57f",
+      "fingerprint": "2416877efde6bf2f16ef36f90bc1694feb9c30c524255f1d75e42c90746f6ff5",
       "kind": "spec",
-      "observed": "3e5eacfcf42d",
-      "pinned": "d84f59f8b6bb",
+      "observed": "2416877efde6",
+      "pinned": "3e5eacfcf42d",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "intercom",
-      "fingerprint": "89c0eea72d9c894201d5e95ed44093d18eb489a1597e0e435280da3ad5736705",
+      "fingerprint": "6fca143002c34df1a4468e69df25d06730cf96106e8c4142bc75ae22cb4f6067",
       "kind": "spec",
-      "observed": "89c0eea72d9c",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "6fca143002c3",
+      "pinned": "89c0eea72d9c",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "mailchimp",
-      "fingerprint": "50ec8046a0ab47064a842f92b6268c1966a009f21f8fe023f3a123399bf8e938",
+      "fingerprint": "ded464785faab189408c6e84a892375938fe0c9d50ae3292a83503d4bfa58074",
       "kind": "spec",
-      "observed": "50ec8046a0ab",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "ded464785faa",
+      "pinned": "50ec8046a0ab",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "pagerduty",
-      "fingerprint": "691b9534e0e77336f5277307c06eca63acf8043f4a30d5fe352f4d235d8e7c18",
+      "fingerprint": "cca2908798ba4ab993304d404406977ff9f021816bd1fcaef0a0d7a2c66c3a7e",
       "kind": "spec",
-      "observed": "691b9534e0e7",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "cca2908798ba",
+      "pinned": "691b9534e0e7",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "slack_api",
@@ -75,12 +75,12 @@
     },
     {
       "connector_id": "twilio",
-      "fingerprint": "f5efc0ed7078b035f675e04aa2774eaea43a0606c1d699b1fd35759258e5ddc6",
+      "fingerprint": "8f8e40c6f0e3c9bda98cacb0610316ac2f86ceb5ef4cb68486bb2f6c99e37f3b",
       "kind": "spec",
-      "observed": "f5efc0ed7078",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "8f8e40c6f0e3",
+      "pinned": "f5efc0ed7078",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     }
   ],
   "unwatched": [

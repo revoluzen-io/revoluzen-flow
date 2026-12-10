@@ -1,20 +1,20 @@
 {
   "connectors": {
     "asana": {
-      "spec_sha256": "0571173f80d07d43d7216fc66f653b865f88df2c8ae5d73a43554bd3426109ce"
+      "spec_sha256": "39fd34ca0cb169f322a7152a4c5159b4fcb8f3e50a9cefaa31442a1470e71ebc"
     },
     "github": {
       "api_version": "2026-03-10",
-      "spec_sha256": "3e5eacfcf42dfe57a75629a4da1a4b1b42a4d7e4c3b278cb9f62596b42fbc57f"
+      "spec_sha256": "2416877efde6bf2f16ef36f90bc1694feb9c30c524255f1d75e42c90746f6ff5"
     },
     "intercom": {
-      "spec_sha256": "89c0eea72d9c894201d5e95ed44093d18eb489a1597e0e435280da3ad5736705"
+      "spec_sha256": "6fca143002c34df1a4468e69df25d06730cf96106e8c4142bc75ae22cb4f6067"
     },
     "mailchimp": {
-      "spec_sha256": "50ec8046a0ab47064a842f92b6268c1966a009f21f8fe023f3a123399bf8e938"
+      "spec_sha256": "ded464785faab189408c6e84a892375938fe0c9d50ae3292a83503d4bfa58074"
     },
     "pagerduty": {
-      "spec_sha256": "691b9534e0e77336f5277307c06eca63acf8043f4a30d5fe352f4d235d8e7c18"
+      "spec_sha256": "cca2908798ba4ab993304d404406977ff9f021816bd1fcaef0a0d7a2c66c3a7e"
     },
     "slack_api": {
       "spec_sha256": "742a5c977180a829df8767cf57bc417d99b3713583aee83741efb9c08ca731e7"
@@ -23,8 +23,8 @@
       "spec_sha256": "7cff4cc46d0654101a36a3302f7544640f5f73e4f3cad6f264f0e23c19fa1776"
     },
     "twilio": {
-      "spec_sha256": "f5efc0ed7078b035f675e04aa2774eaea43a0606c1d699b1fd35759258e5ddc6"
+      "spec_sha256": "8f8e40c6f0e3c9bda98cacb0610316ac2f86ceb5ef4cb68486bb2f6c99e37f3b"
     }
   },
-  "updated_at": "2026-12-01T23:22:47.160155+00:00"
+  "updated_at": "2026-12-10T20:29:24.015481+00:00"
 }
