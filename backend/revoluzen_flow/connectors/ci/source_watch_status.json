@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-11T21:38:20.587107+00:00",
+  "generated_at": "2026-12-12T20:19:41.427711+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "88737a21ea4cb4fc56822a3be86d37601d780bf68383f974be357ae553dc91dd",
+      "fingerprint": "9468a38571551208f2f8ff5caa734b364cc6188a2982e074114a24927edb3dda",
       "kind": "spec",
-      "observed": "88737a21ea4c",
-      "pinned": "39fd34ca0cb1",
+      "observed": "9468a3857155",
+      "pinned": "88737a21ea4c",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
@@ -24,9 +24,9 @@
       "fingerprint": "9d7042f31b6b3a52eb271a15c7ccba0e9422efb2cbd1cc3c0696023c11a90de5",
       "kind": "spec",
       "observed": "9d7042f31b6b",
-      "pinned": "2416877efde6",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "intercom",
@@ -51,9 +51,9 @@
       "fingerprint": "5d94888ecd300f142e6978f2983008d8da79f5731912d29e590d100abb5d2408",
       "kind": "spec",
       "observed": "5d94888ecd30",
-      "pinned": "cca2908798ba",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "slack_api",
