@@ -1,14 +1,14 @@
 {
-  "generated_at": "2026-12-13T19:39:45.185376+00:00",
+  "generated_at": "2026-12-14T21:53:53.818587+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "9468a38571551208f2f8ff5caa734b364cc6188a2982e074114a24927edb3dda",
+      "fingerprint": "c7d9e9b901e9cde5b50845564675ffdbe9ca679a61c645119d19549430208891",
       "kind": "spec",
-      "observed": "9468a3857155",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "c7d9e9b901e9",
+      "pinned": "9468a3857155",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "github",
@@ -21,12 +21,12 @@
     },
     {
       "connector_id": "github",
-      "fingerprint": "9d7042f31b6b3a52eb271a15c7ccba0e9422efb2cbd1cc3c0696023c11a90de5",
+      "fingerprint": "827e2ce88350f7fc82b6f349f44aba2ac9cc07da6f691381ebd397b98deea318",
       "kind": "spec",
-      "observed": "9d7042f31b6b",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "827e2ce88350",
+      "pinned": "9d7042f31b6b",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "intercom",
@@ -39,12 +39,12 @@
     },
     {
       "connector_id": "mailchimp",
-      "fingerprint": "ded464785faab189408c6e84a892375938fe0c9d50ae3292a83503d4bfa58074",
+      "fingerprint": "b64e09153d9ba6c7c9ff04da25b3b6408270247fce953a3f0e4bd4640dd7ecf7",
       "kind": "spec",
-      "observed": "ded464785faa",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "b64e09153d9b",
+      "pinned": "ded464785faa",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "pagerduty",
