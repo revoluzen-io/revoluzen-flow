@@ -5,7 +5,7 @@
     },
     "github": {
       "api_version": "2026-03-10",
-      "spec_sha256": "a54061a52047c09ab600de66e8c5a2705ebecc6b6682439883126f0d1babbd65"
+      "spec_sha256": "cc54084922b85d95ea2415463f22caf84dc7cd54c7aaa9f515a6a0b3571dfc19"
     },
     "intercom": {
       "spec_sha256": "e919d276f07425fdead7ca96ae33060fd4a3fcd39c00ddc051b5aa7b7fc89209"
@@ -26,5 +26,5 @@
       "spec_sha256": "8f8e40c6f0e3c9bda98cacb0610316ac2f86ceb5ef4cb68486bb2f6c99e37f3b"
     }
   },
-  "updated_at": "2026-12-16T00:52:35.138673+00:00"
+  "updated_at": "2026-12-16T15:44:42.736865+00:00"
 }

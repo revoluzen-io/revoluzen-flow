@@ -1,14 +1,14 @@
 {
-  "generated_at": "2026-12-16T00:52:35.138673+00:00",
+  "generated_at": "2026-12-16T15:44:42.736865+00:00",
   "signals": [
     {
       "connector_id": "asana",
       "fingerprint": "c58766ccd9d1d8a1bd107a3b701aa0611f4e3afd32be17d23d96f8568cd74572",
       "kind": "spec",
       "observed": "c58766ccd9d1",
-      "pinned": "c7d9e9b901e9",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "github",
@@ -21,10 +21,10 @@
     },
     {
       "connector_id": "github",
-      "fingerprint": "a54061a52047c09ab600de66e8c5a2705ebecc6b6682439883126f0d1babbd65",
+      "fingerprint": "cc54084922b85d95ea2415463f22caf84dc7cd54c7aaa9f515a6a0b3571dfc19",
       "kind": "spec",
-      "observed": "a54061a52047",
-      "pinned": "827e2ce88350",
+      "observed": "cc54084922b8",
+      "pinned": "a54061a52047",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
@@ -33,9 +33,9 @@
       "fingerprint": "e919d276f07425fdead7ca96ae33060fd4a3fcd39c00ddc051b5aa7b7fc89209",
       "kind": "spec",
       "observed": "e919d276f074",
-      "pinned": "6fca143002c3",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "mailchimp",
