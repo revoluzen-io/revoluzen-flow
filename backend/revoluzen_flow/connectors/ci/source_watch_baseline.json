@@ -1,14 +1,14 @@
 {
   "connectors": {
     "asana": {
-      "spec_sha256": "c7d9e9b901e9cde5b50845564675ffdbe9ca679a61c645119d19549430208891"
+      "spec_sha256": "c58766ccd9d1d8a1bd107a3b701aa0611f4e3afd32be17d23d96f8568cd74572"
     },
     "github": {
       "api_version": "2026-03-10",
-      "spec_sha256": "827e2ce88350f7fc82b6f349f44aba2ac9cc07da6f691381ebd397b98deea318"
+      "spec_sha256": "a54061a52047c09ab600de66e8c5a2705ebecc6b6682439883126f0d1babbd65"
     },
     "intercom": {
-      "spec_sha256": "6fca143002c34df1a4468e69df25d06730cf96106e8c4142bc75ae22cb4f6067"
+      "spec_sha256": "e919d276f07425fdead7ca96ae33060fd4a3fcd39c00ddc051b5aa7b7fc89209"
     },
     "mailchimp": {
       "spec_sha256": "b64e09153d9ba6c7c9ff04da25b3b6408270247fce953a3f0e4bd4640dd7ecf7"
@@ -26,5 +26,5 @@
       "spec_sha256": "8f8e40c6f0e3c9bda98cacb0610316ac2f86ceb5ef4cb68486bb2f6c99e37f3b"
     }
   },
-  "updated_at": "2026-12-14T21:53:53.818587+00:00"
+  "updated_at": "2026-12-16T00:52:35.138673+00:00"
 }

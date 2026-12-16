@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-14T21:53:53.818587+00:00",
+  "generated_at": "2026-12-16T00:52:35.138673+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "c7d9e9b901e9cde5b50845564675ffdbe9ca679a61c645119d19549430208891",
+      "fingerprint": "c58766ccd9d1d8a1bd107a3b701aa0611f4e3afd32be17d23d96f8568cd74572",
       "kind": "spec",
-      "observed": "c7d9e9b901e9",
-      "pinned": "9468a3857155",
+      "observed": "c58766ccd9d1",
+      "pinned": "c7d9e9b901e9",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
@@ -21,30 +21,30 @@
     },
     {
       "connector_id": "github",
-      "fingerprint": "827e2ce88350f7fc82b6f349f44aba2ac9cc07da6f691381ebd397b98deea318",
+      "fingerprint": "a54061a52047c09ab600de66e8c5a2705ebecc6b6682439883126f0d1babbd65",
       "kind": "spec",
-      "observed": "827e2ce88350",
-      "pinned": "9d7042f31b6b",
+      "observed": "a54061a52047",
+      "pinned": "827e2ce88350",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "intercom",
-      "fingerprint": "6fca143002c34df1a4468e69df25d06730cf96106e8c4142bc75ae22cb4f6067",
+      "fingerprint": "e919d276f07425fdead7ca96ae33060fd4a3fcd39c00ddc051b5aa7b7fc89209",
       "kind": "spec",
-      "observed": "6fca143002c3",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "e919d276f074",
+      "pinned": "6fca143002c3",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "mailchimp",
       "fingerprint": "b64e09153d9ba6c7c9ff04da25b3b6408270247fce953a3f0e4bd4640dd7ecf7",
       "kind": "spec",
       "observed": "b64e09153d9b",
-      "pinned": "ded464785faa",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "pagerduty",
