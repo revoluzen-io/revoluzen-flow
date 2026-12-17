@@ -1,30 +1,30 @@
 {
-  "generated_at": "2026-12-16T15:44:42.736865+00:00",
+  "generated_at": "2026-12-17T11:23:05.948090+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "c58766ccd9d1d8a1bd107a3b701aa0611f4e3afd32be17d23d96f8568cd74572",
+      "fingerprint": "16556b0fe6b2b0a49681515801a4662cca16fab3ba8632b34169b82f6a4ddaa1",
       "kind": "spec",
-      "observed": "c58766ccd9d1",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "16556b0fe6b2",
+      "pinned": "c58766ccd9d1",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "github",
       "fingerprint": null,
-      "kind": "api_version",
-      "observed": "2026-03-10",
-      "pinned": "2022-11-28",
+      "kind": "probe_error",
+      "observed": null,
+      "pinned": null,
       "severity": "warn",
-      "summary": "vendor has released API version '2026-03-10'; this connector pins '2022-11-28', which is still supported"
+      "summary": "version probe failed: HTTPError: HTTP Error 403: rate limit exceeded"
     },
     {
       "connector_id": "github",
-      "fingerprint": "cc54084922b85d95ea2415463f22caf84dc7cd54c7aaa9f515a6a0b3571dfc19",
+      "fingerprint": "95d7f839c076b8cf60aff9b9718b5b0f9c8103a6f9c2bc406dcf7668db12223d",
       "kind": "spec",
-      "observed": "cc54084922b8",
-      "pinned": "a54061a52047",
+      "observed": "95d7f839c076",
+      "pinned": "cc54084922b8",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
