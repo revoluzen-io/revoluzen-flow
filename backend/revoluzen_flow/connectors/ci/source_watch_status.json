@@ -1,14 +1,14 @@
 {
-  "generated_at": "2026-12-19T10:25:47.393634+00:00",
+  "generated_at": "2026-12-20T10:32:06.136360+00:00",
   "signals": [
     {
       "connector_id": "asana",
       "fingerprint": "c58f3effacab0f9e1aaeb23ce279b06bedef3411a5651b7fbb8646d3dd515ecc",
       "kind": "spec",
       "observed": "c58f3effacab",
-      "pinned": "be071c903e04",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "github",
@@ -24,9 +24,9 @@
       "fingerprint": "fa4e89b4a2a9f465c143fbd1f364c117748f6cd75931dfbbd33207383d4c9f9b",
       "kind": "spec",
       "observed": "fa4e89b4a2a9",
-      "pinned": "c6a9be5da106",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "intercom",
