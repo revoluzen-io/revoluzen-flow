@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T10:32:06.136360+00:00",
+  "generated_at": "2026-12-21T12:31:04.284768+00:00",
   "signals": [
     {
       "connector_id": "asana",
@@ -13,20 +13,20 @@
     {
       "connector_id": "github",
       "fingerprint": null,
-      "kind": "api_version",
-      "observed": "2026-03-10",
-      "pinned": "2022-11-28",
+      "kind": "probe_error",
+      "observed": null,
+      "pinned": null,
       "severity": "warn",
-      "summary": "vendor has released API version '2026-03-10'; this connector pins '2022-11-28', which is still supported"
+      "summary": "version probe failed: SsrfBlockedError: Host api.github.com resolves to 127.0.0.2 which is blocked (private/loopback/link-local/multicast/reserved). Set REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE=1 to allow internal-network targets in trusted deployments."
     },
     {
       "connector_id": "github",
-      "fingerprint": "fa4e89b4a2a9f465c143fbd1f364c117748f6cd75931dfbbd33207383d4c9f9b",
+      "fingerprint": "fe93cb8907323625ff0f37aae21f06d48517751fa001a9a551e4839e9868cfc9",
       "kind": "spec",
-      "observed": "fa4e89b4a2a9",
-      "pinned": null,
-      "severity": "info",
-      "summary": "spec unchanged"
+      "observed": "fe93cb890732",
+      "pinned": "fa4e89b4a2a9",
+      "severity": "warn",
+      "summary": "vendor's published API spec changed since the last run"
     },
     {
       "connector_id": "intercom",
