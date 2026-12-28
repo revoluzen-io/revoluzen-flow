@@ -5,15 +5,15 @@
       "failed": 0,
       "manifest_sha256": "be11fec817b3d2914179d5417c7771625881ce119fea7908f22fdcd4a26f302c",
       "passed": 7,
-      "run_at": "2026-12-28T10:05:49.132059+00:00"
+      "run_at": "2026-12-28T10:53:43.696636+00:00"
     },
     "github": {
       "cat_level": "verified",
       "failed": 0,
       "manifest_sha256": "606b9ae470d3afe95d535a97e3095b3f6e6eb005b4f5bb148f5e550fa6c0a9a0",
       "passed": 4,
-      "run_at": "2026-12-28T10:05:49.138173+00:00"
+      "run_at": "2026-12-28T10:53:43.701432+00:00"
     }
   },
-  "generated_at": "2026-12-28T10:05:49.138698+00:00"
+  "generated_at": "2026-12-28T10:53:43.701893+00:00"
 }
