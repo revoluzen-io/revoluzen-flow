@@ -3,17 +3,17 @@
     "elasticsearch": {
       "cat_level": "verified",
       "failed": 0,
-      "manifest_sha256": "abe87119f178cf1aa97b9e6cf5f2aa7d4deff9839eba7ecaf6dc788fa9b68a88",
+      "manifest_sha256": "be11fec817b3d2914179d5417c7771625881ce119fea7908f22fdcd4a26f302c",
       "passed": 7,
-      "run_at": "2026-12-24T09:53:20.415740+00:00"
+      "run_at": "2026-12-28T10:05:49.132059+00:00"
     },
     "github": {
       "cat_level": "verified",
       "failed": 0,
-      "manifest_sha256": "6178648d5d62ddb15f680173e51ade6a7b13b243944b1bfecff416893fd9d6b2",
+      "manifest_sha256": "606b9ae470d3afe95d535a97e3095b3f6e6eb005b4f5bb148f5e550fa6c0a9a0",
       "passed": 4,
-      "run_at": "2026-12-24T09:53:20.420303+00:00"
+      "run_at": "2026-12-28T10:05:49.138173+00:00"
     }
   },
-  "generated_at": "2026-12-24T09:53:20.420747+00:00"
+  "generated_at": "2026-12-28T10:05:49.138698+00:00"
 }
