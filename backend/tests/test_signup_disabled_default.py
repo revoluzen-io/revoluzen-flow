@@ -1,5 +1,6 @@
 """Revoluzen Flow is a single-operator install: self-service registration is OFF
-by default and an operator opts in via Admin -> Security.
+by default. Only an Enterprise licence lets an operator turn it on; the free
+edition is one account per install (test_free_edition_single_account.py).
 
 Two things had to change to make that true, and both are pinned here:
   1. `_read_signup_policy()` must DEFAULT to allow_self_registration=False.
@@ -45,9 +46,18 @@ def test_signup_policy_defaults_off(monkeypatch):
     assert policy["first_user_bootstrap"] is False
 
 
-def test_signup_policy_honors_explicit_enable(monkeypatch):
+class _EnterpriseLicence:
+    is_plus = True
+    tier = "enterprise"
+    seats = 1000
+
+
+def test_signup_policy_honors_explicit_enable_only_with_a_licence(monkeypatch):
     monkeypatch.setitem(app_state, "db", _ExplicitEnableDB())
     monkeypatch.setitem(app_state, "user_store", _OneUserStore())
+    monkeypatch.setitem(app_state, "license_manager", None)
+    assert auth._read_signup_policy()["allow_self_registration"] is False
+    monkeypatch.setitem(app_state, "license_manager", _EnterpriseLicence())
     assert auth._read_signup_policy()["allow_self_registration"] is True
 
 

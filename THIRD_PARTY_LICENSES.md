@@ -1,8 +1,8 @@
 # Third-Party Licenses - Revoluzen Flow
 
-`Revoluzen Flow` v1.0.1 bundles the open-source components listed below. Each remains under its own license; this file is provided for attribution and license compliance.
+`Revoluzen Flow` v1.1.0 bundles the open-source components listed below. Each remains under its own license; this file is provided for attribution and license compliance.
 
-Generated 2026-11-11 from installed package metadata (Python: `importlib.metadata`; npm: `package-lock.json`, redistributed / non-dev dependencies only). Regenerate with `scripts/gen_third_party_licenses.py`.
+Generated 2026-12-28 from installed package metadata (Python: `importlib.metadata`; npm: `package-lock.json`, redistributed / non-dev dependencies only). Regenerate with `scripts/gen_third_party_licenses.py`.
 
 - Python packages: **104**
 - npm packages (bundled): **27**

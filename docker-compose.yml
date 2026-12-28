@@ -32,7 +32,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: revoluzen/flow:${REVOLUZEN_FLOW_IMAGE_TAG:-1.0.1}
+    image: revoluzen/flow:${REVOLUZEN_FLOW_IMAGE_TAG:-1.1.0}
     container_name: revoluzen-flow
     restart: unless-stopped
     ports:

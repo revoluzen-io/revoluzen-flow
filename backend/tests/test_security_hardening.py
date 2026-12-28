@@ -101,9 +101,12 @@ class TestSsrfGuard:
         with pytest.raises(SsrfBlockedError):
             self._check("http://example.com/" + "A" * 3000)
 
-    def test_allows_public_https(self):
-        # Real public host that resolves. Don't actually fetch — just
-        # confirm the policy check passes.
+    def test_allows_public_https(self, monkeypatch):
+        # A public address, given here: what a name resolves to depends on the
+        # machine (a CI runner answered 127.0.0.2 for this one).
+        import socket
+        monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("140.82.112.6", port))])
         scheme, host, port = self._check("https://api.github.com/")
         assert scheme == "https"
         assert host == "api.github.com"

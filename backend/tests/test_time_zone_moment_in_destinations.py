@@ -326,11 +326,28 @@ def test_an_infinite_date_next_to_one_that_does_not_fit_is_not_lost():
     relation = conn.sql(
         "SELECT * FROM (VALUES (1, TIMESTAMPTZ '9999-12-31 23:59:59+00'), (2, 'infinity'::TIMESTAMPTZ), "
         "(3, NULL)) AS t (id, \"see\"\"n\") ORDER BY id")
-    with pytest.raises(OverflowError):
-        relation.fetchall()
+    try:  # DuckDB 2.0.1 and later return it as text
+        assert isinstance(relation.fetchall()[0][1], str)
+    except OverflowError:
+        pass
     assert fetch_rows(relation, conn) == [
         (1, datetime(9999, 12, 31, 23, 59, 59, tzinfo=timezone.utc)),
         (2, datetime.max.replace(tzinfo=timezone.utc)), (3, None)]
+
+
+def test_the_hour_that_comes_twice_is_two_moments():
+    """A merge key: both rows show 01:30 on a clock in New York."""
+    import duckdb
+    from revoluzen_flow.nodes._zoned_times import fetch_rows
+
+    conn = duckdb.connect()
+    conn.execute("SET TimeZone = 'America/New_York'")
+    rows = fetch_rows(conn.sql(
+        "SELECT * FROM (VALUES (1, TIMESTAMPTZ '2026-11-01 05:30+00'), (2, TIMESTAMPTZ '2026-11-01 06:30+00')) "
+        "AS t (id, seen) ORDER BY id"), conn)
+    assert len({row[1] for row in rows}) == 2
+    assert [row[1].isoformat() for row in rows] == ["2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00"]
+    assert [row[1].astimezone(timezone.utc).hour for row in rows] == [5, 6]
 
 
 @pytest.mark.parametrize("version, takes", [

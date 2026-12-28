@@ -39,13 +39,20 @@ def fetch_rows(relation: Any, conn: Any) -> list[tuple]:
     9999-12-31 23:59:59+00, a common "no end date", is already year 10000 on a
     server east of UTC, and fetching it failed with "date value out of range".
     That value comes in UTC, and the others in the server's time zone as always.
+    DuckDB 2.0.1 and later return it as text instead of failing.
     """
+    zoned = [str(t) == ZONED for t in relation.types]
     try:
-        return relation.fetchall()
+        rows = relation.fetchall()
     except OverflowError:
-        zoned = [str(t) == ZONED for t in relation.types]
         if not any(zoned):
             raise
+    else:
+        places = [i for i, is_zoned in enumerate(zoned) if is_zoned]
+        if not places:
+            return rows
+        if not any(isinstance(row[i], str) for row in rows for i in places):
+            return _fixed_offsets(rows, zoned)
 
     def column(name: str, is_zoned: bool) -> str:
         col = '"' + str(name).replace('"', '""') + '"'
@@ -72,7 +79,22 @@ def fetch_rows(relation: Any, conn: Any) -> list[tuple]:
         except OverflowError:
             return v
 
-    return [tuple(map(value, row, zoned)) for row in rows]
+    return _fixed_offsets([tuple(map(value, row, zoned)) for row in rows], zoned)
+
+
+def _fixed_offsets(rows: list[tuple], zoned: list[bool]) -> list[tuple]:
+    """Rows whose dates with a time zone carry their offset, not the zone's name.
+
+    DuckDB 2.0.1 and later use ``zoneinfo``. Python calls two dates of one such
+    zone equal when their clocks show the same, so 05:30 and 06:30 UTC on the
+    night the clocks go back in New York were one key, and a merge stopped.
+    """
+    def fixed(value: Any) -> Any:
+        if not has_zone(value) or isinstance(value.tzinfo, timezone):
+            return value
+        return value.replace(tzinfo=timezone(value.utcoffset()), fold=0)
+
+    return [tuple(fixed(v) if z else v for v, z in zip(row, zoned)) for row in rows]
 
 
 def time_rows(cur: Any, conn_type: str, qtable: str | None, columns: list[str], rows: list[tuple],

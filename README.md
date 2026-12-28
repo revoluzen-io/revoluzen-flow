@@ -12,7 +12,7 @@
 [![Security Scan](https://github.com/revoluzen-io/revoluzen-flow/actions/workflows/security-scan.yml/badge.svg?branch=main)](https://github.com/revoluzen-io/revoluzen-flow/actions/workflows/security-scan.yml)
 [![License](https://img.shields.io/badge/license-Apache%202.0-0b3c47?style=flat-square)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-0b3c47?style=flat-square)](pyproject.toml)
-[![Version](https://img.shields.io/badge/version-1.0.1-c9a227?style=flat-square)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-c9a227?style=flat-square)](CHANGELOG.md)
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) · [Why](#why-revoluzen-flow) · [Connectors](#connectors) · [Docs](docs/)
 
@@ -39,7 +39,7 @@ same. For Docker or a source build, see [Quick start](#quick-start).
 </div>
 
 > [!NOTE]
-> **1.0.1 stable.** The full test suite runs on **Python 3.11 and 3.13** in CI
+> **1.1.0 stable.** The full test suite runs on **Python 3.11 and 3.13** in CI
 > (3.12 is smoke-tested and sits between the two) · Docker 25+ · DuckDB 1.1.3 ·
 > Postgres 16. Install from PyPI, from source or with Docker. Linux packages
 > and prebuilt desktop installers are not published yet. See
@@ -102,7 +102,7 @@ It resolves the latest release, verifies the download against the release's
 `SHA256SUMS` and **aborts if that check fails or the file is unlisted**, installs
 to `~/.local/share/revoluzen-flow`, and links `~/.local/bin/revoluzen`. It does
 not edit your shell profile — if `~/.local/bin` is not on `PATH` it prints the
-line to add. Pin a version with `REVOLUZEN_VERSION=v1.0.1`, relocate with
+line to add. Pin a version with `REVOLUZEN_VERSION=v1.1.0`, relocate with
 `REVOLUZEN_PREFIX=/opt/rzf`.
 
 > [!NOTE]
@@ -150,12 +150,12 @@ One container is enough, but **build the image first** — `docker run` has no
 build step and would try to pull an image that isn't published yet:
 
 ```bash
-docker build -t revoluzen/flow:1.0.1 .
+docker build -t revoluzen/flow:1.1.0 .
 docker run -d --name revoluzen-flow \
   -p 8001:8001 \
   -v revoluzen_flow_data:/data \
   -e REVOLUZEN_FLOW_DATA_DIR=/data \
-  revoluzen/flow:1.0.1
+  revoluzen/flow:1.1.0
 ```
 
 </details>

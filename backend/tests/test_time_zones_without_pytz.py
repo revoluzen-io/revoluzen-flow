@@ -7,7 +7,8 @@ Such a column now travels as text with its offset when pytz is missing.
 
 Each test runs a real pipeline in its own process with pytz blocked: DuckDB
 remembers an import, so blocking it here would prove nothing once another test
-has fetched such a value. The process first checks that the block works.
+has fetched such a value. Flow looks for pytz itself, so the column travels as
+text here with every DuckDB version, also those that no longer need pytz.
 
 The PostgreSQL test needs a server and is skipped without one::
 
@@ -33,13 +34,14 @@ sys.modules["pytz"] = None  # what an install without pytz looks like
 import duckdb
 try:
     duckdb.connect().sql("SELECT TIMESTAMPTZ '2026-01-01 00:00:00+00:00'").fetchall()
-    sys.exit("pytz is not blocked, so this run would prove nothing")
-except duckdb.Error as exc:
+except duckdb.Error as exc:  # DuckDB 2.0.1 and later don't need pytz
     assert "pytz" in str(exc), exc
 
 from revoluzen_flow.engine.executor import WorkflowExecutor
 from revoluzen_flow.ir.schema import Step, StepConnection, StepType, Workflow
 from revoluzen_flow.nodes import db_source
+
+assert not db_source._has_pytz(), "pytz is not blocked, so this run would prove nothing"
 
 ROOT = sys.argv[1]
 

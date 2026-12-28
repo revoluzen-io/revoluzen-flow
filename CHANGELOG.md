@@ -10,6 +10,24 @@ follows the compatibility rules documented there.
 
 ## [Unreleased]
 
+## [1.1.0] — 2026-12-28
+
+Runs no longer lose or repeat rows without saying so, Flow Assistant can change
+the pipelines you have, and pipelines can start from a file, another pipeline or
+a signed call.
+
+**Before you upgrade,** make a copy of your data folder, then check these. Each is
+explained below:
+
+- A pipeline that was losing rows can now stop with an error that names the
+  setting to change.
+- Pre-SQL and Post-SQL saved in a Database destination start to run.
+- A condition you set on a link in the past was never saved. Set it again.
+- Dates with a time zone are now written to MySQL and SQL Server in UTC.
+- Copy Data gives a new table real column types in place of text.
+- The free edition is one account per install. Accounts that exist keep working.
+- The `deploy` command is gone from the free edition.
+
 ### Changed
 
 - Help has guides for starting a pipeline when a file arrives or after another pipeline, areas and notes on the canvas, linked SQL Servers, and checking that Flow works. Texts about features that were only planned are gone.
@@ -23,6 +41,7 @@ follows the compatibility rules documented there.
 - Flow Assistant changes a pipeline you already have: "also sort by amount", "change the filter to amount > 500". In the Editor it changes the open pipeline, with Undo; in a chat it changes the draft.
 - Flow Assistant builds pipelines from every page, not only the Editor, and reads common steps without a connected model. The draft asks for whatever a step still needs (a file, a condition, a column), offers the columns that reach the step, and lets you change, add and remove steps before you apply it.
 - The message box of Flow Assistant grows with the text on every page. Shift+Enter starts a new line.
+- Offline mode: with `REVOLUZEN_FLOW_AIR_GAPPED=1` Flow makes no outside calls of its own, such as the update check, usage data, price and model lists, model and driver downloads. Connections and AI providers you set up still work. See `docs/install/security-hardening.md`.
 - Rename Columns has "Keep the other columns", and lists the columns the step drops. It is off in saved pipelines, which run as before.
 - Streams and queues: Amazon Kinesis, Amazon SQS, Google Pub/Sub, Azure Event Hubs, MQTT, RabbitMQ, NATS JetStream and Apache Pulsar sources and destinations (RabbitMQ, Pulsar, Event Hubs and Kinesis were "Coming soon"). Logs keep each step's place; queue messages are confirmed only after the whole run succeeds and given back after a failure or a Sample run.
 - Kafka: one connection for Apache Kafka, Redpanda, Confluent Cloud, Amazon MSK (including IAM sign-in) and Azure Event Hubs' Kafka endpoint; message keys, headers and times as columns; Avro with a Schema Registry; headers and Avro on the Kafka destination; Debezium change events as change rows.
@@ -87,7 +106,8 @@ follows the compatibility rules documented there.
   - Rows already there are not changed, so new rows in UTC sit next to old ones in local time. Load the table again, or correct the old rows once, before the first run on this version. For example, for a MySQL `DATETIME` column and a Flow server in India: `UPDATE visits SET seen = CONVERT_TZ(seen, '+05:30', '+00:00')`. Where the clocks change during the year, loading again is safer. Leave a MySQL `TIMESTAMP` column alone if MySQL and the Flow server were in the same time zone: it was already right.
   - A Merge that uses such a column as a key does not find the old rows, and adds them again.
   - A query or report that expected local time in these columns now sees UTC.
-- A date with a time zone on the last day of year 9999, often used for "no end date", stopped a database write with "date value out of range" when the Flow server was east of UTC. It is written now.
+- A date with a time zone on the last day of year 9999, often used for "no end date", stopped a database write with "date value out of range" when the Flow server was east of UTC. It is written now, also with DuckDB 2.0.1, which returns such a date as text.
+- With DuckDB 2.0.1, a merge keyed on a date with a time zone could stop with "merge keys are not unique" for two moments in the hour that comes twice when the clocks go back. They are two keys now.
 - **A date without a time zone could not be written to a new SQL Server table** ("Cannot insert an explicit value into a timestamp column"). The column is now made as `DATETIME2`.
 - **The Warehouse destination could add rows to a PostgreSQL or SQL Server table only once.** The second append failed with a schema error on any column that was not text. It now appends every time, and adds new columns on SQL Server too, which also failed. On SQL Server, decimal columns in a table this step makes keep their decimals; they were rounded to whole numbers. An append is refused when the table would round or cut the values without an error: decimals into a whole-number column or one with fewer decimals, or a date with a time into a date column. **Check amounts this step has already written to SQL Server, and load a rounded table again.**
 - **MySQL tables made by Flow kept whole seconds only.** Dates and times were rounded, and a Merge or Apply changes that used one as a key added the same row again on every run. New columns are now `DATETIME(6)` and `TIME(6)`, which keep fractions of a second. A date without a time zone was a `TIMESTAMP`, which also refused dates after January 2038. Tables that already exist are not changed.
