@@ -14,6 +14,8 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentRunResponse, TraceStep } from '../api/agent';
+import type { ChatDraft } from '../ai/plannerChat';
+import type { ClarificationPayload } from '../components/agent/ClarifyCard';
 
 export interface ChatTurn {
   id: string;
@@ -23,6 +25,10 @@ export interface ChatTurn {
   liveSteps?: TraceStep[];
   liveStatus?: string;
   streaming?: boolean;
+  /** Questions the planner asked before drafting. */
+  clarification?: ClarificationPayload;
+  /** A pipeline drafted in this chat. */
+  draft?: ChatDraft;
 }
 
 /**

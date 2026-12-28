@@ -50,6 +50,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from contextlib import contextmanager
 from typing import Callable
 
 logger = logging.getLogger(__name__)
@@ -327,7 +328,39 @@ def unregister_connection_cancel(run_id: str | None, callback) -> None:
         pass
 
 
+@contextmanager
+def pass_stop_on(token, stop: Callable[[], None], every: float = 0.5):
+    """While the block runs, call ``stop`` as soon as ``token`` is cancelled.
+
+    For work that waits inside an engine: the waiting thread cannot see the
+    Stop itself. The call is repeated until the block ends, because a step
+    makes several engine calls and the first may land between two of them.
+    A ``token`` of None does nothing.
+    """
+    if token is None:
+        yield
+        return
+    ended = threading.Event()
+
+    def watch():
+        while not ended.wait(every):
+            if getattr(token, "is_cancelled", False):
+                try:
+                    stop()
+                except Exception as exc:  # noqa: BLE001 - best-effort cancel
+                    logger.warning("could not pass the stop on to the engine: %s", exc)
+
+    thread = threading.Thread(target=watch, name="pass-stop-on", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        ended.set()
+        thread.join(5)
+
+
 __all__ = [
+    "pass_stop_on",
     "RunCancelled",
     "CancellationToken",
     "create_token",

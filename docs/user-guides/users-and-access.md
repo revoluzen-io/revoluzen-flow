@@ -4,6 +4,14 @@
 
 Everything about *who* can do *what* in Revoluzen Flow.
 
+> [!NOTE]
+> **Most of this guide is Revoluzen Flow Enterprise.** The free edition is one
+> account per install: the first account you create is the only one. Without an
+> Enterprise licence, `POST /api/auth/invite` answers 403 (`enterprise_required`)
+> and sign-up is closed once that account exists. Each person who wants Flow for
+> free runs their own copy. Inviting people, roles for other users, sessions,
+> approvals and the audit log need [Enterprise](../../edition-matrix.md).
+
 ---
 
 ## 1. The 5-tier role model
@@ -216,7 +224,7 @@ Retention is configurable (default 90 days).
 |---|---|---|
 | `POST` | `/api/auth/login` | public |
 | `POST` | `/api/auth/logout` | auth |
-| `POST` | `/api/auth/invite` | admin |
+| `POST` | `/api/auth/invite` | admin (Enterprise; 403 on the free edition) |
 | `POST` | `/api/auth/register` | (from invite token) |
 | `POST` | `/api/auth/change-password` | auth |
 | `GET` | `/api/plus/users` | admin |
@@ -249,3 +257,4 @@ Retention is configurable (default 90 days).
 | Date | Change |
 |---|---|
 | 2026-04-22 | Initial publication; 5-tier roles + environment-scoped permissions + approval gates |
+| 2026-12-09 | The free edition is one account per install; invites need Enterprise |

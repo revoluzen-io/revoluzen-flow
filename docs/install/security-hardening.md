@@ -68,7 +68,7 @@ caller is allowed at all.
 
 | | `local` (default) | `server` |
 |---|---|---|
-| Who it's for | single-user laptop, loopback | exposed / multi-user self-host |
+| Who it's for | single-user laptop, loopback | any install reachable over a network |
 | Anonymous request | allowed → falls back to the `default` workspace | **rejected with 401** |
 | One-time execution codes (`REVOLUZEN_FLOW_REQUIRE_EXECUTION_CODE`) | off | **on** |
 | CORS | localhost wildcard (dev convenience) | same-origin only unless `REVOLUZEN_FLOW_CORS_ORIGINS` is set |
@@ -164,8 +164,8 @@ page reading:
 > Revoluzen Flow is exposed on your local network — anyone on this WiFi
 > can hit the API. Set `REVOLUZEN_FLOW_BIND_HOST=127.0.0.1` to fix.
 
-Operators who deliberately turned on LAN binding (on-prem multi-user
-installs) can dismiss it for the session, but the banner returns on
+Operators who deliberately turned on LAN binding (a server, VM or
+container install) can dismiss it for the session, but the banner returns on
 reload. The intent is "you should never accidentally have LAN
 exposure on without knowing it."
 
@@ -179,10 +179,13 @@ Three legitimate scenarios:
    The shipped `Dockerfile` already binds `0.0.0.0` — that's correct
    for containers.
 
-2. **On-prem multi-user OSS** — small team, shared box, everyone hits
-   `http://team-server:8001`. Set `REVOLUZEN_FLOW_ALLOW_LAN=1` on the host,
-   put the box behind a firewall, and ensure auth is configured
-   (don't use any dev-mode bypass).
+2. **Your own install on another machine** — a home server or a VM you
+   open from your laptop at `http://my-server:8001`. Set
+   `REVOLUZEN_FLOW_ALLOW_LAN=1` on the host, put the box behind a firewall,
+   and don't use any dev-mode bypass. The free edition is one account per
+   install, so this is still one person's install: it refuses invites and
+   new sign-ups once its account exists. A shared team server is
+   scenario 3.
 
 3. **Revoluzen Flow Enterprise server install** — Plus is designed for the
    browser/server model. Set `REVOLUZEN_FLOW_BIND_HOST=0.0.0.0` (or run
@@ -229,6 +232,90 @@ If you're shipping a Docker image, nothing to do. The hardening
 defaults apply only to the OSS local-launcher path (`start.bat`,
 `start.ps1`, `revoluzen serve` without `--host`, direct `python -m
 revoluzen_flow.main` without `REVOLUZEN_FLOW_BIND_HOST`).
+
+## Air-gapped mode (`REVOLUZEN_FLOW_AIR_GAPPED=1`)
+
+For servers with no internet access, or where policy forbids the product
+from calling out on its own. Set `REVOLUZEN_FLOW_AIR_GAPPED=1` (also
+`true` / `yes` / `on`) in the server's environment and restart.
+`GET /api/system/runtime` then reports `"air_gapped": true` and the UI
+shows a badge.
+
+The flag turns off every outbound call Revoluzen Flow makes **on its own
+initiative**. Each one is skipped before any connection is opened, and the
+server logs one line per kind of call:
+
+```
+INFO revoluzen_flow.connections.runtime: air-gapped: skipped <call> (REVOLUZEN_FLOW_AIR_GAPPED is set)
+```
+
+Where the call answers an API request, the response says
+`disabled: air-gapped` instead of waiting for a network timeout.
+
+### What the flag turns off
+
+| Call | Destination | Code | What you get instead |
+| --- | --- | --- | --- |
+| Crash / startup telemetry | `telemetry.revoluzen.io` | `telemetry/sender.py` | Nothing is queued or sent, even with telemetry consent on. |
+| Update check (Help & Feedback, update banner) | `api.github.com` | `api/app_meta.py` | `GET /api/app/update-check` returns `checked: false`, `reason: "disabled: air-gapped"`. |
+| OpenRouter price feed | `openrouter.ai` | `api/ai.py` (`_fetch_openrouter_prices`) | `GET /api/ai/providers/compare` uses the built-in price table, `notice: "disabled: air-gapped"`. |
+| OpenRouter model list | `openrouter.ai` | `api/ai.py` (`_fetch_openrouter_models`) | `GET /api/ai/openrouter/models` returns `source: "unavailable"`, `notice: "disabled: air-gapped"`; type the model id by hand. |
+| Ollama model pull | `registry.ollama.ai` (via the local Ollama daemon) | `api/ollama.py` | `POST /api/ai/ollama/pull` returns HTTP 403, `status: "disabled: air-gapped"`. |
+| HuggingFace model download (`all-MiniLM-L6-v2` or the model you name) for the Embedder node and vector-database embeddings | `huggingface.co` | `nodes/ai.py`, `connectors/vector_db.py` | The model loads from the local HuggingFace cache only (`local_files_only=True`, `HF_HUB_OFFLINE=1`); a model that is not there fails at once. |
+| Driver add-on install from the package index | `pypi.org` | `connections/addon_installer.py` | `POST /api/addons/{package}/install` returns HTTP 400 unless the install uses uploaded wheels or `PIP_INDEX_URL` points at your own mirror. `GET /api/addons` reports `index_installs_allowed: false`. |
+| DuckDB extension download (`INSTALL`, and DuckDB's on-demand autoinstall in pipeline connections) | `extensions.duckdb.org` | `connections/runtime.py` (`ensure_duckdb_extension`), `engine/executor.py`, `security/sql_sandbox.py`, `nodes/cloud_storage.py`, `nodes/sources.py` | Only extensions already installed load; a missing one fails the step with a message that names it. |
+| API Explorer reference specs (Stripe, GitHub, Slack, Twilio, Plaid, DigitalOcean) | `raw.githubusercontent.com`, DigitalOcean CDN | `api/api_explorer.py` | `POST /api/connectors/author/explorer/reference` returns HTTP 403. Paste the spec or import it from a file. |
+| Connector source-watch probes | each connector's vendor docs / spec URL | `connectors/source_watch.py` | The probe raises before connecting. (It runs from the maintainers' CI, not inside a normal install.) |
+
+The tests in `backend/tests/test_air_gap.py` check each row: they set the
+flag, make every network path fail loudly, and assert nothing tried to
+leave. Add a row here and a test there together.
+
+### What still goes out — because you configured it
+
+Air-gapped mode does not block what you set up on purpose; that is what a
+self-hosted install is for:
+
+- **Connections and pipelines** — databases, warehouses, REST / SOAP APIs,
+  cloud storage, streams, webhooks, OAuth token endpoints.
+- **AI providers you configure** — Anthropic, OpenAI, OpenRouter chat,
+  Groq and the other API-key providers, and Ollama at the URL you set. To
+  keep Flow Assistant inside the network, use Ollama (or an
+  OpenAI-compatible server you host) and do not add cloud provider keys.
+- **Flow Assistant web access** — only if an admin turns it on and configures a
+  search provider; point it at a SearXNG instance inside your network or
+  leave it off.
+- **Notifications and lineage** — the Slack / Teams / email / OpenLineage
+  endpoints you enter.
+- **Calls that stay on the machine** — the Ollama auto-detect probe and
+  status checks on `127.0.0.1:11434`, the launcher's own health check.
+
+### Installing offline
+
+Everything the flag turns off has an offline route. Do these on a
+machine with internet access, then copy the results across:
+
+- **Ollama models** — run `ollama pull <model>` on a connected machine
+  and copy its model folder (`~/.ollama/models`, or the `ollama_data`
+  volume under Docker) into the same place on the server. The models
+  then show up in Revoluzen Flow as installed.
+- **HuggingFace embedding model** — on a connected machine, run
+  `python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"`
+  and copy the HuggingFace cache (`~/.cache/huggingface`, or wherever
+  `HF_HOME` points) to the same path for the user Revoluzen Flow runs as.
+  You can also put the model in a folder and give the node that folder's
+  path as the model name.
+- **Driver add-ons** (Db2, SAP HANA, Teradata, Kafka, Trino, Presto) —
+  download the driver's wheel and its dependencies with
+  `pip download --only-binary=:all: --python-version 3.11 --platform <tag> <package>`,
+  then upload the `.whl` files on **Settings > Add-ons** and install from
+  the uploaded files. Or set `PIP_INDEX_URL` to your company's package
+  mirror.
+- **DuckDB extensions** (`httpfs`, `azure`, `spatial`) — use the Docker
+  image, which installs them at build time. On a pip install, run
+  `python -c "import duckdb; c = duckdb.connect(); [c.install_extension(e) for e in ('httpfs', 'azure', 'spatial')]"`
+  on a connected machine with the same DuckDB version and platform, and
+  copy `~/.duckdb/extensions` to the server.
 
 ## What's coming next — desktop packaging
 

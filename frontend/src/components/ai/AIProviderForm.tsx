@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { api } from '../../api/client';
+import { api, type AiModelCheck } from '../../api/client';
 import { getAgentStatus, refreshAgentProvider } from '../../api/agent';
 import { getOllamaStatus, OllamaModel, pullOllamaModel } from '../../api/ollama';
 import { uiConfirm } from '../../ui/dialog';
 import { isOllamaToolCapable } from '../../util/aiModels';
 import OpenRouterModelPicker from './OpenRouterModelPicker';
 import CuratedModelPicker from './CuratedModelPicker';
+import ModelCheckResult from './ModelCheckResult';
 import { getCuratedCatalog } from '../../data/providerCatalog';
 
 // Recommended Ollama models surfaced inline on the AI Provider form
@@ -154,6 +155,8 @@ export default function AIProviderForm({ mode, disabled, disabledReason, onSaved
   const [credentials, setCredentials] = useState<CredentialOption[]>([]);
 
   const [testResult, setTestResult] = useState<TestResult | null>(null);
+  // What the short check found, and the model it was asked about.
+  const [check, setCheck] = useState<{ for: string; result: AiModelCheck | null; error: string; running: boolean } | null>(null);
   const [saveMsg, setSaveMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Admin-lock state (user mode only): when the workspace admin has
@@ -442,12 +445,30 @@ export default function AIProviderForm({ mode, disabled, disabledReason, onSaved
         }));
       } catch { /* ignore */ }
 
+      if (row.enabled && row.provider) void runCheck(false, null);
       onSaved?.();
     } catch (e: any) {
       setSaveMsg({ type: 'err', text: e?.message || 'Save failed.' });
     }
     setSaving(false);
   };
+
+  // ── Short model check: runs when a model is connected ─────────────────
+  const checkedModel = `${provider}|${model}|${baseUrl}`;
+  const runCheck = async (again: boolean, key: string | null = apiKey || null) => {
+    if (!provider || !model.trim()) return;
+    setCheck({ for: checkedModel, result: null, error: '', running: true });
+    let result: AiModelCheck | null = null;
+    let failed = '';
+    try {
+      result = await api.checkAiModel({ scope: mode, provider, model, base_url: baseUrl, api_key: key, again });
+    } catch (e: any) {
+      failed = e?.message || 'the server did not answer';
+    }
+    // The person may have picked another model meanwhile; its check wins.
+    setCheck((c) => (c?.for === checkedModel ? { for: checkedModel, result, error: failed, running: false } : c));
+  };
+  const shownCheck = check?.for === checkedModel ? check : null;
 
   // ── Test connection (dry-run) ─────────────────────────────────────────
   const onTest = async () => {
@@ -470,6 +491,7 @@ export default function AIProviderForm({ mode, disabled, disabledReason, onSaved
 
       const resp = await api.post<TestResult>('/api/ai/config/test', body);
       setTestResult(resp);
+      if (resp.ok) void runCheck(false);
     } catch (e: any) {
       setTestResult({ ok: false, latency_ms: 0, detail: e?.message || 'Test failed' });
     }
@@ -1105,6 +1127,16 @@ export default function AIProviderForm({ mode, disabled, disabledReason, onSaved
             );
           })()}
       </div>
+
+      {provider && model.trim() && !readOnly && (
+        <ModelCheckResult
+          check={shownCheck?.result ?? null}
+          checking={!!shownCheck?.running}
+          error={shownCheck?.error ?? ''}
+          local={provider === 'ollama'}
+          onCheck={() => void runCheck(!!shownCheck)}
+        />
+      )}
 
       {/* Save / Reset */}
       <div className="flex items-center justify-between pt-4 border-t border-slate-100">

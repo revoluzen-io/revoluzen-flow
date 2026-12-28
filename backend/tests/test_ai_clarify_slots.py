@@ -1,4 +1,4 @@
-"""The Copilot asks where the data comes from and where it goes, before drafting.
+"""Flow Assistant asks where the data comes from and where it goes, before drafting.
 
 Covers the rule-based reading of a request (from/to parts, what it already
 names), the questions built from this workspace's real connections, files and

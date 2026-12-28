@@ -1,7 +1,7 @@
 """
 list_steward_findings tool — read.
 
-Surfaces the Revoluzen Flow Steward's current advisory findings to the Copilot so it
+Surfaces the Revoluzen Flow Steward's current advisory findings to Flow Assistant so it
 can answer "what does the Steward flag", "any duplicate sources", "governance
 issues", "is anything risky in my workspace" without the user opening the
 Insights page.
@@ -24,7 +24,7 @@ output carries a `coverage` note so the model says "nothing recorded" rather
 than "verified clean" for the un-fed detectors.
 
 Read-only: runs the same deterministic scan the Insights page uses, with
-``record=False`` so a Copilot query never inflates persistent occurrence
+``record=False`` so a Flow Assistant query never inflates persistent occurrence
 counters or fans out notifications.
 """
 

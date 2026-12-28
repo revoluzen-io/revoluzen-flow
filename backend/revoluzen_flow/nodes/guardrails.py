@@ -58,21 +58,19 @@ def cap_rows(
     full_run: bool = False,
     limit: int | None = None,
 ) -> duckdb.DuckDBPyRelation:
-    """Apply a LIMIT to the relation based on mode and run type.
+    """Sample the relation in a preview; refuse one over the row limit.
 
-    Two caps are checked in order:
+    Two limits are checked in order:
 
     1. **Sample mode** (dev only, ``full_run=False``):
        Limits to ``DEV_SAMPLE_ROWS`` (default 1 M) for fast iteration.
        Skipped when ``full_run=True`` (explicit "Run Full" click) or
        when ``DEV_SAMPLE_ROWS`` is 0.
 
-    2. **Hard cap** (``MAX_SOURCE_ROWS``):
-       Absolute ceiling regardless of mode.  Prevents accidental
-       SELECT * on a billion-row table.  0 = disabled.
-
-    The LIMIT is pushed into DuckDB's query plan so it short-circuits
-    early rather than materialising rows we'll throw away.
+    2. **Row limit** (``MAX_SOURCE_ROWS``, off unless an administrator sets
+       it): a source with more rows raises ``SourceGuardrailError``. It used
+       to be a LIMIT, so a larger source lost its remaining rows while the run
+       reported success (fixed 2026-12-23).
     """
     # ── Explicit preview cap ──────────────────────────────────────
     # An explicit `limit` is a Sample run asking for N rows and means it
@@ -101,17 +99,46 @@ def cap_rows(
                 "guardrails: could not apply dev sample to %s", label,
             )
 
-    # ── Hard row cap ──────────────────────────────────────────────
+    # ── Row limit: refuse, never cut ──────────────────────────────
     cap = runtime_config.MAX_SOURCE_ROWS
     if cap > 0:
-        try:
-            relation = relation.limit(cap)
-        except Exception:
-            logger.warning(
-                "guardrails: could not apply row cap to %s — continuing uncapped",
-                label,
+        # Counts no further than one row past the limit.
+        found = relation.limit(cap + 1).aggregate("count(*)").fetchall()[0][0]
+        if found > cap:
+            raise SourceGuardrailError(
+                f"{label}: this source has more than {cap:,} rows, the limit set on this install. "
+                f"The run stopped so that no rows are left out. Read less data, or raise "
+                f"REVOLUZEN_FLOW_MAX_SOURCE_ROWS (0 = no limit)."
             )
     return relation
+
+
+def is_sample(ctx) -> bool:
+    """True for a run that may stop reading early: a preview, or not a full run.
+
+    Any other run must read everything or fail."""
+    return bool(getattr(ctx, "preview_mode", False)) or not getattr(ctx, "full_run", True)
+
+
+def check_merge_keys(relation, keys: list[str], *, label: str) -> None:
+    """Refuse a merge whose keys cannot identify a row.
+
+    `NULL = NULL` is never true in SQL, so a row with an empty key matches
+    nothing and is added again by every run. Two rows with one key leave it
+    to the database which of them stays."""
+    missing = [k for k in keys if k not in relation.columns]
+    if missing:
+        raise ValueError(f"{label}: the key column(s) {missing} are not in this step's input.")
+    quoted = ['"' + k.replace('"', '""') + '"' for k in keys]
+    empty = relation.filter(" OR ".join(f"{q} IS NULL" for q in quoted)).aggregate("count(*)").fetchall()[0][0]
+    if empty:
+        raise ValueError(
+            f"{label}: {empty:,} row(s) have an empty merge key {keys}, so they can't be matched to the rows "
+            f"already in the table. Fill or filter them before the write."
+        )
+    total = relation.aggregate("count(*)").fetchall()[0][0]
+    if relation.project(", ".join(quoted)).distinct().aggregate("count(*)").fetchall()[0][0] != total:
+        raise ValueError(f"{label}: merge keys {keys} are not unique in this batch; deduplicate before the write.")
 
 
 def file_size_info(file_path: str) -> dict:

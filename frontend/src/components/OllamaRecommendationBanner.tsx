@@ -133,7 +133,7 @@ export default function OllamaRecommendationBanner() {
   const message = done
     ? `${OLLAMA_CPU_RECOMMENDATION} installed — switching active model.`
     : reason === 'no-models'
-      ? `Ollama is your AI provider but no models are installed. Pull ${OLLAMA_CPU_RECOMMENDATION} (~6 GB) — reliable tool-use floor for the Copilot.`
+      ? `Ollama is your AI provider but no models are installed. Pull ${OLLAMA_CPU_RECOMMENDATION} (~6 GB) — reliable tool-use floor for Flow Assistant.`
       : reason === 'below-floor'
         ? `${activeModel} is below the tool-use floor — small models advertise tool support but return greetings instead of calling tools. Pull ${OLLAMA_CPU_RECOMMENDATION} (~6 GB) for reliable agent answers.`
         : `${activeModel} is too heavy for CPU agents (minutes per turn). ${OLLAMA_CPU_RECOMMENDATION} is the recommended floor with reliable tool-use on CPU.`;

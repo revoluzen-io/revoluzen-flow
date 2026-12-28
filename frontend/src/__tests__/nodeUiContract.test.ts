@@ -101,8 +101,8 @@ describe('deriveOutputColumns', () => {
   it('select keeps only the chosen columns; rename applies the mapping', () => {
     expect(deriveOutputColumns('select', IN(['a', 'b', 'c']), { columns: ['a', 'c'] }))
       .toEqual(['a', 'c']);
-    expect(deriveOutputColumns('rename', IN(['a', 'b']), { mappings: { a: 'x' } }))
-      .toEqual(['x', 'b']);
+    expect(deriveOutputColumns('rename', IN(['a', 'b']), { mappings: { a: 'x' } })).toEqual(['x']);
+    expect(deriveOutputColumns('rename', IN(['a', 'b']), { mappings: { a: 'x' }, keep_unmapped: true })).toEqual(['x', 'b']);
   });
 
   it('returns [] for dynamic schemas — only known after a run', () => {

@@ -1,6 +1,6 @@
 """web_fetch tool — read-only, OPT-IN.
 
-Fetches a PUBLIC URL and returns the page text, so the Copilot can read a
+Fetches a PUBLIC URL and returns the page text, so Flow Assistant can read a
 vendor's API docs or pull an OpenAPI/JSON document the user names. Registered
 only when ``REVOLUZEN_FLOW_AI_WEB_ACCESS=1`` (see ``revoluzen_flow.ai.web``); Revoluzen Flow ships
 with no web access for the agent.
@@ -76,7 +76,7 @@ DEFINITION = ToolDefinition(
     description=(
         "Fetch a PUBLIC web URL and return its text — use it to read a vendor's "
         "API documentation page or pull an OpenAPI/JSON document the user points "
-        "you to. Only available when the operator has enabled Copilot web access. "
+        "you to. Only available when the operator has enabled Flow Assistant web access. "
         "Private/loopback/internal hosts are blocked. GET only; response is capped "
         "at 1 MB. After fetching a spec you can pass its text to "
         "draft_connector_from_openapi."

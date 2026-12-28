@@ -7,7 +7,7 @@ the point it writes them the steps have no ids yet:
 
 Something has to translate those indices into the ids the IR actually uses.
 `api/planner.py` did it inline, and `draft_pipeline_from_intent` did not —
-so the Copilot's drafts carried `from_step: 0`, a step id that matches
+so Flow Assistant's drafts carried `from_step: 0`, a step id that matches
 nothing, and the pipeline arrived with its steps unconnected. One function,
 used by both, so a second caller cannot forget again.
 
@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import uuid
 from typing import Any
+
+from revoluzen_flow.ai.step_params import with_ai_defaults
 
 
 def _resolve(ref: Any, ids: list[str], by_key: dict[str, str]) -> str | None:
@@ -60,6 +62,9 @@ def _current_param_names(step_type: str, params: dict[str, Any]) -> dict[str, An
         ]
         rest = {k: v for k, v in params.items() if k not in ("columns", "ascending")}
         return {**rest, "sort_by": sort_by}
+    if step_type == "conditional_split" and not params.get("conditions") and isinstance(params.get("branches"), list):
+        rest = {k: v for k, v in params.items() if k != "branches"}
+        return {**rest, "conditions": params["branches"]}
     return params
 
 
@@ -95,7 +100,7 @@ def planner_json_to_ir(
         step["id"] = step_id
         step_type = str(step.get("type") or "transform")
         step.setdefault("label", step_type.replace("_", " ").title())
-        step["params"] = _current_param_names(step_type, step.get("params") or {})
+        step["params"] = with_ai_defaults(step_type, _current_param_names(step_type, step.get("params") or {}))
         pos = step.get("position") or {}
         step["position"] = {
             "x": pos.get("x", i * 350),
@@ -118,8 +123,9 @@ def planner_json_to_ir(
         if not src or not dst or src == dst:
             continue
         edge: dict[str, Any] = {"from_step": src, "to_step": dst}
-        # Branch ports (a conditional split's named outputs) survive as-is.
-        for extra in ("from_port", "to_port", "label"):
+        # Branch ports (a conditional split's named outputs) and the condition
+        # (On Failure, Always) survive as-is.
+        for extra in ("from_port", "to_port", "label", "condition"):
             if conn.get(extra):
                 edge[extra] = conn[extra]
         connections.append(edge)

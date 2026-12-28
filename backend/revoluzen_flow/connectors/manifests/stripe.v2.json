@@ -6,7 +6,7 @@
     "category": "finance",
     "vendor": "Stripe Inc.",
     "homepage": "https://stripe.com",
-    "docs_url": "https://revoluzen.io/connectors/stripe",
+    "docs_url": "https://revoluzen.io/integrations",
     "oss": true
   },
   "certification": {

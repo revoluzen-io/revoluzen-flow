@@ -184,7 +184,7 @@ def chunk_markdown(filename: str, markdown: str) -> list[dict[str, Any]]:
 
 def _user_doc_entries(facts_path: Path) -> list[tuple[Path, str]]:
     """User-facing docs under ``docs/`` to index alongside the curated
-    ``product_facts`` so the Copilot can answer FROM the real documentation,
+    ``product_facts`` so Flow Assistant can answer FROM the real documentation,
     not just the hand-curated fact snippets.
 
     Returns ``(path, label)`` pairs. Deliberately EXCLUDES internal /

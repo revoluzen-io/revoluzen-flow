@@ -14,4 +14,7 @@ import os as _os
 _os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 _os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-__version__ = "1.0.1"
+# Read from pyproject.toml (or the installed metadata) by app_meta, which
+# imports only the standard library, so the thread caps above still run
+# before anything heavy.
+from revoluzen_flow.app_meta import VERSION as __version__  # noqa: E402

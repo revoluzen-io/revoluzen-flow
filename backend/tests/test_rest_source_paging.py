@@ -131,9 +131,10 @@ def test_an_api_that_ignores_the_page_parameter_stops_instead_of_repeating(serve
         _read(url=f"{server}/same", pagination="page_number", page_size=10)
 
 
-def test_max_pages_still_caps_the_reading(server):
-    rows = _read(url=f"{server}/items", pagination="offset", page_size=50, max_pages=2, data_key="data")
-    assert _ids(rows) == list(range(100))
+def test_max_pages_stops_a_full_run_instead_of_cutting_it(server):
+    # It used to return the first 100 rows as if they were all (2026-12-23).
+    with pytest.raises(ValueError, match="more than 2 pages"):
+        _read(url=f"{server}/items", pagination="offset", page_size=50, max_pages=2, data_key="data")
 
 
 # ── Incremental runs ──────────────────────────────────────────────────────

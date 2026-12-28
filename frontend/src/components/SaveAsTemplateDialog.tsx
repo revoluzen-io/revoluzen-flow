@@ -10,19 +10,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { toast } from './Toast';
+import type { CanvasArea } from '../utils/canvasAreas';
 
 interface Props {
   open: boolean;
   pipelineName: string;
   steps: any[];
   connections: any[];
+  areas?: CanvasArea[];             // sticky notes
   existingNames: string[];          // for client-side dup check (case-insensitive)
   onClose: () => void;
   onSaved: (tpl: any) => void;
 }
 
 export default function SaveAsTemplateDialog({
-  open, pipelineName, steps, connections, existingNames, onClose, onSaved,
+  open, pipelineName, steps, connections, areas, existingNames, onClose, onSaved,
 }: Props) {
   const [name, setName] = useState(pipelineName);
   const [tagline, setTagline] = useState('');
@@ -71,6 +73,7 @@ export default function SaveAsTemplateDialog({
         category: category.trim() || 'Custom',
         steps,
         connections,
+        ...(areas?.length ? { areas } : {}),
       });
       toast.success('Template saved', `"${trimmedName}" added to your library`);
       onSaved(created);

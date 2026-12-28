@@ -274,7 +274,7 @@ class WorkflowStore:
 
         Every write of a pipeline comes through ``save``, including writers
         that build the pipeline afresh and know nothing of its lifecycle, such
-        as a Copilot change. So this is where a published pipeline stays
+        as a Flow Assistant change. So this is where a published pipeline stays
         published, at the version it was published at. Only Publish, Deploy,
         Rollback and Unpublish (``update_status``) move that.
         """

@@ -142,7 +142,7 @@ export function isCopilot(ev: ActivityEvent): boolean {
 export function whereOf(ev: ActivityEvent): string {
   const d = runDetails(ev);
   const source = d.source || 'copilot';
-  if (source === 'copilot') return 'Copilot';
+  if (source === 'copilot') return 'Flow Assistant';
   const feature = d.feature || 'Other AI feature';
   const page = pageLabel(d.page);
   if (!page) return feature;
@@ -271,7 +271,7 @@ const PAGE_LABELS: Record<string, string> = {
   help: 'Help',
   account: 'Account',
   notifications: 'Notifications',
-  copilot: 'Copilot',
+  copilot: 'Flow Assistant',
 };
 
 /** The page a request was asked from, as the sidebar names it. */

@@ -1,5 +1,5 @@
 """
-Fast-lane router for the Revoluzen Flow Copilot — May 4 2026.
+Fast-lane router for the Flow Assistant — May 4 2026.
 
 Why this exists: an LLM in the path means 60-300 s per turn on local CPU
 (qwen2.5:7b at the 2026-05-19 tool-use floor runs at 3-6 tok/s + 1.3 K-token
@@ -38,6 +38,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+from revoluzen_flow import app_meta
 from revoluzen_flow.ai.tls import ai_ssl_context
 from revoluzen_flow.ai.tools.base import ToolContext
 from revoluzen_flow.ai.direct_actions import (
@@ -1711,9 +1712,9 @@ async def _render_what_tier(prompt: str, ctx: ToolContext) -> str:
         )
     return (
         "This install is **Revoluzen Flow Free** (Apache 2.0). It includes the "
-        "full execution engine, a broad node palette, the AI Copilot, scheduling, "
+        "full execution engine, a broad node palette, the Flow Assistant, scheduling, "
         "alerts, and the Editor. Revoluzen Flow Enterprise is a paid extension that adds "
-        "team-oriented governance — see revoluzen.io/flow for details."
+        "team-oriented governance — see revoluzen.io/products/flow-enterprise for details."
         + _ask_chips(
             ("How to upgrade?", "how to upgrade to plus"),
             ("What is Revoluzen Flow?", "what is revoluzen-flow"),
@@ -1816,7 +1817,7 @@ async def _render_help(prompt: str, ctx: ToolContext) -> str:
 
 async def _render_greet(prompt: str, ctx: ToolContext) -> str:
     return (
-        "Hi! 👋 I'm the Revoluzen Flow Copilot. Ask me about your pipelines, recent runs, "
+        "Hi! 👋 I'm the Flow Assistant. Ask me about your pipelines, recent runs, "
         "schedules, or alerts and I'll answer instantly. For deeper questions "
         "(\"why did this fail\", \"how should I structure this\") I'll use the "
         "AI provider, which takes longer on local CPU."
@@ -2624,11 +2625,11 @@ _INTENTS: tuple[FastIntent, ...] = (
         ),
         excludes=("what is new pipeline", "what's new pipeline"),
         static_answer=(
-            "**Revoluzen Flow v1.0.0** (current). Major OSS pillars:\n\n"
+            f"**Revoluzen Flow v{app_meta.VERSION}** (current). Major OSS pillars:\n\n"
             "- a broad node palette — sources, transforms, combines, control flow, sinks\n"
             "- DEV environment + Validate / Run / Activate flow\n"
             "- Credentials encrypted at rest (Fernet)\n"
-            "- AI Copilot with local Ollama (default) or cloud opt-in\n"
+            "- Flow Assistant with local Ollama (default) or cloud opt-in\n"
             "- Eval harness (29 test cases across 5 categories)\n"
             "- AI activity (each AI request, its tokens and cost) + trace store + cert matrix\n\n"
             "Revoluzen Flow Enterprise adds RBAC, PROD environment, two-gate approvals, SSO, "
@@ -2829,7 +2830,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "- **Kafka** — broker reachable + topic metadata fetch\n"
             "- **Snowflake** — account + auth + `SELECT CURRENT_VERSION()`\n\n"
             "Checks fire when you click **Test** on the Connections "
-            "page, when you ask the Copilot to `test connection`, and "
+            "page, when you ask Flow Assistant to `test connection`, and "
             "automatically before every pipeline run (pre-validate phase) "
             "— so a broken connection fails fast instead of mid-pipeline.\n\n"
             "Errors come back categorized: `connection_refused`, "
@@ -2869,7 +2870,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "credential until you change it. A credential with no date gets "
             "no warning, so you'd find out from a run:\n"
             "1. **Test it** — Connections page → Test, or ask the "
-            "Copilot. You'll see `auth_failed` immediately.\n"
+            "Flow Assistant. You'll see `auth_failed` immediately.\n"
             "2. **Wait for a run** — the next pipeline using it will "
             "fail its first source step with `auth_failed`. An "
             "`ON_FAILURE` alert rule tells you right away.\n\n"
@@ -3024,7 +3025,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "**Live** — full dataset, all sinks active. The real thing. "
             "Default for scheduled runs and PROD; you have to opt in "
             "explicitly for ad-hoc DEV runs.\n\n"
-            "The Copilot's **Run pipeline** chip defaults to *Sample* — "
+            "Flow Assistant's **Run pipeline** chip defaults to *Sample* — "
             "click *Live mode* if you want the full thing. The pre-run "
             "banner reminds you which mode you're about to fire."
             + _ask_chips(
@@ -3061,7 +3062,7 @@ _INTENTS: tuple[FastIntent, ...] = (
                   "what permissions do i have"),
         static_answer=(
             "Two layers of permissions in Revoluzen Flow:\n\n"
-            "**Agent-tool RBAC (OSS Free)** — the AI Copilot has a "
+            "**Agent-tool RBAC (OSS Free)** — the Flow Assistant has a "
             "4-role × 2-environment matrix: each role gets allowed tool "
             "tiers (read / safe-write / high-impact-write). Default in "
             "OSS is single-bootstrap-user, so you have full access. "
@@ -3115,7 +3116,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "- Backend: `cd backend && pip install -e . && python -m "
             "uvicorn revoluzen_flow.main:app --port 8001`\n"
             "- Frontend: `cd frontend && npm install && npm run dev`\n"
-            "- Local Ollama for the Copilot (qwen2.5:7b floor).\n\n"
+            "- Local Ollama for Flow Assistant (qwen2.5:7b floor).\n\n"
             "**Sharing with teammates** — point them at `http://<your-host>"
             ":5174` once Docker Compose is up. Each user signs up with "
             "their own email; the first signup gets the bootstrap admin "
@@ -3237,8 +3238,8 @@ _INTENTS: tuple[FastIntent, ...] = (
             "- **Ctrl/Cmd + F** — Search the canvas\n"
             "- **Space + drag** — Pan the canvas\n"
             "- **Ctrl/Cmd + scroll** — Zoom\n"
-            "- **Ctrl/Cmd + K** — Focus the Copilot input from anywhere\n"
-            "- **Esc** — Close the Copilot dock or any open dialog\n\n"
+            "- **Ctrl/Cmd + K** — Focus Flow Assistant input from anywhere\n"
+            "- **Esc** — Close Flow Assistant dock or any open dialog\n\n"
             "Full list: **Help → Shortcuts**."
         ),
     ),
@@ -3258,7 +3259,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "- Bulk Loader for Postgres + Snowflake\n"
             "- DEV environment with Run, Validate, Activate / Deactivate\n"
             "- Encrypted credentials (Fernet AES-128)\n"
-            "- AI Copilot with local Ollama (default) or cloud opt-in\n"
+            "- Flow Assistant with local Ollama (default) or cloud opt-in\n"
             "- Trace store, AI activity (AI requests, tokens, cost), eval harness\n\n"
             "**Revoluzen Flow Enterprise** adds (for teams):\n"
             "- PROD environment + DEV→PROD promotion with two-gate approval\n"
@@ -3392,7 +3393,7 @@ _INTENTS: tuple[FastIntent, ...] = (
             "| Sort | **Sort** |\n"
             "| Aggregate | **Aggregate** |\n\n"
             "**Code-assisted (for >20 packages)** — paste the legacy "
-            "package XML into the Copilot: *\"generate an Revoluzen Flow "
+            "package XML into Flow Assistant: *\"generate an Revoluzen Flow "
             "pipeline matching this package\"*. The LLM has enough "
             "context to scaffold the equivalent — you'll still need to "
             "verify each.\n\n"

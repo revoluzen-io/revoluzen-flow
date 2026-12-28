@@ -75,7 +75,7 @@ export default function WebAccessCard({ dark = false }: { dark?: boolean }) {
       setProvider(s.provider || '');
       setEndpoint(s.endpoint || '');
       setApiKey('');
-      setMsg({ kind: 'ok', text: 'Saved. Takes effect on the Copilot\'s next message — no restart.' });
+      setMsg({ kind: 'ok', text: 'Saved. Takes effect on Flow Assistant\'s next message — no restart.' });
     } catch (e: any) {
       setMsg({ kind: 'err', text: e?.message || 'Save failed' });
     } finally {
@@ -98,12 +98,12 @@ export default function WebAccessCard({ dark = false }: { dark?: boolean }) {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <h2 className={`text-base font-bold ${dark ? 'text-white' : 'text-slate-800'}`}>
-            Copilot web access
+            Flow Assistant web access
           </h2>
           <p className={`${helpCls} mt-1 max-w-xl`}>
-            Off by default — Revoluzen Flow is local-first. Turn it on to let the Copilot
+            Off by default — Revoluzen Flow is local-first. Turn it on to let Flow Assistant
             fetch public URLs and (with a search key) search the web to find API docs.
-            Applies live on the next Copilot message.
+            Applies live on the next Flow Assistant message.
           </p>
         </div>
         {/* Toggle */}
@@ -123,7 +123,7 @@ export default function WebAccessCard({ dark = false }: { dark?: boolean }) {
       {enabled && (
         <div className="mt-4 space-y-4">
           <div className={`text-xs rounded-lg px-3 py-2 ${dark ? 'bg-emerald-500/10 text-emerald-200' : 'bg-emerald-50 text-emerald-700'}`}>
-            <strong>web_fetch</strong> works with just the toggle — the Copilot can read a URL you give it.
+            <strong>web_fetch</strong> works with just the toggle — Flow Assistant can read a URL you give it.
             Web <strong>search</strong> (discovery) needs a provider + key below.
           </div>
 

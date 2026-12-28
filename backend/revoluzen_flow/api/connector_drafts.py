@@ -1,6 +1,6 @@
-"""Connector-draft review API — the human gate for Copilot-drafted connectors.
+"""Connector-draft review API — the human gate for Flow Assistant-drafted connectors.
 
-The AI Copilot proposes a connector via the `draft_connector_from_*` tools; it
+The Flow Assistant proposes a connector via the `draft_connector_from_*` tools; it
 lands here as an inert PROPOSED draft. Only an admin can approve it — which, for
 a runnable (OpenAPI-derived) draft, activates it as a live Beta connector via
 `rest_framework.save_user_manifest`. Mirrors the Steward Memory-Layer

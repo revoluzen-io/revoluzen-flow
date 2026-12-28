@@ -845,7 +845,7 @@ def parse_spec_text(text: str) -> dict:
 
     The shared parser behind both the URL-fetch path and the paste/upload
     path, so a spec typed or dropped into the Author page (or handed to the
-    Copilot as text) is decoded exactly like one fetched from a URL. Size-
+    Flow Assistant as text) is decoded exactly like one fetched from a URL. Size-
     capped identically to the fetch path so a huge paste can't exhaust memory.
 
     Raises ``ValueError`` if the text is empty, too large, or decodes to

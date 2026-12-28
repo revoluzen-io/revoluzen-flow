@@ -308,7 +308,7 @@ takeown /f "%LOCALAPPDATA%\revoluzen-flow\secret.key"
 
 ## 16. Product knowledge returns stale answers
 
-**Symptom:** The Copilot answers based on outdated information after
+**Symptom:** Flow Assistant answers based on outdated information after
 you edited `docs/product_facts/*.md`.
 
 **Diagnosis:** The product knowledge indexer runs at startup. Edits

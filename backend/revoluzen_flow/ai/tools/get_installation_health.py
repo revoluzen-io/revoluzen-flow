@@ -3,7 +3,7 @@ get_installation_health tool — read.
 
 Wraps InventoryCollector to surface the same "installation health score" +
 inventory totals + top-failing-pipelines roster the Reports page renders.
-The Copilot uses this to answer punch-list / "what needs my attention" /
+Flow Assistant uses this to answer punch-list / "what needs my attention" /
 "audit my install" prompts in one tool call instead of fanning out across
 list_executions + inspect_connections + list_schedules + list_alerts.
 

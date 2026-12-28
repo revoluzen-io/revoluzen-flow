@@ -224,7 +224,8 @@ def _mongodb_reader(cfg, query, table, limit):
     try:
         db = client[cfg["database"]]
         coll = db[table or cfg.get("collection")]
-        cursor = coll.find({}).limit(int(limit) if limit else 1000)
+        # 0 is no limit. Without one this read used to stop at 1,000 documents.
+        cursor = coll.find({}).limit(int(limit) if limit else 0)
         docs = list(cursor)
         if not docs:
             return [], []

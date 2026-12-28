@@ -1,4 +1,4 @@
-"""Tests for the opt-in Copilot web tools (web_fetch / web_search).
+"""Tests for the opt-in Flow Assistant web tools (web_fetch / web_search).
 
 Covers: the master-switch gating (default OFF → not registered), READ tier,
 web_fetch SSRF-block + clean error result + success via a stubbed fetcher,

@@ -1487,7 +1487,7 @@ export default function StewardBadge({ signedIn, isProd = false }: StewardBadgeP
                       >
                         Dismiss (intentional)
                       </button>
-                      {/* 2026-06-16 — hand the finding to the Copilot. Opens
+                      {/* 2026-06-16 — hand the finding to Flow Assistant. Opens
                           the assistant dock pre-filled with the finding inline
                           (so it can advise even before calling the backend
                           list_steward_findings tool). Closes this dropdown so
@@ -1504,12 +1504,12 @@ export default function StewardBadge({ signedIn, isProd = false }: StewardBadgeP
                           setOpen(false);
                         }}
                         className="text-xs font-semibold text-violet-700 hover:text-violet-900 ml-auto inline-flex items-center gap-1"
-                        title="Ask the Copilot to explain this finding and suggest a fix"
+                        title="Ask Flow Assistant to explain this finding and suggest a fix"
                       >
                         <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                           <path d="M12 3a9 9 0 0 0-9 9c0 1.6.4 3.1 1.2 4.4L3 21l4.6-1.2A9 9 0 1 0 12 3Z" />
                         </svg>
-                        Ask Copilot
+                        Ask Flow Assistant
                       </button>
                     </div>
                   </div>

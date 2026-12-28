@@ -175,7 +175,7 @@ def register_initial_tools(registry: ToolRegistry | None = None) -> ToolRegistry
     The opt-in web tools (OPTIONAL_WEB_TOOLS) are RECONCILED against the live
     web-access state (env var OR the admin Settings toggle): registered when
     on, removed when off. Because this runs per agent request, flipping the
-    Settings toggle takes effect on the next Copilot turn with no restart.
+    Settings toggle takes effect on the next Flow Assistant turn with no restart.
     """
     target = registry if registry is not None else default_registry()
     for tool in INITIAL_TOOLS:

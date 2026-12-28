@@ -66,6 +66,17 @@ function getCsrfCookie(): string {
   return m ? decodeURIComponent(m[1]) : '';
 }
 
+export interface AiModelCheck {
+  provider: string;
+  model: string;
+  status: 'ok' | 'limits' | 'unknown';
+  abilities: { ability: string; label: string; state: 'ok' | 'missing' | 'unknown'; detail: string }[];
+  features: { feature: string; label: string; state: 'ok' | 'not_fit' | 'unknown'; message: string }[];
+  checked_at: string;
+  /** True when this is the kept result of an earlier check. */
+  kept: boolean;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const token = localStorage.getItem('revoluzen_flow_token');
   const headers: Record<string, string> = {
@@ -800,6 +811,7 @@ export const api = {
     parameters?: any[];
     steps: any[];
     connections: any[];
+    areas?: any[];
   }) => request<{ id: string; version: number; workflow: any }>('/workflows/', { method: 'POST', body: JSON.stringify(body) }),
   getWorkflow: (id: string) => request<any>(`/workflows/${id}`),
   // Save a file's Data Prep canvas as the preparation of the table it loads:
@@ -1078,12 +1090,16 @@ export const api = {
     category?: string;
     steps: any[];
     connections: any[];
+    areas?: any[];
   }) =>
     request<any>('/templates/user', { method: 'POST', body: JSON.stringify(body) }),
   deleteUserTemplate: (id: string) =>
     request<any>(`/templates/user/${id}`, { method: 'DELETE' }),
   chat: (messages: Array<{ role: string; content: string; choices?: unknown }>, opts?: { preview?: boolean }) =>
     request<any>(`/planner/chat${opts?.preview ? '?preview=true' : ''}`, { method: 'POST', body: JSON.stringify(messages) }),
+  /** Ask a model a few short questions to see which features it suits. */
+  checkAiModel: (body: { scope: 'user' | 'workspace'; provider: string; model: string; base_url: string; api_key: string | null; again?: boolean }) =>
+    request<AiModelCheck>('/ai/config/check', { method: 'POST', body: JSON.stringify(body) }),
   /** Save a chat draft the user reviewed, as a new pipeline. */
   applyDraft: (draft: { name: string; description?: string; steps: unknown[]; connections?: unknown[] }) =>
     request<any>('/planner/apply-draft', {

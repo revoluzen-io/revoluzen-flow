@@ -1,7 +1,7 @@
 """Tests for the paste/upload OpenAPI path (no public URL required).
 
 Covers the shared spec parser, the authoring API's spec resolver precedence
-(spec > text > url), and the Copilot draft tool accepting openapi_text.
+(spec > text > url), and Flow Assistant draft tool accepting openapi_text.
 """
 from __future__ import annotations
 

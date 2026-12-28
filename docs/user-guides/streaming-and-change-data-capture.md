@@ -81,7 +81,7 @@ A database transaction is never split between runs.
 
 ### Keeping a copy of a table
 
-Add a **Destination** with a database connection, choose **Write Mode: Apply changes**, and name the **Key Columns** (the table's primary key). Inserts and updates replace the key's row, deletes remove it, and only the last change of each key counts. Applying the same changes twice leaves the same table, which is what makes the "a change can arrive twice" rule harmless. One destination writes one table: if the step captures several tables, add a **Filter** on `_table` before each destination.
+Add a **Destination** with a database connection, choose **Write Mode: Apply changes**, and name the **Key Columns** (the table's primary key). Inserts and updates write the key's row, deletes remove it, and only the last change of each key counts. If the table has columns that are not in the changes, they keep their values. A row that is deleted and then inserted again starts fresh. Applying the same changes twice leaves the same table, which is what makes the "a change can arrive twice" rule harmless. One destination writes one table: if the step captures several tables, add a **Filter** on `_table` before each destination.
 
 ### What the database needs
 

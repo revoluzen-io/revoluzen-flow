@@ -3,7 +3,7 @@ Tests for the list_steward_findings agent tool.
 
 The tool runs the same deterministic Steward scan the Insights page uses
 (``record=False``) and shapes it into a compact, honest payload for the
-Copilot. These tests pin:
+Flow Assistant. These tests pin:
   - the tool is registered as a READ tool (no idempotency key),
   - status / level / min_severity filtering + severity-desc sorting,
   - the honesty `coverage` note is always present (so an empty list is never

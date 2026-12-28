@@ -54,16 +54,36 @@ class LocalStorageProvider(StorageProvider):
         )
         os.makedirs(self.backup_dir, exist_ok=True)
 
+    def _path_for(self, remote_key: str) -> str | None:
+        """The file a backup key names, or None if it lies outside the folder.
+
+        Keys arrive from API callers. Joined unchecked, ``..\\secret.key`` or
+        an absolute path would let restore, preview or delete reach any file
+        on the host.
+        """
+        root = os.path.realpath(self.backup_dir)
+        path = os.path.realpath(os.path.join(root, remote_key))
+        try:
+            inside = os.path.commonpath([root, path]) == root and path != root
+        except ValueError:  # different drives on Windows
+            inside = False
+        if not inside:
+            logger.warning("Refused backup key outside %s: %r", root, remote_key)
+            return None
+        return path
+
     def upload(self, local_path: str, remote_key: str) -> bool:
-        dest = os.path.join(self.backup_dir, remote_key)
+        dest = self._path_for(remote_key)
+        if dest is None:
+            return False
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         shutil.copy2(local_path, dest)
         logger.info("Local backup: %s -> %s", local_path, dest)
         return True
 
     def download(self, remote_key: str, local_path: str) -> bool:
-        src = os.path.join(self.backup_dir, remote_key)
-        if not os.path.isfile(src):
+        src = self._path_for(remote_key)
+        if src is None or not os.path.isfile(src):
             return False
         os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
         shutil.copy2(src, local_path)
@@ -86,8 +106,8 @@ class LocalStorageProvider(StorageProvider):
         return backups
 
     def delete(self, remote_key: str) -> bool:
-        fpath = os.path.join(self.backup_dir, remote_key)
-        if os.path.isfile(fpath):
+        fpath = self._path_for(remote_key)
+        if fpath is not None and os.path.isfile(fpath):
             os.remove(fpath)
             return True
         return False

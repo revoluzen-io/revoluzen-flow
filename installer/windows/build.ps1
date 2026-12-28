@@ -86,7 +86,12 @@ Write-Host "  [3/4] Compiling installer with Inno Setup..." -ForegroundColor Yel
 if (-not (Get-Command $InnoPath -ErrorAction SilentlyContinue)) {
     throw "ISCC.exe not on PATH. Install Inno Setup 6 from https://jrsoftware.org/isinfo.php"
 }
-& $InnoPath "$installerDir\revoluzen-flow.iss"
+# The version lives only in pyproject.toml; the .iss has no default.
+$pyproject = Get-Content -Raw "$repoRoot\pyproject.toml"
+if ($pyproject -notmatch '(?m)^version = "([^"]+)"') { throw "could not read version from pyproject.toml" }
+$appVersion = $Matches[1]
+Write-Host "  Version      : $appVersion"
+& $InnoPath "/DMyAppVersion=$appVersion" "$installerDir\revoluzen-flow.iss"
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
 $exe = Get-ChildItem "$installerDir\output\RevoluzenFlow-Setup-*.exe" | Select-Object -First 1
 Write-Host "  Installer built: $($exe.FullName)" -ForegroundColor Green

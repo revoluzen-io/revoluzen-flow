@@ -11,15 +11,18 @@ import re
 from typing import Any
 
 from revoluzen_flow.ir.schema import Workflow, Step, StepConnection, StepType, NodePosition
+from revoluzen_flow.planner.request_parts import read_output_file, read_request, tidy, unclear_note
 
 
 class PlannerResult:
     def __init__(self, workflow: Workflow | None = None, confidence: float = 0.0,
-                 explanation: str = "", needs_ai: bool = False):
+                 explanation: str = "", needs_ai: bool = False, notes: str = ""):
         self.workflow = workflow
         self.confidence = confidence
         self.explanation = explanation
         self.needs_ai = needs_ai
+        # What was asked for and is not in the draft, in words for the person.
+        self.notes = notes
 
     def dict(self):
         return {
@@ -27,6 +30,7 @@ class PlannerResult:
             "confidence": self.confidence,
             "explanation": self.explanation,
             "needs_ai": self.needs_ai,
+            "notes": self.notes,
         }
 
 
@@ -61,22 +65,36 @@ _NAME_FRAMING_RE = re.compile(
 )
 
 
+_RESHAPE_WORD_RE = re.compile(r"\b(?:transform|convert|clean|normali[sz]e|lowercase|uppercase|trim)", re.IGNORECASE)
+
+
 class RulePlanner:
     """Intent-to-IR planner using keyword matching and templates."""
 
-    def plan(self, intent: str, *, assume_source: bool = False) -> PlannerResult:
+    def plan(self, intent: str, *, assume_source: bool = False, ask: bool = False) -> PlannerResult:
         """Convert a natural language intent to a workflow IR.
 
         ``assume_source`` is for a caller that already knows the source and
         puts it on the draft itself, so a request that names none isn't refused
-        and no placeholder transform is added to fill the gap.
+        and no placeholder transform is added to fill the gap. ``ask`` is for
+        the chat, whose plan asks for the inputs a step still lacks.
         """
+        intent = tidy(intent)
         intent_lower = intent.lower().strip()
+        asked = read_request(intent, ask=ask)
+        output_file = read_output_file(intent)
 
         # Detect operations from intent. A join is an operation, so it needs no
         # placeholder transform either.
         join_files = self._detect_join_files(intent_lower, intent)
-        ops = self._detect_operations(intent_lower, assume_source=assume_source or bool(join_files))
+        plain_copy = assume_source or bool(join_files or output_file or asked.unclear or asked.ops)
+        # Only over what nothing else has read: in "total > 5" the word is a column.
+        detected = self._detect_operations(", ".join(asked.rest).lower(), assume_source=plain_copy)
+        if asked.ops and any(op["type"] == "transform" for op in detected):
+            asked.unclear += [c for c in asked.rest if _RESHAPE_WORD_RE.search(c)]
+        ops = self._merge_operations(asked.ops, detected)
+        if ask:
+            ops = [self._ask_not_guess(op) for op in ops]
         if join_files:
             source = {"type": "csv", "file_path": join_files[0]}
         else:
@@ -131,7 +149,7 @@ class RulePlanner:
                 x_pos += 350
 
         # Final: Output node
-        output_step = self._create_output_step(intent_lower, x_pos)
+        output_step = self._create_output_step(output_file, x_pos)
         steps.append(output_step)
         connections.append(StepConnection(from_step=prev_id, to_step=output_step.id))
 
@@ -156,37 +174,42 @@ class RulePlanner:
             workflow=workflow,
             confidence=confidence,
             explanation=" ".join(explanation_parts),
+            notes=unclear_note(asked.unclear) + (
+                "The Transform step only adds a load time. Open it and write the change you want.\n\n"
+                if any(op["type"] == "transform" and "params" not in op for op in ops) else ""
+            ),
         )
+
+    @staticmethod
+    def _ask_not_guess(op: dict[str, Any]) -> dict[str, Any]:
+        """A step only the keyword search saw, with what it does not know left
+        empty. The chat's plan asks; a guessed column would look like an answer."""
+        if "params" in op:
+            return op
+        if op["type"] == "aggregate":
+            by = [op["group_by"]] if op.get("group_by") else []
+            return {"type": "aggregate", "label": "Aggregate", "params": {"group_by": by, "functions": []}}
+        return {"type": "transform", "label": "Transform", "params": {"expression": ""}}
+
+    def _merge_operations(self, read: list[dict[str, Any]], detected: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The steps as they were written, plus an aggregate or transform that
+        only the keyword search saw. A filter or a key it saw is not used: it
+        is the text after the word "only", which is often not a condition."""
+        ops = list(read)
+        for op in detected:
+            if op["type"] == "transform" and not ops:
+                ops.append(op)
+            elif op["type"] == "aggregate" and not any(o["type"] == "aggregate" for o in ops):
+                at = len(ops)
+                # Sorting comes after the totals it sorts.
+                while at and ops[at - 1]["type"] in ("sort", "sample"):
+                    at -= 1
+                ops.insert(at, op)
+        return ops
 
     def _detect_operations(self, intent: str, assume_source: bool = False) -> list[dict[str, Any]]:
         """Detect operations from intent keywords."""
         ops = []
-
-        # Filter
-        filter_patterns = [
-            r"(?:where|filter|only|exclude)\s+(.+?)(?:\s*,|\s+(?:and\s+then|then|and\s+\w+)|$)",
-        ]
-        for pat in filter_patterns:
-            m = re.search(pat, intent)
-            if m and not any(o["type"] == "filter" for o in ops):
-                hint = m.group(1).strip()
-                # Strip leading SQL keywords that user might include naturally
-                hint = re.sub(r'^(?:where|having)\s+', '', hint, flags=re.IGNORECASE)
-                ops.append({"type": "filter", "hint": hint})
-                break
-
-        # Deduplicate — capture column names, stop at operation keywords
-        _stop_words = r"(?:,\s*(?:calculate|compute|filter|transform|output|write|save|aggregate|group|then|and\s+(?:then|calculate|output)))"
-        dedup_patterns = [
-            r"(?:dedup(?:licate)?|remove\s+duplicates?|distinct)\s*(?:on|by)\s+([\w]+(?:\s*,\s*(?!calculate|compute|filter|output|write|aggregate|group)[\w]+)*)",
-            r"(?:dedup(?:licate)?|remove\s+duplicates?|distinct)\b",
-        ]
-        for pat in dedup_patterns:
-            m = re.search(pat, intent)
-            if m and not any(o["type"] == "deduplicate" for o in ops):
-                key_hint = m.group(1).strip().rstrip(",").strip() if m.lastindex and m.group(1) else ""
-                ops.append({"type": "deduplicate", "hint": key_hint})
-                break
 
         # Aggregate — look for revenue/sum/count/daily keywords
         group_match = _GROUP_BY_RE.search(intent)
@@ -241,6 +264,13 @@ class RulePlanner:
 
     def _detect_source(self, intent_lower: str, intent_original: str) -> dict[str, Any] | None:
         """Detect data source from intent."""
+        # The file it writes is not the file it reads.
+        written = read_output_file(intent_original).rsplit("/", 1)[-1]
+        named = [f for f in re.findall(r'[\w\-./\\]+\.(?:csv|json|parquet|xlsx)\b', intent_original, re.IGNORECASE)
+                 if f.replace("\\", "/").rsplit("/", 1)[-1] != written or written.startswith("result.")]
+        if named:
+            return {"type": "csv", "file_path": named[0]}
+
         # CSV file pattern
         csv_match = re.search(r'([\w\-./\\]+\.csv)', intent_original, re.IGNORECASE)
         if csv_match:
@@ -272,8 +302,9 @@ class RulePlanner:
 
     def _create_source_step(self, source: dict, intent: str, x_pos: int) -> Step:
         if source["type"] == "csv":
+            by_extension = {"json": StepType.JSON_SOURCE, "parquet": StepType.PARQUET_SOURCE, "xlsx": StepType.EXCEL_SOURCE}
             return Step(
-                type=StepType.CSV_SOURCE,
+                type=by_extension.get(source["file_path"].lower().rsplit(".", 1)[-1], StepType.CSV_SOURCE),
                 label=f"Read {source['file_path']}",
                 params={"file_path": source["file_path"]},
                 position=NodePosition(x=x_pos, y=100),
@@ -287,25 +318,15 @@ class RulePlanner:
             )
 
     def _create_operation_step(self, op: dict, intent: str, intent_lower: str, x_pos: int) -> Step | None:
-        if op["type"] == "filter":
-            condition = op["hint"] if op["hint"] else "column_name IS NOT NULL"
+        if "params" in op:
             return Step(
-                type=StepType.FILTER,
-                label=f"Filter: {condition[:30]}",
-                params={"condition": condition},
+                type=StepType(op["type"]),
+                label=op["label"],
+                params=op["params"],
                 position=NodePosition(x=x_pos, y=100),
             )
 
-        elif op["type"] == "deduplicate":
-            keys = [k.strip() for k in op["hint"].split(",") if k.strip()] if op["hint"] else ["id"]
-            return Step(
-                type=StepType.DEDUPLICATE,
-                label=f"Deduplicate by {', '.join(keys)}",
-                params={"key": keys, "strategy": "keep_first"},
-                position=NodePosition(x=x_pos, y=100),
-            )
-
-        elif op["type"] == "aggregate":
+        if op["type"] == "aggregate":
             # Try to detect group by columns and functions
             if op.get("group_by"):
                 group_by = [op["group_by"]]
@@ -335,20 +356,13 @@ class RulePlanner:
 
         return None
 
-    def _create_output_step(self, intent_lower: str, x_pos: int) -> Step:
-        fmt = "parquet"
-        # Check for explicit output format keywords near "output/write/save/export"
-        out_match = re.search(r"(?:output|write|save|export)\s+(?:to|as|in)\s+(parquet|csv|json)", intent_lower)
-        if out_match:
-            fmt = out_match.group(1)
-        elif re.search(r"(?:to|as)\s+(parquet|csv|json)\b", intent_lower):
-            fmt = re.search(r"(?:to|as)\s+(parquet|csv|json)\b", intent_lower).group(1)
-
-        ext = fmt if fmt != "json" else "json"
+    def _create_output_step(self, path: str, x_pos: int) -> Step:
+        path = path or "output/result.parquet"
+        kind = path.rsplit(".", 1)[-1].upper()
         return Step(
             type=StepType.FILE_SINK,
-            label=f"File Sink ({fmt.upper()})",
-            params={"file_path": f"output/result.{ext}"},
+            label=f"File Sink ({'EXCEL' if kind == 'XLSX' else kind})",
+            params={"file_path": path},
             position=NodePosition(x=x_pos, y=100),
         )
 

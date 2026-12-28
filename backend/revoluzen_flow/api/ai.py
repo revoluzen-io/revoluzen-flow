@@ -351,7 +351,7 @@ def _node_param_fields(step_type: str) -> tuple[str, ...]:
 def _revoluzen_flow_assist_grounding(step_type: str, workspace_id: str) -> str:
     """Revoluzen Flow facts injected into the assist prompt so the model names REAL
     connectors / fields / connections instead of generic 'pick a connection'
-    advice. Mirrors the CP-P2 Copilot grounding."""
+    advice. Mirrors the CP-P2 Flow Assistant grounding."""
     t = (step_type or "").lower()
     lines: list[str] = []
     fields = _node_param_fields(t)
@@ -893,6 +893,8 @@ class ProviderComparisonResponse(BaseModel):
     source: str               # "openrouter+fallback" | "fallback"
     refreshed_at: str
     recommendation_reason: str
+    # "disabled: air-gapped" when the live feed was skipped on purpose.
+    notice: str | None = None
 
 
 # Hardcoded April-2026 reference prices ($ per million tokens) so the comparison
@@ -940,6 +942,10 @@ async def _fetch_openrouter_prices(force: bool = False) -> dict:
     now = _time.time()
     if not force and _OR_CACHE["data"] is not None and (now - _OR_CACHE["fetched_at"]) < _OR_TTL_SECONDS:
         return _OR_CACHE["data"]
+
+    from revoluzen_flow.connections.runtime import air_gap_blocks
+    if air_gap_blocks("OpenRouter price feed (openrouter.ai)"):
+        return {}
 
     try:
         import httpx
@@ -1067,6 +1073,7 @@ async def api_providers_compare(request: Request, force: bool = False) -> Provid
         source="openrouter+fallback" if used_live else "fallback",
         refreshed_at=datetime.now(timezone.utc).isoformat(),
         recommendation_reason=reason,
+        notice=_air_gap_notice(),
     )
 
 
@@ -1095,6 +1102,13 @@ class OpenRouterModelsResponse(BaseModel):
     total: int
     source: str  # "openrouter" | "unavailable"
     refreshed_at: str
+    # "disabled: air-gapped" when the catalog fetch was skipped on purpose.
+    notice: str | None = None
+
+
+def _air_gap_notice() -> str | None:
+    from revoluzen_flow.connections.runtime import AIR_GAPPED_STATUS, is_air_gapped
+    return AIR_GAPPED_STATUS if is_air_gapped() else None
 
 
 _OR_MODELS_CACHE: dict = {"data": None, "fetched_at": 0.0}
@@ -1111,6 +1125,10 @@ async def _fetch_openrouter_models(force: bool = False) -> list[dict]:
     now = _time.time()
     if not force and _OR_MODELS_CACHE["data"] is not None and (now - _OR_MODELS_CACHE["fetched_at"]) < _OR_TTL_SECONDS:
         return _OR_MODELS_CACHE["data"]
+
+    from revoluzen_flow.connections.runtime import air_gap_blocks
+    if air_gap_blocks("OpenRouter model list (openrouter.ai)"):
+        return []
 
     try:
         import httpx
@@ -1207,6 +1225,7 @@ async def api_openrouter_models(
         total=len(items),
         source="openrouter" if raw else "unavailable",
         refreshed_at=datetime.now(timezone.utc).isoformat(),
+        notice=_air_gap_notice(),
     )
 
 
@@ -2464,4 +2483,4 @@ async def page_assist(req: PageAssistRequest):
                 )
             }
 
-    return {"message": "Select an action above for Copilot suggestions."}
+    return {"message": "Select an action above for Flow Assistant suggestions."}

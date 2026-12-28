@@ -556,6 +556,9 @@ jobs:
           python -m pytest tests/test_db_sink_merge_dialects.py \
             tests/integration/test_cdc_postgres.py \
             tests/test_event_bus_nats.py \
+            tests/test_destination_column_types.py \
+            tests/test_time_zone_moment_in_destinations.py \
+            tests/test_time_zones_without_pytz.py \
             -m external -ra --tb=short | tee pytest-dialects.log
 
           if grep -qiE '[0-9]+ skipped' pytest-dialects.log; then
@@ -661,6 +664,15 @@ jobs:
           fi
       - name: Verify CHANGELOG present
         run: test -f CHANGELOG.md
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Version copies match pyproject.toml
+        # pyproject.toml is the only place the version is edited. This fails
+        # if a file that cannot read it (package.json, the compose default
+        # tag, ...) disagrees, or if a hard-coded copy creeps back in.
+        # `python scripts/check_version_sync.py --fix` repairs the former.
+        run: python scripts/check_version_sync.py
 
   eval-harness:
     # Risk C (review #3): observability gate for prompt + planner

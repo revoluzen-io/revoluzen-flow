@@ -37,7 +37,7 @@ export default function GlossaryPanel({ dark = false }: { dark?: boolean }) {
     try {
       if (draft.id) await api.updateGlossaryTerm(draft.id, body);
       else await api.addGlossaryTerm(body);
-      toast.success(`Saved "${body.name}". The Copilot reads it when a request uses it.`);
+      toast.success(`Saved "${body.name}". Flow Assistant reads it when a request uses it.`);
       setDraft(null);
       await load();
     } catch (e) {
@@ -68,7 +68,7 @@ export default function GlossaryPanel({ dark = false }: { dark?: boolean }) {
         <p className={`text-sm ${muted}`}>
           Write down what your business means by its words: a term such as <em>active customer</em>, a metric such as
           <em> net revenue</em>, the other names people use, and the SQL and columns behind them. When a request to the
-          Copilot or a pipeline draft uses one of these words, its definition goes with the request.
+          Flow Assistant or a pipeline draft uses one of these words, its definition goes with the request.
         </p>
         <div className="flex gap-2 mt-3">
           <input

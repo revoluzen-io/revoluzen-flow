@@ -1025,6 +1025,8 @@ html, body, #root {
 .dark input::placeholder, .dark textarea::placeholder {
   color: rgba(241,245,249,0.3) !important;
 }
+/* A sticky note keeps its tint while it is written, with text that can be read. */
+.dark .sticky-note-text { background-color: transparent !important; color: #F1F5F9 !important; }
 /* Prevent select option bg bleed */
 .dark option {
   background-color: #111827 !important;

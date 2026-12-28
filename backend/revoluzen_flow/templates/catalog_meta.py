@@ -2,7 +2,7 @@
 
 The full template definitions (steps + connections) live in
 ``frontend/src/templates/catalog.ts``. This module mirrors only the
-metadata the Copilot needs to recommend a template — id, name, tagline,
+metadata Flow Assistant needs to recommend a template — id, name, tagline,
 description, complexity, category, tags. Step-level config is intentionally
 excluded so the LLM context stays small and the agent never sees stale
 node params.

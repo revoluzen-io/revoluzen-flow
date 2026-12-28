@@ -1,5 +1,5 @@
 """Business glossary API (2026-11-11): the workspace's own terms and metrics,
-which the Copilot reads when a request uses them. See glossary/store.py.
+which Flow Assistant reads when a request uses them. See glossary/store.py.
 
 Reading needs a signed-in user of the workspace; adding, changing and
 deleting need developer rank, as for a pipeline.
@@ -63,7 +63,7 @@ class TermUpdate(BaseModel):
 @router.get("")
 async def list_terms(q: str = "", workspace_id: str = Depends(current_workspace_id)) -> dict[str, Any]:
     """Every entry, by name. With ``q``: the entries that text mentions, as
-    the Copilot would find them, or whose name contains it."""
+    Flow Assistant would find them, or whose name contains it."""
     terms = _store().list(workspace_id)
     if q.strip():
         mentioned = match_terms(terms, q, limit=50)

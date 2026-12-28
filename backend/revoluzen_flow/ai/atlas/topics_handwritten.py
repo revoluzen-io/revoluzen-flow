@@ -3,7 +3,7 @@ Hand-written atlas topics — pages, glossary, how-to, features, editions.
 
 These topics ANSWER product-knowledge questions that aren't in any
 single source file. Adding a new page or feature? Add a topic here too
-so the Copilot can talk about it. The drift-guard test enforces that
+so Flow Assistant can talk about it. The drift-guard test enforces that
 every HelpPage section / route also has a corresponding topic.
 
 Author conventions:
@@ -42,7 +42,7 @@ _PAGES: tuple[Topic, ...] = (
             "automated runs (scheduled, API and replay, not runs started by hand), run "
             "volume for the last 24 hours, recent failed pipelines, recent runs, active "
             "schedules, and system stats (CPU, memory, threads, storage). It also hosts "
-            "the Revoluzen Flow Copilot panel on the right edge."
+            "the Flow Assistant panel on the right edge."
         ),
         see_also=("page.pipelines", "page.executions", "page.pool"),
     ),
@@ -80,7 +80,7 @@ _PAGES: tuple[Topic, ...] = (
             "visually. Drag node types from the left palette onto the canvas, connect "
             "them with edges, and configure each step in its config panel, which opens "
             "along the bottom of the editor. "
-            "Save / save-as / run / debug controls are at the top. The Copilot can draft "
+            "Save / save-as / run / debug controls are at the top. Flow Assistant can draft "
             "pipelines from a natural-language description and place them on the canvas. "
             "Editor is a DEV-environment surface only."
         ),
@@ -252,7 +252,7 @@ _PAGES: tuple[Topic, ...] = (
         body=(
             "The **Help** page is the in-app documentation center. It has 5 tabs: "
             "Getting Started (7 steps, from a first pipeline to starting it from another "
-            "application and using the Copilot), How-To Guides (Building Pipelines, "
+            "application and using Flow Assistant), How-To Guides (Building Pipelines, "
             "Managing Data, Scheduling & Alerts, Triggering Pipelines from the API), "
             "Shortcuts (keyboard reference), Node Reference (per-node-type reference), and "
             "Documentation (the full guides). Click the Help icon (top-right) to open it "
@@ -313,7 +313,7 @@ _PAGES: tuple[Topic, ...] = (
         body=(
             "The **Insights** page has four tabs: **AI Provider** (choose Ollama / "
             "Anthropic / OpenAI / OpenRouter and the model), **Activity** (what the AI "
-            "did: each AI request, from the Copilot or from another feature such as "
+            "did: each AI request, from Flow Assistant or from another feature such as "
             "drafting a pipeline in the Editor, with the model, tokens, estimated "
             "cost and failures; pipeline runs are on Workflows → Executions "
             "instead), **Reports** (a PDF or Word snapshot of the installation) "
@@ -590,14 +590,14 @@ _GLOSSARY: tuple[Topic, ...] = (
     Topic(
         id="glossary.copilot",
         category=TopicCategory.GLOSSARY,
-        title="Copilot",
+        title="Flow Assistant",
         aliases=(
             "what is the copilot", "what does copilot do",
             "what is the chat", "what is the assistant",
             "ai chat", "ai assistant",
         ),
         body=(
-            "The **Copilot** is the right-side AI chat panel — page-aware, tool-using, "
+            "The **Flow Assistant** is the right-side AI chat panel — page-aware, tool-using, "
             "with deterministic backend tools (list pipelines, query metrics, draft "
             "pipeline from intent, etc.). It can answer status / failure / metric "
             "questions instantly via a fast-lane, draft pipelines from natural "
@@ -654,7 +654,7 @@ _HOWTOS: tuple[Topic, ...] = (
             "3. **External docs site** — shipped under `docs/` in the repo: "
             "quickstart, connector catalog, node reference, scaling guide, FAQ, "
             "architecture, deployment, and the OSS vs Plus comparison.\n\n"
-            "You can also ask the Copilot any 'how do I…' question and it will walk "
+            "You can also ask Flow Assistant any 'how do I…' question and it will walk "
             "you through the steps."
         ),
         see_also=("page.help", "doc.quickstart", "howto.use_copilot"),
@@ -676,9 +676,9 @@ _HOWTOS: tuple[Topic, ...] = (
             "node onto the canvas, then add transforms / destinations and connect "
             "them with edges. Configure each step in its config panel, along the "
             "bottom of the editor.\n"
-            "3. **From natural language with the Copilot** — open the Copilot panel, "
+            "3. **From natural language with Flow Assistant** — open Flow Assistant panel, "
             "tick **Allow drafts**, then type 'create a pipeline that…'. If you did not "
-            "say where the data comes from or where it goes, the Copilot asks first and "
+            "say where the data comes from or where it goes, Flow Assistant asks first and "
             "lists your real connections, uploaded files and managed tables. A connection "
             "you don't have yet can be created in the chat. It then drafts the pipeline "
             "and previews it for you to accept before saving."
@@ -788,7 +788,7 @@ _HOWTOS: tuple[Topic, ...] = (
             "diagnose a failure", "look at logs",
         ),
         body=(
-            "1. **Fastest** — ask the Copilot 'recent failures' or 'what failed today' "
+            "1. **Fastest** — ask Flow Assistant 'recent failures' or 'what failed today' "
             "— the fast-lane returns a list of failed runs with per-row error "
             "messages in under a second.\n"
             "2. **Executions page** — filter by Status = Failed; click any row to see "
@@ -815,7 +815,7 @@ _HOWTOS: tuple[Topic, ...] = (
             "destination.\n"
             "3. **Validate before running** — in the Editor, the Validate button "
             "catches schema / wiring errors statically.\n"
-            "4. **Ask the Copilot** — 'why did {pipeline} fail' invokes the "
+            "4. **Ask Flow Assistant** — 'why did {pipeline} fail' invokes the "
             "diagnose_failure flow which inspects the recent error + relevant "
             "connection health automatically."
         ),
@@ -824,19 +824,19 @@ _HOWTOS: tuple[Topic, ...] = (
     Topic(
         id="howto.use_copilot",
         category=TopicCategory.HOWTO,
-        title="How to use the Copilot",
+        title="How to use Flow Assistant",
         aliases=(
             "how do i use the copilot", "how to use copilot",
             "what can the copilot do", "copilot tips",
             "talk to the assistant", "ask the ai",
         ),
         body=(
-            "**Open** — click the gradient Copilot button (bottom-right).\n\n"
+            "**Open** — click the gradient Flow Assistant button (bottom-right).\n\n"
             "**Ask anything** — try natural questions: 'recent failures', 'why did "
             "the latest run fail', 'show me running pipelines', 'create a pipeline "
             "that reads CSV from S3 and loads it into Postgres'.\n\n"
             "**Allow drafts** — tick the checkbox in the panel header to let the "
-            "Copilot draft pipelines / alerts / reports (you still approve each draft "
+            "Flow Assistant draft pipelines / alerts / reports (you still approve each draft "
             "before it's saved). A new pipeline starts with a card asking where the data "
             "comes from and where it goes, with your real connections, files and tables "
             "as one-click choices.\n\n"
@@ -1062,13 +1062,13 @@ _FEATURES: tuple[Topic, ...] = (
     Topic(
         id="feature.copilot",
         category=TopicCategory.FEATURE,
-        title="Copilot (AI assistant)",
+        title="Flow Assistant (AI assistant)",
         aliases=(
             "copilot feature", "what is the ai feature", "ai capabilities",
             "ai tools", "assistant capabilities",
         ),
         body=(
-            "The Copilot is a page-aware, tool-using AI assistant with "
+            "Flow Assistant is a page-aware, tool-using AI assistant with "
             "deterministic backend tools. Supports four providers (Ollama for local, "
             "Anthropic / OpenAI / OpenRouter for cloud) and a multi-lane router: "
             "fast-lane for instant ops questions, hybrid for reasoning + fresh data, "
@@ -1099,7 +1099,7 @@ _EDITIONS: tuple[Topic, ...] = (
             "**Revoluzen Flow** is the free, open-source, single-user, single-tenant "
             "build. Includes: visual pipeline editor, 45 node types, 68 "
             "connectors, scheduling, starting a pipeline from another application, "
-            "alerts (pipeline-level), templates, the Copilot with its full tool "
+            "alerts (pipeline-level), templates, Flow Assistant with its full tool "
             "set, basic eval harness, vertical "
             "scaling up to ~500 GB / single node, telemetry opt-in, and a Help "
             "center. Designed for the solo developer on their laptop. Multi-user, "
@@ -1122,7 +1122,7 @@ _EDITIONS: tuple[Topic, ...] = (
             "two-person approval, audit log with retention, SSO (OIDC + SAML), "
             "Lineage view, drift detection, CDC + bulk-load connectors, "
             "schedule-level alerts, alert email domain "
-            "allowlists, vault integration, cross-session Copilot memory, "
+            "allowlists, vault integration, cross-session Flow Assistant memory, "
             "Llama-Guard moderation, and operator dashboards. Pricing: $49/mo "
             "or $449/yr per install + Enterprise."
         ),
@@ -1145,7 +1145,7 @@ _EDITIONS: tuple[Topic, ...] = (
             "workspaces with RBAC, a PROD environment with approval workflows, "
             "audit logging, SSO, lineage tracking, drift detection, enterprise "
             "data-engineering features (CDC, bulk loaders), and "
-            "operator-grade Copilot features (cross-session memory, RAG, "
+            "operator-grade Flow Assistant features (cross-session memory, RAG, "
             "Llama-Guard). All connectors are open in both editions — Plus does "
             "NOT gate connector access."
         ),

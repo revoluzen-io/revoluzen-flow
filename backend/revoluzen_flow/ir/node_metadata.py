@@ -145,6 +145,8 @@ SIDE_EFFECT_CLASS: dict[str, SideEffectClass] = {
     "db_sink": "passthrough", "s3_sink": "passthrough",
     "kafka_sink": "passthrough", "api_sink": "passthrough", "email_sink": "passthrough",
     "delta_sink": "passthrough", "warehouse_sink": "passthrough", "file_sink": "passthrough",
+    # 2026-12-23: missing here, these two wrote for real in a preview.
+    "jdbc_sink": "passthrough", "vector_sink": "passthrough",
     "ftp_sink": "passthrough",
     "sharepoint_sink": "passthrough", "onedrive_sink": "passthrough",
     "gdrive_sink": "passthrough", "dropbox_sink": "passthrough", "box_sink": "passthrough",

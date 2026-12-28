@@ -31,6 +31,7 @@ interface OpenRouterModelsResponse {
   total: number;
   source: string;
   refreshed_at: string;
+  notice?: string | null; // "disabled: air-gapped" when the server skipped the fetch
 }
 
 interface Props {
@@ -77,7 +78,9 @@ export default function OpenRouterModelPicker({ value, onChange, disabled }: Pro
       const path = `/api/ai/openrouter/models${params.toString() ? `?${params}` : ''}`;
       const resp = await api.get<OpenRouterModelsResponse>(path);
       if (resp.source === 'unavailable') {
-        setError("OpenRouter catalog unreachable — type the model id manually below.");
+        setError(resp.notice
+          ? "This server runs air-gapped, so the OpenRouter catalog isn't fetched — type the model id manually below."
+          : "OpenRouter catalog unreachable — type the model id manually below.");
         setModels([]);
       } else {
         setModels(resp.items);

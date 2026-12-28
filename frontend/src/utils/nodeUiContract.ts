@@ -241,7 +241,9 @@ export function deriveOutputColumns(
 
     case 'rename': {
       const map = (p.mappings || p.rename_map || p.mapping || {}) as Record<string, string>;
-      return first.map((c) => (typeof map[c] === 'string' && map[c] ? map[c] : c));
+      // Without keep_unmapped the step outputs only the columns it lists.
+      const kept = p.keep_unmapped || Object.keys(map).length === 0 ? first : first.filter((c) => map[c]);
+      return kept.map((c) => (typeof map[c] === 'string' && map[c] ? map[c] : c));
     }
 
     case 'select': {

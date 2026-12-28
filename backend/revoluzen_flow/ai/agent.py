@@ -724,7 +724,7 @@ class AgentRunner:
             if _note:
                 base_context_text = f"{_note}\n\n{base_context_text}"
         except Exception:  # noqa: BLE001 — a settings read never stops the Copilot
-            logger.warning("Copilot roles note skipped", exc_info=True)
+            logger.warning("Flow Assistant roles note skipped", exc_info=True)
         # Business glossary (2026-11-11, glossary/store.py): the workspace's
         # own meaning of the terms this request uses, ahead of everything
         # else, so "net revenue" is the workspace's net revenue.
@@ -779,7 +779,7 @@ class AgentRunner:
             from revoluzen_flow.ai.roles import filter_tools as _roles_filter
             available_tools = _roles_filter(available_tools, _roles_ws)
         except Exception:  # noqa: BLE001
-            logger.warning("Copilot roles filter skipped", exc_info=True)
+            logger.warning("Flow Assistant roles filter skipped", exc_info=True)
 
         # Tool gating (2026-05-22; cloud-enabled 2026-06-18) — narrow the
         # candidate set per request. Two reasons: (a) small local models

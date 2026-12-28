@@ -2,7 +2,7 @@
 
 **Audience:** anyone operating a Revoluzen Flow instance.
 **Scope:** the procedures you repeat — installing, upgrading, backing up,
-restoring, and working out why a run failed.
+restoring, working out why a run failed, and uninstalling.
 
 This is the procedural companion to the reference documentation. Where
 [`../quickstart.md`](../quickstart.md) explains *what* Revoluzen Flow is and
@@ -251,7 +251,77 @@ restarting the server. They cannot be edited in the UI by design.
 
 ---
 
-## SOP-U8 — Getting help, and reporting a problem
+## SOP-U8 — Uninstall
+
+Removing Revoluzen Flow is three separate things: the background service, the
+program, and your data. Each step below removes only its own part, so you can
+stop after any of them.
+
+### 1. Find your data folder first
+
+You need its path for step 4. It is the first row below that matches how you
+run Revoluzen Flow:
+
+| How you run it | Data folder |
+| --- | --- |
+| `REVOLUZEN_FLOW_DATA_DIR` is set | that path |
+| Installed with `revoluzen install-service` (Windows) | `%LOCALAPPDATA%\RevoluzenFlow\data` |
+| Installed with `revoluzen install-service` (macOS) | `~/Library/Application Support/RevoluzenFlow` |
+| Installed with `revoluzen install-service` (Linux) | `~/.local/share/revoluzen_flow` |
+| Started with `revoluzen serve` or `revoluzen open` | `data` inside the folder you started it from |
+| Docker Compose | the `revoluzen_flow_data` volume |
+
+The encryption key for saved passwords and API keys is `secret.key` in the data
+folder when `REVOLUZEN_FLOW_DATA_DIR` is set (a service install sets it), and
+`~/.revoluzen-flow/secret.key` otherwise.
+
+### 2. Stop and remove the background service
+
+Skip this if you only ever ran `serve` or `open` in a terminal.
+
+```bash
+revoluzen uninstall-service
+```
+
+On Windows, run this from the same account that installed the service; use an
+Administrator PowerShell if it reports `Access is denied`.
+
+On Windows, if you registered it with the script instead, run
+`.\scripts\install-windows-service.ps1 -Uninstall`.
+
+Stop any copy still running in a terminal with **Ctrl+C**.
+
+### 3. Remove the program
+
+| Installed with | Remove with |
+| --- | --- |
+| pip | `pip uninstall revoluzen-flow` (then delete the `.venv` folder if you made one for it) |
+| Docker Compose | `docker compose down` (keeps the data volume) |
+| `.deb` / `.rpm` | your package manager, e.g. `sudo apt remove revoluzen-flow` |
+| `.AppImage` | delete the file |
+| Windows portable zip | delete the unzipped folder |
+
+**Verify:** `revoluzen version` now reports the command is not found, and
+nothing answers on port 8001.
+
+### 4. Delete your data (optional, and permanent)
+
+Your pipelines, connections, run history and files are still on disk, so a
+later install picks up where you left off. **Take a backup first (SOP-U3)** if
+there is any chance you want them back.
+
+To remove everything, delete the data folder from step 1 and the
+`~/.revoluzen-flow` folder. With Docker, `docker compose down -v` deletes the
+data volume.
+
+> [!WARNING]
+> Keep the data folder and the key together. Deleting only `secret.key` leaves
+> every saved password and API key unreadable, and a new install makes a new
+> key that cannot open them.
+
+---
+
+## SOP-U9 — Getting help, and reporting a problem
 
 - **A question:** check [`../faq.md`](../faq.md) and
   [`../customer-faq.md`](../customer-faq.md) first.

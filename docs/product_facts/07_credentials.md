@@ -89,7 +89,7 @@ it expires, once each. The check runs hourly, email needs SMTP, and
 The date is the one you entered: Revoluzen Flow does not ask the
 provider, and a credential with no date gets no warning.
 
-The AI Copilot's `inspect_connections` tool returns credential
+The Flow Assistant's `inspect_connections` tool returns credential
 metadata (name, type, ID) but **never the secret value**. This is
 enforced at the tool layer — see `ai-boundary-contract.md` §2.
 

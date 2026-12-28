@@ -109,8 +109,13 @@ def _upstream_columns(workflow: Any, data_dir: str, app_state: Any) -> dict[str,
                     names.append(name)
         return names
 
+    # A step behind an On Failure link reads a row about the failure, not the
+    # columns of the step before it.
+    after_failure = {c.to_step for c in (workflow.connections or []) if c.condition == "failure"}
     incoming: dict[str, list[str]] = {}
     for step in workflow.steps:
+        if step.id in after_failure:
+            continue
         names = _merge(parents.get(step.id, []), frozenset({step.id}))
         if names:
             incoming[step.id] = names

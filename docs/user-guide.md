@@ -220,7 +220,7 @@ Click each node and fill in the config panel on the right. Required fields are
 marked; a node with an incomplete required field will fail at run time rather
 than silently doing nothing.
 
-You can also describe the pipeline to the Copilot. It asks where the data comes
+You can also describe the pipeline to Flow Assistant. It asks where the data comes
 from and where it goes, offering your real connections, files and tables, then
 drafts the pipeline for you to review. Nothing is saved until you accept it.
 
@@ -437,7 +437,7 @@ An incident shows what you would otherwise piece together by hand:
 - when the pipeline last worked, and every version saved since;
 - a timeline of failures, notes and anything Flow tried.
 
-**Ask the Copilot** starts a diagnosis from the incident: the Copilot can read
+**Ask Flow Assistant** starts a diagnosis from the incident: Flow Assistant can read
 it, including what changed since the pipeline last worked.
 
 When several pipelines fail for one reason, the tab says so above the list:
@@ -687,6 +687,7 @@ a source.
 | Run it properly on a server | [`deployment.md`](deployment.md) |
 | Understand how it works inside | [`architecture.md`](architecture.md) |
 | Do a routine operational task | [`sop/user-operations.md`](sop/user-operations.md) |
+| Uninstall it | [`sop/user-operations.md` § SOP-U8](sop/user-operations.md#sop-u8--uninstall) |
 | Ask a question | [`faq.md`](faq.md) |
 
 **Found a bug?** Open an issue with your version, OS and reproduction steps —

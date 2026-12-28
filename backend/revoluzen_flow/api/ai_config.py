@@ -81,6 +81,11 @@ class TestRequest(BaseModel):
     scope: str = "user"  # "user" or "workspace"
 
 
+class ModelCheckRequest(TestRequest):
+    # Ask the model again instead of returning the last result.
+    again: bool = False
+
+
 # ── Helpers ─────────────────────────────────────────────────────────────
 
 def _store():
@@ -297,19 +302,9 @@ async def delete_workspace_config(
 
 # ── Connection test (both tiers) ────────────────────────────────────────
 
-@router.post("/test")
-async def test_config(
-    body: TestRequest,
-    request: Request,
-    user=Depends(require_auth),
-):
-    """Probe a provider without persisting the config.
-
-    Uses the posted values first; for any field left blank, falls back
-    to the caller's stored config (user scope) or the workspace config
-    (workspace scope). This lets the UI pre-populate a "Test with
-    saved settings" shortcut AND a free-form one.
-    """
+def _config_to_try(body: TestRequest, request: Request, user) -> tuple[str, str, str, str]:
+    """(provider, api_key, model, base_url): the posted settings, with blanks
+    filled from the saved ones."""
     store = _store()
     ws_id = current_workspace_id(request)
 
@@ -335,10 +330,12 @@ async def test_config(
             )
         if resolved:
             provider = provider or resolved.get("provider", "")
-            model = model or resolved.get("model", "")
-            base_url = base_url or resolved.get("base_url", "")
-            if api_key is None:
-                api_key = resolved.get("api_key", "")
+            # What is saved for one provider, its key above all, is not for another.
+            if provider.strip().lower() == str(resolved.get("provider") or "").strip().lower():
+                model = model or resolved.get("model", "")
+                base_url = base_url or resolved.get("base_url", "")
+                if api_key is None:
+                    api_key = resolved.get("api_key", "")
 
     if not provider:
         raise HTTPException(400, "Provider is required")
@@ -346,6 +343,23 @@ async def test_config(
     # SSRF: the probe POSTs api_key to base_url. A non-admin must not be able
     # to aim it at a private/metadata host and read the response.
     _probe_ssrf_guard(base_url, user)
+    return provider, api_key or "", model, base_url
+
+
+@router.post("/test")
+async def test_config(
+    body: TestRequest,
+    request: Request,
+    user=Depends(require_auth),
+):
+    """Probe a provider without persisting the config.
+
+    Uses the posted values first; for any field left blank, falls back
+    to the caller's stored config (user scope) or the workspace config
+    (workspace scope). This lets the UI pre-populate a "Test with
+    saved settings" shortcut AND a free-form one.
+    """
+    provider, api_key, model, base_url = _config_to_try(body, request, user)
 
     started = time.monotonic()
     try:
@@ -371,6 +385,33 @@ async def test_config(
         "latency_ms": int((time.monotonic() - started) * 1000),
         "detail": detail,
     }
+
+
+# The last result for each model, until the server restarts.
+_CHECKED: dict[tuple[str, str, str], dict[str, Any]] = {}
+
+
+@router.post("/check")
+async def check_model(body: ModelCheckRequest, request: Request, user=Depends(require_auth)):
+    """Ask the model a few short questions and say which features it does not suit.
+
+    Run when a model is connected. It saves no settings and blocks nothing.
+    """
+    from revoluzen_flow.ai import model_check
+    from revoluzen_flow.ai.rate_limit import check_ai_rate_limit
+
+    provider, api_key, model, base_url = _config_to_try(body, request, user)
+    if not model.strip():
+        raise HTTPException(400, "Choose a model, or type its id.")
+    key = (provider.strip().lower(), model.strip(), base_url.strip())
+    if key in _CHECKED and not body.again:
+        return {**_CHECKED[key], "kept": True}
+    check_ai_rate_limit(user_id=getattr(user, "id", None))
+    result = await model_check.run_check(provider, api_key, model.strip(), base_url)
+    if any(a["state"] != "unknown" for a in result["abilities"]):
+        _CHECKED[key] = result
+    _audit(user, "ai_model_checked", {"resource_id": model, "provider": provider, "model": model, "status": result["status"]})
+    return {**result, "kept": False}
 
 
 # ── Provider probes ─────────────────────────────────────────────────────

@@ -317,7 +317,7 @@ def test_rule_10_agent_writes_idempotent_and_confirmed():
 def test_rule_11_executor_does_not_import_ai():
     """
     The pipeline execution path must never transitively import the AI
-    Copilot. AI lives pre-flight (Copilot drafts pipelines) and post-flight
+    Flow Assistant. AI lives pre-flight (Flow Assistant drafts pipelines) and post-flight
     (suggestions, anomaly callouts, lineage explanations) — never inside
     the worker loop. If a transform reaches into revoluzen_flow.ai during a run,
     the recipe is broken.

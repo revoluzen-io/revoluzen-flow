@@ -247,6 +247,23 @@ with the same id. A signed run shows on the Executions page as *Webhook*
 | POST | `/execute/workflow/{id}/pre-validate` | Pre-execution data validation |
 | POST | `/preview` | Preview data file |
 
+### From the command line
+
+```
+revoluzen-flow --url http://localhost:8001 run wf_abc123
+```
+
+| Command | What it does |
+|---------|--------------|
+| `run <pipeline id>` | Runs a pipeline with every row and waits for the end. The exit code is 1 when it failed. `--sample` reads a few rows and writes nothing |
+| `list` | Lists the pipelines |
+| `status <pipeline id>` | Shows the last 5 runs of a pipeline |
+| `logs <run id>` | Shows one run, step by step |
+| `export <pipeline id> -o file.json` | Saves a pipeline to a file. Saved secrets are left out |
+| `import file.json` | Creates a new pipeline from such a file |
+
+The commands sign in with your account. Set `REVOLUZEN_FLOW_EMAIL` and `REVOLUZEN_FLOW_PASSWORD`, or type them when asked.
+
 ### Execution Response
 ```json
 {
@@ -450,7 +467,7 @@ A stored Slack, Teams or webhook address is encrypted and comes back as eight bu
 | GET | `/auth/me` | Get current user (requires Bearer token) |
 | POST | `/auth/logout` | Invalidate session |
 | GET | `/auth/users` | List all users |
-| POST | `/auth/invite` | Invite user with temp password |
+| POST | `/auth/invite` | Invite user with temp password (Enterprise; 403 `enterprise_required` on the free edition) |
 | DELETE | `/auth/users/{id}` | Delete user (not admin) |
 
 ## Variables

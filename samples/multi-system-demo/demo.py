@@ -42,7 +42,7 @@ def configs():
         "postgres": ("postgresql", {"host": "127.0.0.1", "port": 25432, "database": "revoluzen_flow_demo", "user": "demo", "password": pw}),
         "mysql": ("mysql", {"host": "127.0.0.1", "port": 23306, "database": "revoluzen_flow_demo", "user": "demo", "password": pw}),
         "api": ("rest_api", {"base_url": "http://127.0.0.1:28080", "auth_type": "none"}),
-        "s3": ("s3", {"endpoint": "http://127.0.0.1:29000", "access_key": "revoluzen_flow_demo", "secret_key": pw, "region": "us-east-1", "bucket": "revoluzen_flow-demo"}),
+        "s3": ("s3", {"endpoint": "http://127.0.0.1:29000", "access_key": "revoluzen_flow_demo", "secret_key": pw, "region": "us-east-1", "bucket": "revoluzen-flow-demo"}),
     }
     override = RUNTIME / "sqlserver-config.json"
     if override.exists():
@@ -61,10 +61,10 @@ def prepare():
         if source == "api":
             src = {"connector_type": "rest_api", "connection_id": "Demo api", "path": "/orders", "pagination": "none", "max_retries": 0}
         elif source == "s3":
-            src = {"connector_type": "s3", "connection_id": "Demo s3", "bucket": "revoluzen_flow-demo", "key": "input/shipments.json", "format": "json"}
+            src = {"connector_type": "s3", "connection_id": "Demo s3", "bucket": "revoluzen-flow-demo", "key": "input/shipments.json", "format": "json"}
         dest = {"connector_type": "warehouse", "connection_id": f"Demo {target}", "table": f"revoluzen_flow_demo_{index}_summary", "schema": "dbo" if target == "sqlserver" else ("revoluzen_flow_demo" if target == "mysql" else "public"), "mode": "create"}
         if target == "s3":
-            dest = {"connector_type": "s3", "connection_id": "Demo s3", "bucket": "revoluzen_flow-demo", "key": "output/inventory-summary.parquet", "format": "parquet"}
+            dest = {"connector_type": "s3", "connection_id": "Demo s3", "bucket": "revoluzen-flow-demo", "key": "output/inventory-summary.parquet", "format": "parquet"}
         elif target == "api":
             dest = {"connector_type": "rest_api", "connection_id": "Demo api", "path": "/results/shipments", "method": "POST", "batch_mode": "bulk", "max_retries": 0}
         nodes = [
@@ -142,9 +142,9 @@ def seed(skip_sqlserver=False, existing_sqlserver_database=False):
         print(f"Seeded {system}: {len(ROWS)} rows")
     client = s3_client()
     buckets = {item["Name"] for item in client.list_buckets()["Buckets"]}
-    if "revoluzen_flow-demo" not in buckets:
-        client.create_bucket(Bucket="revoluzen_flow-demo")
-    client.put_object(Bucket="revoluzen_flow-demo", Key="input/shipments.json", Body=json.dumps(ROWS).encode(), ContentType="application/json")
+    if "revoluzen-flow-demo" not in buckets:
+        client.create_bucket(Bucket="revoluzen-flow-demo")
+    client.put_object(Bucket="revoluzen-flow-demo", Key="input/shipments.json", Body=json.dumps(ROWS).encode(), ContentType="application/json")
     with urllib.request.urlopen("http://127.0.0.1:28080/health", timeout=5) as response:
         assert json.load(response)["service"] == "revoluzen_flow-multi-system-demo"
     print("Seeded S3 and checked the sample API.")
@@ -192,7 +192,7 @@ def verify_destination(index, target):
             conn.close()
     elif target == "s3":
         import pyarrow.parquet as pq
-        obj = s3_client().get_object(Bucket="revoluzen_flow-demo", Key="output/inventory-summary.parquet")
+        obj = s3_client().get_object(Bucket="revoluzen-flow-demo", Key="output/inventory-summary.parquet")
         rows = pq.read_table(io.BytesIO(obj["Body"].read())).to_pylist()
     else:
         with urllib.request.urlopen("http://127.0.0.1:28080/results/shipments", timeout=5) as response:
@@ -204,6 +204,8 @@ def verify_destination(index, target):
 def run(skip_sqlserver=False):
     # Scope the private-network opt-in to this dedicated local demo process.
     os.environ["REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE"] = "1"
+    # The API destination (pipeline 23) has its own, separate SSRF opt-in.
+    os.environ["REVOLUZEN_FLOW_HTTP_ALLOW_PRIVATE"] = "1"
     os.environ["REVOLUZEN_FLOW_DATA_DIR"] = str(RUNTIME)
     from revoluzen_flow.connections.models import Connection
     from revoluzen_flow.connections.store import ConnectionStore

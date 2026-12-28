@@ -103,7 +103,7 @@ The shortest version a new operator needs to be useful in 10 minutes.
 
 ```
 USER
-  │ types in Copilot
+  │ types in Flow Assistant
   ▼
 [PageContext snapshot]            ← what's visible right now
   │
@@ -126,7 +126,7 @@ POST /api/ai/agent  ─→  AgentRunner
                           ├─ persist trace
                           └─ audit_log row
                           ▼
-SSE: token | step | done events  ─→  Copilot UI
+SSE: token | step | done events  ─→  Flow Assistant UI
                           ▼
 ConfirmationCard (for any write)  ─→  user clicks Confirm
                           ▼

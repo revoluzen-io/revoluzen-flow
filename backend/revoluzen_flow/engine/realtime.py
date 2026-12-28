@@ -99,6 +99,15 @@ class RealtimeExecutor:
 
         # Validate first
         errors = validate_workflow(workflow)
+        from revoluzen_flow.engine.link_conditions import conditional_labels
+        conditional = conditional_labels(workflow)
+        if conditional:
+            # This older engine follows no link conditions: it would run an On
+            # Failure step after a step that worked.
+            from revoluzen_flow.ir.validator import ValidationError
+            errors = [*errors, ValidationError("", (
+                f"These steps have an On Failure or Always link: {conditional}. "
+                "Use Run in the editor for this pipeline."))]
         if any(e.severity == "error" for e in errors):
             error_msg = "; ".join(e.message for e in errors)
             self._emit("workflow_completed", {

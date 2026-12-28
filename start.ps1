@@ -36,9 +36,14 @@ $BACKEND  = Join-Path $ROOT 'backend'
 $FRONTEND = Join-Path $ROOT 'frontend'
 $DATA     = Join-Path $ROOT 'data'
 
+# The version is written only in pyproject.toml.
+$appVersion = '?'
+$pyprojectText = Get-Content -Raw (Join-Path $ROOT 'pyproject.toml') -ErrorAction SilentlyContinue
+if ($pyprojectText -and $pyprojectText -match '(?m)^version = "([^"]+)"') { $appVersion = $Matches[1] }
+
 Write-Host ""
 Write-Host "  ======================================================" -ForegroundColor DarkCyan
-Write-Host "   Revoluzen Flow v1.0.1 - Open Source Pipeline Builder" -ForegroundColor Cyan
+Write-Host "   Revoluzen Flow v$appVersion - Open Source Pipeline Builder" -ForegroundColor Cyan
 Write-Host "   by Revoluzen" -ForegroundColor DarkCyan
 Write-Host "  ======================================================" -ForegroundColor DarkCyan
 Write-Host ""

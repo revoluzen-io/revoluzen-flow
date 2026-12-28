@@ -115,7 +115,7 @@ ReactFlow config in `Canvas.tsx`:
 ┌──────────────────────────────────────────────────────────────────┐
 │ Toolbar (78px)  Project | Pipeline Name | Save | Run | Publish   │
 ├────────┬──────────────────────────────────────────┬──────────────┤
-│ Modules│  Canvas (flex-1)                          │ Copilot      │
+│ Modules│  Canvas (flex-1)                          │ Flow Assistant      │
 │ Palette│   ReactFlow + minimap + footer toolbar    │ (chat panel) │
 │ (CSS   │                                           │              │
 │ var    │                                           │ CSS var      │
@@ -153,9 +153,11 @@ Handles:
 Edges render via `CustomEdge.tsx` with ReactFlow's `SmoothStepPath` (borderRadius 16).
 
 Each edge carries a `data.condition` cycling through:
-- `completion` (indigo) — fire regardless of upstream status
-- `success` (green) — only if upstream succeeded
-- `failure` (red) — only if upstream errored
+- `success` (indigo, "On Success") — only if upstream succeeded. The default; saved without a condition
+- `failure` (red, "On Failure") — only if upstream errored; the step gets one row about the error
+- `always` (teal, "Always") — either way
+
+The rules a run follows are in `backend/revoluzen_flow/engine/link_conditions.py`. Older files hold `completion`, which means `success`.
 
 Click the condition label (rendered at edge midpoint via `EdgeLabelRenderer`) to cycle. Blocked edges (source deactivated or blocked by ancestor) drop to 55% opacity, animation disabled, label "Blocked".
 
@@ -555,9 +557,15 @@ openpyxl with bolded header row, auto-sized columns (sampled to 100 rows), optio
 
 ## db_sink — Database Sink
 
-INSERT into a relational DB via saved connection. Modes: `append` / `overwrite` / `upsert`.
+INSERT into a relational DB via saved connection. Modes: `create` (drop and recreate), `append`, `truncate` (empty the table, then insert), `merge`, `apply_changes`.
 
-**Fields:** `connection_id` (required), `schema` (optional), `table` (required), `mode` (default `append`), `key_columns` (column_list, shown when mode=upsert), `batch_size` (default 5000), `pre_sql` / `post_sql` (optional textareas).
+**Fields:** `connection_id` (empty = in-memory DuckDB), `schema` (optional), `table` (required), `mode` (default `create`), `merge_on` (key columns, for `merge` and `apply_changes`), `batch_size` (default 5000), `pre_sql` / `post_sql` (optional).
+
+**Pre-SQL and Post-SQL** take one statement each and run around the write, in its transaction: if any part fails, all of it is undone. A statement the database commits by itself, such as `TRUNCATE` or `CREATE TABLE` on MySQL, Snowflake or Oracle, is not undone; use `DELETE` to clear rows. BigQuery, Databricks and ClickHouse commit each statement, so nothing is undone there.
+
+**Warehouse connections** (through the Destination step): Snowflake, Redshift and Oracle offer `append` and `truncate`, which replaces the rows in one transaction. BigQuery, Databricks and ClickHouse offer `append`. Any other mode stops the run before it writes. With no mode saved, the step appends. `schema` picks the schema, or the dataset on BigQuery. Column Mapping applies.
+
+**Older names:** `table_name` is read when `table` is empty, and `write_mode` when `mode` is: `overwrite` and `replace` mean `create`, `upsert` means `merge`, `truncate_load` means `truncate`.
 
 ## s3_sink — S3 / MinIO Sink
 
@@ -599,7 +607,16 @@ Writes a Delta Lake table (Parquet files plus a `_delta_log`) through the `delta
 
 Cloud DW writes (Snowflake / BigQuery / Redshift) via saved connection.
 
-**Fields:** `connection_id` (required), `table` (required), `mode` (`append`/`overwrite`/`merge`), `merge_key` (column_list, shown for merge).
+**Fields:** `connection_id`, `table` (required), `schema`, `mode`, `primary_keys` (the key columns for `merge`; `merge_key` is an older name), `pre_sql` / `post_sql` (not with `merge`). `table_name` and `write_mode` in older steps are still read.
+
+| Connection | Modes |
+|---|---|
+| Snowflake, Redshift | `append`, `truncate`, `merge` |
+| BigQuery | `append`, `merge` |
+| Oracle | `append`, `truncate` |
+| Databricks, ClickHouse | `append` |
+
+Any other mode stops the run before it writes. `append` and `truncate` use the same writer as the Database destination. `merge` needs the warehouse's driver, and on Redshift an S3 staging bucket and an IAM role on the connection ([how to set them](install/database-drivers.md#amazon-redshift-the-staging-bucket)). For `merge` on Snowflake, write the table and schema exactly as stored, usually in capitals. With no connection the rows go to a temporary table that is gone when the run ends.
 
 ## file_sink — File Sink
 
@@ -669,7 +686,7 @@ All follow the same pattern: pick a saved connection or fill in inline auth, nam
 
 **Arity:** 1 · **Behavior:** `SELECT ... AS ...` renames via a `{old → new}` map.
 
-**Fields:** `mappings` (key-value list, required) or `rename_map` (JSON `{"old": "new"}`).
+**Fields:** `mappings` (key-value list, required) or `rename_map` (JSON `{"old": "new"}`), `keep_unmapped` (boolean, "Keep the other columns"; off by default). When it is off, only the renamed columns continue, and the form lists the ones the step drops.
 
 ## typecast — Type Cast
 
@@ -928,7 +945,7 @@ Supports column mapping (auto/explicit), table actions (none/create/truncate/rec
 **Source tab:** `source_connection_id`, `source_kind` (`table`/`query`, default `table`), `source_table`, `source_query`, `source_filter` (expression).
 **Sink tab:** `sink_connection_id`, `sink_table` (required), `table_action` (`none`/`create`/`truncate`/`recreate`), `write_behavior` (`append`/`overwrite`/`upsert`/`merge`), `key_columns` (column_list for upsert/merge).
 **Mapping tab:** `mapping_mode` (`auto`/`explicit`), `mappings` (list of `{source, target, type}` for explicit).
-**Settings tab:** `max_rows` (default 0 = unlimited), `batch_size` (0 = auto), `enable_staging` (bool, default false), `pre_copy_script`, `post_copy_script`, `skip_on_error` (bool, default false).
+**Settings tab:** `max_rows` (default 0 = unlimited), `batch_size` (0 = auto), `enable_staging` (bool, default false), `pre_copy_script`, `post_copy_script`. A failed write always fails the run; `skip_on_error` in older pipelines is ignored.
 
 ## delete_data — Delete Data
 
@@ -1259,7 +1276,7 @@ All sinks return the input relation unchanged so downstream nodes can chain off 
 | `flatten_explode` | 1 (`column` must exist; must be a STRUCT/MAP for `flatten` or a LIST for `explode`) | `flatten`: drops the source column, adds one col per nested field (prefixed if `prefix` set); `keep_original=true` retains the source col alongside. `explode`: cols other than `column` pass through + a single new col `{prefix}{column}` carrying the unnested element type, one row per array element (the original `column` is replaced by the unnested version) | `keep_original` applies to `flatten` mode only |
 | `materialize` | 1 | passthrough | Persists upstream to a temp DuckDB table; downstream reads from the snapshot |
 | `sort` | 1 (cols in `sort_by` must exist) | passthrough, reordered rows | `direction` applies to all sort cols uniformly |
-| `rename` | 1 (cols in `mappings` keys must exist) | Renames per `mappings`; other cols pass through unchanged | Conflict (renaming A→B where B already exists) is a runtime error |
+| `rename` | 1 (cols in `mappings` keys must exist) | Renames per `mappings`; other cols continue only when `keep_unmapped` is on | Conflict (renaming A→B where B already exists) is a runtime error |
 | `typecast` | 1 (cols in `casts` keys must exist; cast value must be coercible) | passthrough col-set, types swapped per `casts` | DuckDB type names — `INTEGER` / `BIGINT` / `DOUBLE` / `DECIMAL(p,s)` / `VARCHAR` / `BOOLEAN` / `DATE` / `TIMESTAMP` |
 | `derived_column` | 1 (cols referenced by `expression` must exist) | passthrough + one col per entry in `columns` (`name`, type inferred from expression) | Expression evaluated against the source row |
 | `pivot` | 1 (`pivot_column`, `value_column`, `group_by` must exist) | `group_by` cols + one col per distinct value in `pivot_column` (aggregated by `agg_function`) | Distinct values are read at runtime — schema depends on data |

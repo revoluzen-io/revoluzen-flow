@@ -46,7 +46,7 @@ class TopicCategory(str, Enum):
 
 class Tier(str, Enum):
     """OSS / Plus boundary. Used by the matcher to filter out Plus-only
-    topics for OSS users (so the Copilot doesn't tease unbuilt features)."""
+    topics for OSS users (so Flow Assistant doesn't tease unbuilt features)."""
     OSS = "oss"
     PLUS = "plus"
     BOTH = "both"

@@ -370,7 +370,7 @@ const DOCS: Record<string, NodeDocs> = {
   },
   execute_sql_task: {
     does: 'Run a SQL statement on a database connection, or on the pipeline\'s own engine when none is chosen.',
-    inputs: 'Optional — {column} placeholders in the SQL are filled from the first input row.',
+    inputs: 'Optional — {column} placeholders in the SQL are filled from the first input row. Put quotes around one that holds text.',
     outputs: 'The number of rows affected, or the full result, as chosen under Return Mode.',
     failsWhen: 'The SQL is empty or fails, the connection is unreachable, or the statement runs past its timeout.',
   },

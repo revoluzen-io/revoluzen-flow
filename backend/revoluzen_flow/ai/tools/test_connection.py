@@ -1,7 +1,7 @@
 """test_connection tool — safe-write (live probe, no mutation).
 
 Runs Revoluzen Flow's existing connection tester against a SAVED connection so the
-Copilot can verify a connector the user just wired up, and iterate on failures
+Flow Assistant can verify a connector the user just wired up, and iterate on failures
 (e.g. wrong pagination / data_path in a drafted manifest) — while a human stays
 in control of activation.
 

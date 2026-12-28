@@ -9,6 +9,7 @@ import {
   type NodeMouseHandler,
   type ReactFlowInstance,
   type Node,
+  type NodeChange,
   type Edge,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -34,6 +35,7 @@ import CanvasDensityToggle from './CanvasDensityToggle';
 import { HIDDEN_TYPES, remapHiddenType, isLabelForRemovedConnector } from './hiddenNodeTypes';
 import { VALID_GHOST_TYPES } from './modulesPanelData';
 import { canvasMayRefit, useSettingsDockOpen } from './editor/revealNode';
+import { areaIdOf, areaNodes, areaTone, isAreaNodeId, refitNotes, type AreaNodeData, type CanvasArea } from '../utils/canvasAreas';
 
 /* ── Stable objects (defined outside component to avoid re-creation) ──
    Canvas responsive tuning (Apr 18):
@@ -67,6 +69,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 };
 
 const miniMapNodeColor = (n: any) => {
+  if (isAreaNodeId(n.id)) return `rgba(${areaTone((n.data as AreaNodeData).area.color).rgb}, 0.18)`;
   const category = (n.data as any)?.category;
   if (category && CATEGORY_COLORS[category]) return CATEGORY_COLORS[category];
   return (n.data as any)?.color || '#6366f1';
@@ -321,7 +324,13 @@ export default function Canvas() {
   const nodes = useWorkflowStore((s) => s.nodes);
   const edges = useWorkflowStore((s) => s.edges);
   const pipelineParameters = useWorkflowStore((s) => s.parameters);
-  const onNodesChange = useWorkflowStore((s) => s.onNodesChange);
+  const onStepsChange = useWorkflowStore((s) => s.onNodesChange);
+  const areas = useWorkflowStore((s) => s.areas);
+  const selectedAreaId = useWorkflowStore((s) => s.selectedAreaId);
+  const selectArea = useWorkflowStore((s) => s.selectArea);
+  const updateArea = useWorkflowStore((s) => s.updateArea);
+  const deleteArea = useWorkflowStore((s) => s.deleteArea);
+  const setNamingArea = useWorkflowStore((s) => s.setNamingArea);
   const onEdgesChange = useWorkflowStore((s) => s.onEdgesChange);
   const onConnect = useWorkflowStore((s) => s.onConnect);
   const setSelectedNode = useWorkflowStore((s) => s.setSelectedNode);
@@ -335,6 +344,38 @@ export default function Canvas() {
   const isDirty = useWorkflowStore((s) => s.isDirty);
   const ensureWorkflow = useWorkflowStore((s) => s.ensureWorkflow);
   const deleteNode = useWorkflowStore((s) => s.deleteNode);
+
+  // Sticky notes. React Flow draws them as nodes, but they are not steps: a
+  // change to one goes to the store's areas, never to its nodes.
+  const onNodesChange = useCallback((changes: NodeChange<Node>[]) => {
+    const steps: NodeChange<Node>[] = [];
+    for (const change of changes) {
+      if (!('id' in change) || !isAreaNodeId(change.id)) {
+        steps.push(change);
+        continue;
+      }
+      const id = areaIdOf(change.id);
+      const area = useWorkflowStore.getState().areas.find((a) => a.id === id);
+      if (!area) continue;
+      const next: Partial<CanvasArea> = {};
+      if (change.type === 'position' && change.position) {
+        next.x = change.position.x;
+        next.y = change.position.y;
+      } else if (change.type === 'dimensions' && change.dimensions && change.resizing !== undefined) {
+        // Only a resize by hand; the size React Flow measures is not a change.
+        next.width = change.dimensions.width;
+        next.height = change.dimensions.height;
+      }
+      const keys = Object.keys(next) as (keyof CanvasArea)[];
+      if (keys.some((k) => next[k] !== area[k])) updateArea(id, next);
+    }
+    if (steps.length === 0) return;
+    if (steps.some((c) => c.type === 'select' && c.selected)) selectArea(null);
+    onStepsChange(steps);
+  }, [onStepsChange, selectArea, updateArea]);
+  const onNodeDragStart = useCallback((_e: unknown, node: Node) => {
+    if (isAreaNodeId(node.id)) useWorkflowStore.getState().pushUndoState();
+  }, []);
   // The side rails: the canvas keeps its drawing still while a node's
   // settings fold them away and bring them back (see below).
   const nodesPanelOpen = useWorkflowStore((s) => s.nodesPanelOpen);
@@ -529,7 +570,7 @@ export default function Canvas() {
       });
     }, 2000);
     return () => clearTimeout(timer);
-  }, [nodes, edges, pipelineParameters, isDirty, isRunning, editorPrefs.autoSave, ensureWorkflow, workflowId, workflowStatus]);
+  }, [nodes, edges, areas, pipelineParameters, isDirty, isRunning, editorPrefs.autoSave, ensureWorkflow, workflowId, workflowStatus]);
 
   // Ctrl/Cmd+A → select every node on the canvas. Skipped when the
   // active element is a text input / textarea / contenteditable so the
@@ -567,7 +608,15 @@ export default function Canvas() {
       const tag = t?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || t?.isContentEditable) return;
       const selected = nodes.filter((n) => (n as any).selected);
-      if (selected.length === 0) return;
+      if (selected.length === 0) {
+        // No step is selected: a note may be. Undo brings it back.
+        const { selectedAreaId: note, selectedNodeId } = useWorkflowStore.getState();
+        if (note && !selectedNodeId) {
+          e.preventDefault();
+          deleteArea(note);
+        }
+        return;
+      }
       e.preventDefault();
       if (getEditorPreferences().confirmDelete) {
         const ok = await uiConfirm({
@@ -586,7 +635,7 @@ export default function Canvas() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [nodes, deleteNode]);
+  }, [nodes, deleteNode, deleteArea]);
 
   // Apply execution state to nodes (add CSS classes for animation)
   const decoratedNodes = useMemo(() => {
@@ -619,6 +668,14 @@ export default function Canvas() {
       };
     });
   }, [nodes, stepStates, isExecuting]);
+
+  // Notes first, so the steps are drawn over them.
+  const drawnNodes = useMemo(
+    () => (areas.length === 0
+      ? decoratedNodes
+      : [...(areaNodes(areas, { locked: false, selectedId: selectedAreaId }) as unknown as Node[]), ...decoratedNodes]),
+    [areas, selectedAreaId, decoratedNodes],
+  );
 
   // Decorate edges with execution animation
   const decoratedEdges = useMemo(() => {
@@ -713,9 +770,14 @@ export default function Canvas() {
 
   const onNodeClick: NodeMouseHandler = useCallback(
     (_event, node) => {
+      if (isAreaNodeId(node.id)) {
+        selectArea(areaIdOf(node.id));
+        return;
+      }
+      selectArea(null);
       setSelectedNode(node.id);
     },
-    [setSelectedNode],
+    [setSelectedNode, selectArea],
   );
 
   // 2026-06-02 — Double-click now means "open this node" (double-click-to-open behavior).
@@ -731,17 +793,22 @@ export default function Canvas() {
   // right-click → Rename context-menu item.
   const onNodeDoubleClick: NodeMouseHandler = useCallback(
     (_event, node) => {
+      if (isAreaNodeId(node.id)) {
+        setNamingArea(areaIdOf(node.id));
+        return;
+      }
       setSelectedNode(node.id);
       try {
         window.dispatchEvent(new CustomEvent('revoluzen-flow-node-opened', { detail: { id: node.id } }));
       } catch { /* ignore — event dispatch is a polish hook, never block selection */ }
     },
-    [setSelectedNode],
+    [setSelectedNode, setNamingArea],
   );
 
   const onPaneClick = useCallback(() => {
     setSelectedNode(null);
-  }, [setSelectedNode]);
+    selectArea(null);
+  }, [setSelectedNode, selectArea]);
 
   const onDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -854,9 +921,10 @@ export default function Canvas() {
       )}
 
       <ReactFlow
-        nodes={decoratedNodes}
+        nodes={drawnNodes}
         edges={decoratedEdges}
         onNodesChange={onNodesChange}
+        onNodeDragStart={onNodeDragStart}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         isValidConnection={isValidConnection}
@@ -911,9 +979,9 @@ export default function Canvas() {
       )}
 
       {/* Empty state — AI-driven hero card. Lets users describe a pipeline
-          in plain English; routes the intent through the existing Copilot
+          in plain English; routes the intent through the existing Flow Assistant
           dock + draft_pipeline_from_intent flow (no agent-loop changes). */}
-      {nodes.length === 0 && <HeroPromptCard />}
+      {nodes.length === 0 && areas.length === 0 && <HeroPromptCard />}
 
       {/* 2026-05-26 — canvas density toggle + outline panel. Both are
           opt-in "how much do I want to see?" controls for the canvas;
@@ -989,11 +1057,21 @@ function BottomToolbar({ rfInstance }: { rfInstance: ReactFlowInstance | null })
     if (nodes.length === 0) return;
     const layouted = autoLayout(nodes, edges);
     useWorkflowStore.getState().pushUndoState();
-    useWorkflowStore.setState({ nodes: layouted });
+    // A note goes along with the step closest to it.
+    useWorkflowStore.setState((s) => ({ nodes: layouted, areas: refitNotes(s.areas, nodes, layouted) }));
     // Fit view after layout, never larger than the steps' own size: it zoomed five steps to 1.6x, and
     // closing a step's settings later glided back to that view with the second row cut off.
     setTimeout(() => rfInstance?.fitView({ padding: 0.3, maxZoom: 1, duration: 400 }), 50);
     toast.success('Auto-Layout', 'Nodes arranged automatically');
+  };
+
+  // Near the top of what is on screen, so the note is seen and can be typed in.
+  const handleAddNote = () => {
+    const pane = document.querySelector('.react-flow')?.getBoundingClientRect();
+    if (!rfInstance || !pane) return;
+    useWorkflowStore.getState().addNote(
+      rfInstance.screenToFlowPosition({ x: pane.left + pane.width / 2 - 90, y: pane.top + 90 }),
+    );
   };
 
   const handleExecute = () => {
@@ -1054,19 +1132,7 @@ function BottomToolbar({ rfInstance }: { rfInstance: ReactFlowInstance | null })
         </ToolbarBtn>
 
         {/* Add Note */}
-        <ToolbarBtn onClick={() => {
-          const { nodes: currentNodes } = useWorkflowStore.getState();
-          const maxX = currentNodes.length > 0 ? Math.max(...currentNodes.map(n => n.position.x)) + 200 : 100;
-          const centerY = currentNodes.length > 0 ? currentNodes.reduce((sum, n) => sum + n.position.y, 0) / currentNodes.length : 200;
-          const newNote = {
-            id: `note_${Date.now()}`,
-            type: 'stickyNote',
-            position: { x: maxX + 40, y: centerY - 40 },
-            data: { text: '', colorIdx: 0 },
-            style: { width: 180, height: 120 },
-          };
-          useWorkflowStore.setState({ nodes: [...currentNodes, newNote as any] });
-        }} title="Add Sticky Note" disabled={false}>
+        <ToolbarBtn onClick={handleAddNote} title="Add Sticky Note" disabled={false}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
             <polyline points="14 2 14 8 20 8" />

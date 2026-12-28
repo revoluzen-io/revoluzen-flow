@@ -233,7 +233,7 @@ export default function TransformHelper({
           <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
             AI helper
           </span>
-          {/* Deep-link into the Copilot dock with the active code pre-loaded
+          {/* Deep-link into Flow Assistant dock with the active code pre-loaded
               into the chat input. Uses the askCopilot store helper which
               opens the dock + sets pendingInput for AgentChatPanel. */}
           <button
@@ -246,9 +246,9 @@ export default function TransformHelper({
               );
             }}
             className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 hover:bg-indigo-100 ring-1 ring-indigo-200"
-            title="Open the Copilot dock with this code preloaded"
+            title="Open Flow Assistant dock with this code preloaded"
           >
-            Ask Copilot →
+            Ask Flow Assistant →
           </button>
         </div>
         {cost && (

@@ -4,7 +4,7 @@ lookup_business_terms tool — read-only.
 The workspace's business glossary: its own terms ("active customer") and
 metrics ("net revenue"), each with a definition, other names, and the SQL
 and columns a person wrote for it. The terms a request mentions are already
-put in front of the Copilot; this tool is for looking one up by another
+put in front of Flow Assistant; this tool is for looking one up by another
 wording, or listing what is defined.
 
 Sends no row values: definitions written by people.

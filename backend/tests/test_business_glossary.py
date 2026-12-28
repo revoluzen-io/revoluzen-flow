@@ -1,4 +1,4 @@
-"""Business glossary: the workspace's terms and metrics, read by the Copilot."""
+"""Business glossary: the workspace's terms and metrics, read by Flow Assistant."""
 
 from __future__ import annotations
 

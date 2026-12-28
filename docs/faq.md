@@ -19,6 +19,9 @@ Yes for small workloads (under 1 GB pipelines, no AI assistant). The 64-bit Rasp
 **Q: Do I need Docker?**
 No. Docker is convenient but optional — the single-binary path (`python -m revoluzen_flow serve`, or equivalently `revoluzen serve` after `pip install -e .`) works fine.
 
+**Q: How do I uninstall it?**
+Run `revoluzen uninstall-service` if you set it up as a background service, then remove the program (`pip uninstall revoluzen-flow`, or `docker compose down`). Your pipelines and saved passwords stay on disk until you delete the data folder yourself. The full steps, including where the data folder is, are in [SOP-U8 — Uninstall](sop/user-operations.md#sop-u8--uninstall).
+
 ## Pipelines
 
 **Q: How big a dataset can Revoluzen Flow handle?**
@@ -96,7 +99,7 @@ Local snapshots happen automatically (Settings → Storage → Backups). For off
 Yes. See the [Deployment runbook](deployment.md) for the canonical install and upgrade flow. Reverse-proxy templates for TLS termination, security headers, and rate limiting are documented there.
 
 **Q: How do I scale beyond one machine?**
-Revoluzen Flow is single-node by design. Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/flow](https://revoluzen.io/flow) for details.
+Revoluzen Flow is single-node by design. Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for details.
 
 **Q: How do I prevent duplicate emails / webhook posts / Slack pings on pipeline retries?**
 Set `idempotency_key` on the sink — see [`idempotency.md`](idempotency.md). Revoluzen Flow hashes the rendered key per row and skips rows that were already sent within the TTL (default 30 days).

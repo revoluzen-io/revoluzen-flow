@@ -145,7 +145,7 @@ def protected_locations(data_dir: str | None) -> list[str]:
 def is_protected_file(path: str, data_dir: str | None) -> bool:
     """True when ``path`` is one of the instance's secrets (always enforced,
     sandbox on or off). For code that reads a user-chosen file outside a
-    pipeline run, e.g. the Copilot inspecting a file's columns: a CSV
+    pipeline run, e.g. Flow Assistant inspecting a file's columns: a CSV
     "header" read from the master key IS the key."""
     if not path:
         return False
@@ -294,15 +294,13 @@ def apply(conn, workflow: Any = None, data_dir: str | None = None, *, force: boo
     if not (force or sandbox_enabled()):
         return False
     allowed_dirs, allowed_files, exts = allowlist(workflow, data_dir)
+    from revoluzen_flow.connections.runtime import ensure_duckdb_extension
     for ext in exts:
         try:
-            conn.execute(f"LOAD {ext}")
-        except Exception:  # noqa: BLE001
-            try:
-                conn.execute(f"INSTALL {ext}")
-                conn.execute(f"LOAD {ext}")
-            except Exception as exc:  # noqa: BLE001 — the node reports it
-                logger.warning("sql_sandbox: could not preload DuckDB extension %s (%s)", ext, exc)
+            # INSTALL (a download) only when not air-gapped.
+            ensure_duckdb_extension(conn, ext)
+        except Exception as exc:  # noqa: BLE001 — the node reports it
+            logger.warning("sql_sandbox: could not preload DuckDB extension %s (%s)", ext, exc)
     if allowed_dirs:
         conn.execute(f"SET allowed_directories={_sql_list(allowed_dirs)}")
     if allowed_files:

@@ -1,7 +1,7 @@
 """
 list_catalog tool — read-only.
 
-Lets the Copilot answer "what connectors do you support?" / "which streaming
+Lets Flow Assistant answer "what connectors do you support?" / "which streaming
 sinks are available?" / "is Snowflake on Plus or OSS?" without making the
 agent reach into private internals — it pulls from the same public
 `/api/v1/catalog` registry that external integrations use.

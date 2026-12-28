@@ -4,7 +4,7 @@ get_pipeline_spec tool — read-only.
 What a pipeline was asked to do: its goal, who answers for it, who uses its
 output, where its data comes from, the acceptance criteria and the outcome it
 should bring, plus how each criterion is checked and the last verdict on the
-current version. The Copilot reads this before changing a pipeline so a repair
+current version. Flow Assistant reads this before changing a pipeline so a repair
 keeps the promise the pipeline was built to, and to answer "what is this
 pipeline for?" from the requester's words rather than from its steps.
 

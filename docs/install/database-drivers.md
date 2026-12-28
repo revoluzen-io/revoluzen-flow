@@ -38,6 +38,15 @@ drivers ship with it (`backend/requirements.txt`, mirrored in the
 
 `redshift_connector` is used for Redshift instead of psycopg2 when it is installed.
 
+## Amazon Redshift: the staging bucket
+
+Merge into Redshift, and Copy Data with staging, send the rows through an S3 bucket. Fill these in on the Redshift connection:
+
+- **S3 Staging Bucket**, in the same AWS region as the cluster. The files go into the **S3 Staging Folder** and are removed after a load that succeeds.
+- **IAM Role ARN**: a role attached to the cluster that may read the bucket. Redshift loads Parquet files with a role only, not with an access key.
+- **AWS Access Key ID** and **AWS Secret Access Key**: what Flow uses to put files in the bucket and remove them. Leave both empty to use the AWS sign-in of the computer Flow runs on.
+
+Overwrite and Recreate drop the table and make it again with the columns and types of the input, so its keys, defaults and access rights are gone. Redshift refuses this while a view depends on the table. To keep the table as it is, choose the Table Action Truncate. A text column that Flow makes holds up to 65,535 bytes.
 ## Adding a driver: Settings > Add-ons
 
 An admin opens **Settings > Add-ons**, reads the vendor's licence terms for

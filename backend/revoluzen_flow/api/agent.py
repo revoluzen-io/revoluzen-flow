@@ -480,6 +480,14 @@ def _resolve_runner(request: Request, user_id: str | None, workspace_id: str | N
 # ---------------------------------------------------------------------------
 
 
+_NO_PROVIDER_TEXT = (
+    "AI is not configured, so I can't answer this one. Connect a model in Insights → AI Provider.\n\n"
+    "Without a model I can still:\n"
+    "- build a pipeline you describe, for example: load orders.csv, keep rows where amount > 100, save to Excel\n"
+    "- answer quick questions such as: list pipelines, overview, failures today, running now"
+)
+
+
 @router.post("/agent", response_model=AgentResponse)
 async def run_agent(req: AgentRequest, request: Request) -> AgentResponse:
     user = current_user_optional(request)
@@ -496,30 +504,8 @@ async def run_agent(req: AgentRequest, request: Request) -> AgentResponse:
     _caller_ip = (_client_ip(request) or None)
     check_ai_rate_limit(user_id=user_id, fallback_ip=_caller_ip)
 
-    # Provider check — graceful no-op response if no provider configured.
+    # No provider is not the end: the quick answers below need no model.
     info = get_provider_info(user_id=user_id, workspace_id=workspace_id)
-    if not info.has_provider:
-        return AgentResponse(
-            run_id="no-provider",
-            final_text=(
-                "AI is not configured. Set ANTHROPIC_API_KEY / OPENAI_API_KEY / "
-                "OLLAMA_URL in your environment, or configure a provider in "
-                "Insights → AI Provider."
-            ),
-            outcome="success",
-            iterations=0,
-            elapsed_ms=0,
-            steps=[],
-            tool_results=[],
-            cost=CostInfo(
-                tokens_in=0,
-                tokens_out=0,
-                estimated_usd=0.0,
-                provider="none",
-                model="",
-            ),
-            no_provider=True,
-        )
 
     # Step 1.5b-2: tiers come from RBAC matrix (role × env), not hard-coded.
     # `allow_safe_writes` is an opt-in cap — even if the role permits writes,
@@ -799,7 +785,7 @@ async def run_agent(req: AgentRequest, request: Request) -> AgentResponse:
     # fast-lane — the user has explicitly asked for full reasoning, so
     # we should not short-circuit even if a fast-lane intent matches.
     _is_deep_mode = (req.mode or "standard").strip().lower() == "deep"
-    if ToolTier.READ in cap and not _multi_step and not _is_deep_mode:
+    if ToolTier.READ in cap and not _multi_step and not (_is_deep_mode and info.has_provider):
         try:
             fast_result = await run_fast_lane(effective_prompt, fast_ctx)
         except Exception:  # noqa: BLE001
@@ -936,6 +922,25 @@ async def run_agent(req: AgentRequest, request: Request) -> AgentResponse:
             instant_confidence=0.95,
             served_from_page=True,
             case_file=serialize_state(pending),
+        )
+
+    if not info.has_provider:
+        return AgentResponse(
+            run_id="no-provider",
+            final_text=_NO_PROVIDER_TEXT,
+            outcome="success",
+            iterations=0,
+            elapsed_ms=0,
+            steps=[],
+            tool_results=[],
+            cost=CostInfo(
+                tokens_in=0,
+                tokens_out=0,
+                estimated_usd=0.0,
+                provider="none",
+                model="",
+            ),
+            no_provider=True,
         )
 
     runner = _resolve_runner(request, user_id=user_id, workspace_id=workspace_id)
@@ -1258,35 +1263,6 @@ async def run_agent_stream(req: AgentRequest, request: Request) -> StreamingResp
 
     info = get_provider_info(user_id=user_id, workspace_id=workspace_id)
 
-    async def _no_provider_stream():
-        # Single-frame stream that mirrors the synchronous no_provider response.
-        payload = {
-            "event": "final",
-            "run_id": "no-provider",
-            "final_text": (
-                "AI is not configured. Set ANTHROPIC_API_KEY / OPENAI_API_KEY / "
-                "OLLAMA_URL in your environment, or configure a provider in "
-                "Insights → AI Provider."
-            ),
-            "outcome": "success",
-            "iterations": 0,
-            "elapsed_ms": 0,
-            "steps": [],
-            "tool_results": [],
-            "cost": {
-                "tokens_in": 0,
-                "tokens_out": 0,
-                "estimated_usd": 0.0,
-                "provider": "none",
-                "model": "",
-            },
-            "no_provider": True,
-        }
-        yield f"data: {json.dumps(payload)}\n\n"
-
-    if not info.has_provider:
-        return StreamingResponse(_no_provider_stream(), media_type="text/event-stream")
-
     role_tiers = set(allowed_tiers_for(user_role, req.page_context.environment))
     cap = {ToolTier.READ, ToolTier.SAFE_WRITE} if req.allow_safe_writes else {ToolTier.READ}
     # AI safety mode header — see sync endpoint for full rationale.
@@ -1535,7 +1511,7 @@ async def run_agent_stream(req: AgentRequest, request: Request) -> StreamingResp
     # prompts skip fast-lane + clarify and go straight to the agent.
     # ``mode='deep'`` also skips fast-lane (user opted into full reasoning).
     _is_deep_mode_stream = (req.mode or "standard").strip().lower() == "deep"
-    if ToolTier.READ in cap and not _multi_step and not _is_deep_mode_stream:
+    if ToolTier.READ in cap and not _multi_step and not (_is_deep_mode_stream and info.has_provider):
         try:
             fast_result = await run_fast_lane(effective_prompt, fast_ctx)
         except Exception:  # noqa: BLE001
@@ -1629,6 +1605,31 @@ async def run_agent_stream(req: AgentRequest, request: Request) -> StreamingResp
             incoming_state, infer_intent_from_prompt(effective_prompt),
         )
         return _instant_sse(text, "clarify", conf=0.95, case_file=serialize_state(pending))
+
+    async def _no_provider_stream():
+        # Single-frame stream that mirrors the synchronous no_provider response.
+        payload = {
+            "event": "final",
+            "run_id": "no-provider",
+            "final_text": _NO_PROVIDER_TEXT,
+            "outcome": "success",
+            "iterations": 0,
+            "elapsed_ms": 0,
+            "steps": [],
+            "tool_results": [],
+            "cost": {
+                "tokens_in": 0,
+                "tokens_out": 0,
+                "estimated_usd": 0.0,
+                "provider": "none",
+                "model": "",
+            },
+            "no_provider": True,
+        }
+        yield f"data: {json.dumps(payload)}\n\n"
+
+    if not info.has_provider:
+        return StreamingResponse(_no_provider_stream(), media_type="text/event-stream")
 
     runner = _resolve_runner(request, user_id=user_id, workspace_id=workspace_id)
 
@@ -2348,7 +2349,7 @@ def agent_refresh_provider(request: Request) -> dict[str, Any]:
 def get_draft_preview(draft_id: str, request: Request) -> dict[str, Any]:
     """Return a structured diff of an AI-drafted pipeline change.
 
-    Used by the Copilot ConfirmationCard so the user can see exactly what
+    Used by Flow Assistant ConfirmationCard so the user can see exactly what
     will change BEFORE clicking Confirm. The shape is suitable for direct
     consumption by the frontend's ``DiffPreview.tsx`` (Review #2 + #1
     follow-up — "AI suggests, humans confirm" needs a visible diff).

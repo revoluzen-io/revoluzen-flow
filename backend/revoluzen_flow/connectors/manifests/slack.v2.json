@@ -6,7 +6,7 @@
     "category": "communication",
     "vendor": "Slack Technologies LLC",
     "homepage": "https://slack.com",
-    "docs_url": "https://revoluzen.io/connectors/slack",
+    "docs_url": "https://revoluzen.io/integrations",
     "oss": true
   },
   "certification": {

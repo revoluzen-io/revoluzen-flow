@@ -1,6 +1,6 @@
 """Tests for revoluzen_flow.ai.draft_diff.compute_diff.
 
-The diff backs the Copilot ConfirmationCard's DiffPreview UX — users
+The diff backs Flow Assistant ConfirmationCard's DiffPreview UX — users
 must see exactly what will change before clicking Confirm.
 """
 

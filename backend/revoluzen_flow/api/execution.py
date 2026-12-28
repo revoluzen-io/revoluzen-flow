@@ -451,7 +451,7 @@ async def run_workflow(
     the entire dataset.  The default (False) limits source nodes to
     ``DEV_SAMPLE_ROWS`` rows in dev mode for fast iteration.
 
-    ``safety_mode`` (Copilot pre-run banner integration):
+    ``safety_mode`` (Flow Assistant pre-run banner integration):
       - ``live``           — normal run (default)
       - ``sample``         — forces ``full_run=False`` regardless of the param
       - ``dry_run``        — validate IR + connections, skip step execution
@@ -1748,6 +1748,22 @@ def _require_execution(execution_id: str, workspace_id: str):
     return exe
 
 
+def _failure_input(exe, source: str) -> dict | None:
+    """What an On Failure or Always link gave the next step in this run: the
+    row about the failed step. None when that step did not fail."""
+    log = next((entry for entry in (exe.step_logs or []) if entry.step_id == source), None)
+    if log is None or log.status != "error":
+        return None
+    label = log.step_name or source
+    row = {"step": label, "step_id": source, "error": log.error_message or "", "run_id": exe.id}
+    return {
+        "source_step_id": source, "label": label, "row_count": 1,
+        "sample_rows": [row], "sample_truncated": False, "sample_pruned": False,
+        "schema": [{"name": name, "type": "VARCHAR"} for name in row],
+        "missing": False, "availability": "available",
+    }
+
+
 @router.get("/execution/{execution_id}/step/{step_id}/output")
 async def get_step_output(
     execution_id: str,
@@ -1780,7 +1796,7 @@ async def get_step_input(
 
     snapshot = exe.workflow_snapshot or {}
     connections = snapshot.get("connections", []) or []
-    upstream_ids = [c.get("from_step") for c in connections if c.get("to_step") == step_id]
+    links_in = [c for c in connections if c.get("to_step") == step_id and c.get("from_step")]
 
     store = get_step_output_store()
     from revoluzen_flow.engine.history_output import historical_output
@@ -1803,10 +1819,15 @@ async def get_step_input(
         raise HTTPException(status_code=404, detail="Step not found in execution")
 
     inputs = []
-    for upstream_id in upstream_ids:
-        if not upstream_id:
+    for link in links_in:
+        upstream_id = link["from_step"]
+        condition = link.get("condition")
+        told = _failure_input(exe, upstream_id) if condition in ("failure", "always") else None
+        if told is not None:
+            inputs.append(told)
             continue
-        upstream = historical_output(exe, upstream_id, store)
+        # An On Failure link carries nothing when the step before it worked.
+        upstream = None if condition == "failure" else historical_output(exe, upstream_id, store)
         if upstream is None:
             inputs.append({
                 "source_step_id": upstream_id,
@@ -1860,10 +1881,15 @@ async def get_execution_edges(
         from_step = conn.get("from_step")
         to_step = conn.get("to_step")
         upstream = outputs.get(from_step) or {}
+        row_count = upstream.get("row_count", 0)
+        if conn.get("condition") in ("failure", "always"):
+            # The one row that says what went wrong, or nothing.
+            failed = _failure_input(exe, from_step) is not None
+            row_count = 1 if failed else (0 if conn["condition"] == "failure" else row_count)
         edges.append({
             "from_step": from_step,
             "to_step": to_step,
-            "row_count": upstream.get("row_count", 0),
+            "row_count": row_count,
             "from_status": upstream.get("status", "unknown"),
         })
 

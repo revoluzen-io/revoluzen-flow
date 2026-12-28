@@ -33,6 +33,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from datetime import date, datetime, time as dtime
 from typing import Any, Iterable
 
 from ..registry import register
@@ -66,6 +67,19 @@ def _qualified_table(schema_name: str, table: str) -> str:
     if len(parts) == 1:
         return f"{_quote_ident(schema_name)}.{_quote_ident(parts[0])}"
     return ".".join(_quote_ident(p) for p in parts)
+
+
+def _make_if_missing(conn, target: str, cols: list[str], types: list) -> None:
+    """Make the target table if it does not exist, as a write without staging
+    does (2026-12-23). The target can also be a view, so any object counts."""
+    from revoluzen_flow.nodes.activities import DbSinkNode
+
+    col_defs = ", ".join(f"{_quote_ident(c)} {DbSinkNode._map_type(str(t), 'mssql')}" for c, t in zip(cols, types))
+    cur = conn.cursor()
+    try:
+        cur.execute("IF OBJECT_ID(N'{}') IS NULL CREATE TABLE {} ({})".format(target.replace("'", "''"), target, col_defs))
+    finally:
+        cur.close()
 
 
 def _is_truthy(v: Any) -> bool:
@@ -161,11 +175,13 @@ class MSSQLBulkLoader:
         if rel is None:
             raise ValueError("mssql: BulkLoadRequest.relation is required")
         cols = list(request.columns) if request.columns else list(rel.columns)
-        rows = rel.fetchall()
-        return cols, rows
+        from revoluzen_flow.nodes._zoned_times import fetch_rows
+        return cols, fetch_rows(rel, request.duckdb_conn)
 
-    def _do_executemany(self, conn, target: str, cols: list[str], rows: list[tuple], batch_size: int) -> int:
-        """Run executemany INSERT in batches. Returns rows_loaded."""
+    def _do_executemany(self, conn, target: str, cols: list[str], rows: list[tuple], batch_size: int,
+                        like: str | None = None) -> int:
+        """Run executemany INSERT in batches. Returns rows_loaded.
+        ``like``: the table ``target`` is an empty copy of, if it is one."""
         if not rows:
             return 0
         cur = conn.cursor()
@@ -177,6 +193,42 @@ class MSSQLBulkLoader:
             placeholders = ", ".join(["?"] * len(cols))
             col_list = ", ".join(_quote_ident(c) for c in cols)
             sql = f"INSERT INTO {target} ({col_list}) VALUES ({placeholders})"
+            # Dates with a time zone are given in UTC (nodes/_zoned_times.py). With
+            # fast_executemany the ODBC driver takes a date without an offset, meant
+            # for a DATETIMEOFFSET column, to be in the operating system's time zone.
+            # Declared as a plain timestamp, SQL Server itself gives it +00:00.
+            from revoluzen_flow.nodes._zoned_times import has_zone, time_rows, utc_rows
+            rows = time_rows(cur, "mssql", like or target, cols, rows, fast=True)
+            zoned = [any(has_zone(row[i]) for row in rows) for i in range(len(cols))]
+            sizes: list[tuple | None] = [None] * len(cols)
+            timestamp = (_try_import_driver().SQL_TYPE_TIMESTAMP, 26, 6)
+            if any(zoned):
+                sizes = [timestamp if z else None for z in zoned]
+                rows = utc_rows(rows, self.dialect)
+            # The driver makes room for as many characters as such a column shows,
+            # and a date that comes as text can be longer. Declared as text, SQL
+            # Server itself reads it (2026-12-23).
+            longest = {i: max((len(row[i]) for row in rows if isinstance(row[i], str)), default=0)
+                       for i in range(len(cols)) if not zoned[i]}
+            # A date without a time zone gets the operating system's offset from
+            # the driver in a DATETIMEOFFSET column, see above.
+            plain = {i for i in longest if any(isinstance(row[i], date) for row in rows)}
+            if plain or any(longest.values()):
+                cur.execute("SELECT name, system_type_name FROM sys.dm_exec_describe_first_result_set(?, NULL, 0)",
+                            (f"SELECT * FROM {like or target}",))
+                kinds = {str(name).lower(): str(kind).lower().split("(")[0] for name, kind in cur.fetchall()}
+                for i, length in longest.items():
+                    kind = kinds.get(str(cols[i]).lower())
+                    if length and kind in ("date", "time", "datetime2", "datetimeoffset"):
+                        sizes[i] = (_try_import_driver().SQL_WVARCHAR, length, 0)
+                    elif i in plain and kind == "datetimeoffset":
+                        sizes[i] = timestamp
+                    else:
+                        plain.discard(i)
+                rows = [tuple(datetime.combine(v, dtime()) if i in plain and type(v) is date else v
+                              for i, v in enumerate(row)) for row in rows] if plain else rows
+            if any(sizes):
+                cur.setinputsizes(sizes)
             total = 0
             for batch in _iter_batches(rows, batch_size):
                 cur.executemany(sql, batch)
@@ -202,6 +254,18 @@ class MSSQLBulkLoader:
                 finally:
                     cur.close()
 
+            if request.mode == "create":
+                # Nothing was dropped before 2026-12-23, so the new rows were added
+                # to the old ones. A load that fails rolls this back.
+                cur = conn.cursor()
+                try:
+                    cur.execute(f"DROP TABLE IF EXISTS {target}")
+                finally:
+                    cur.close()
+
+            if request.mode in ("create", "append", "merge"):
+                _make_if_missing(conn, target, cols, request.relation.types)
+
             if request.mode == "merge":
                 if not request.primary_key:
                     raise ValueError("mssql: mode='merge' requires primary_key")
@@ -211,20 +275,24 @@ class MSSQLBulkLoader:
                 cur = conn.cursor()
                 try:
                     # CREATE TABLE ... AS SELECT isn't supported in MSSQL; SELECT INTO is the equivalent.
-                    cur.execute(f"SELECT TOP 0 * INTO {stage_q} FROM {target}")
-                    rows_loaded = self._do_executemany(conn, stage_q, cols, rows, batch_size)
+                    # Only the input's columns: a copied NOT NULL column that is not in the
+                    # input refused every row (2026-12-25).
+                    insert_cols = ", ".join(_quote_ident(c) for c in cols)
+                    cur.execute(f"SELECT TOP 0 {insert_cols} INTO {stage_q} FROM {target}")
+                    rows_loaded = self._do_executemany(conn, stage_q, cols, rows, batch_size, like=target)
                     on_clause = " AND ".join(
                         f"T.{_quote_ident(k)} = S.{_quote_ident(k)}" for k in request.primary_key
                     )
                     set_clause = ", ".join(
                         f"T.{_quote_ident(c)} = S.{_quote_ident(c)}"
                         for c in cols if c not in request.primary_key
-                    ) or "1=1"  # all-keys edge case: no non-key columns to update
-                    insert_cols = ", ".join(_quote_ident(c) for c in cols)
+                    )
+                    # With only the keys in the input there is nothing to update.
+                    update = f"WHEN MATCHED THEN UPDATE SET {set_clause}\n" if set_clause else ""
                     insert_vals = ", ".join(f"S.{_quote_ident(c)}" for c in cols)
                     merge_sql = (
                         f"MERGE INTO {target} AS T USING {stage_q} AS S ON {on_clause}\n"
-                        f"WHEN MATCHED THEN UPDATE SET {set_clause}\n"
+                        f"{update}"
                         f"WHEN NOT MATCHED THEN INSERT ({insert_cols}) VALUES ({insert_vals});"
                     )
                     cur.execute(merge_sql)

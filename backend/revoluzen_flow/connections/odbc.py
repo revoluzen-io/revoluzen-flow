@@ -145,6 +145,23 @@ def describe(conn) -> str:
         return ""
 
 
+def quote_mark(cfg: dict[str, Any]) -> str:
+    """The character this database puts around a name: ``"`` in most, a backtick in MySQL; "" for none.
+
+    Where it is not ``"``, the database reads "name" as text, and a filter on it
+    compares that text instead of the column.
+    """
+    pyodbc = _pyodbc()
+    try:
+        conn = connect(cfg)
+        try:
+            return str(conn.getinfo(pyodbc.SQL_IDENTIFIER_QUOTE_CHAR) or "").strip()
+        finally:
+            conn.close()
+    except Exception:  # noqa: BLE001 — the read itself reports a connection that fails
+        return '"'
+
+
 def list_tables(conn, limit: int = 2000) -> list[tuple[str, str, str]]:
     """(parent, name, kind) for the tables and views the driver lists."""
     found: list[tuple[str, str, str]] = []

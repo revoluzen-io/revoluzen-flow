@@ -1,12 +1,16 @@
 ; Revoluzen Flow — Inno Setup script
-; Build:
-;   ISCC.exe installer\windows\revoluzen-flow.iss
+; Build (build.ps1 does this, reading the version from pyproject.toml):
+;   ISCC.exe /DMyAppVersion=X.Y.Z installer\windows\revoluzen-flow.iss
 ; Produces: installer\windows\output\RevoluzenFlow-Setup-<ver>.exe
 
 #define MyAppName "Revoluzen Flow"
-#define MyAppVersion "1.0.0"
+; No default on purpose: a literal here sat at 1.0.0 while the app was 1.0.1,
+; so the installer would have registered the wrong version with Windows.
+#ifndef MyAppVersion
+  #error MyAppVersion is not set. Build with installer\windows\build.ps1, or pass /DMyAppVersion=X.Y.Z matching pyproject.toml.
+#endif
 #define MyAppPublisher "Revoluzen"
-#define MyAppURL "https://revoluzen.io/flow"
+#define MyAppURL "https://revoluzen.io/products/flow"
 #define MyAppExeName "revoluzen.exe"
 ; ProjectRoot is relative to this .iss file
 #define ProjectRoot "..\.."

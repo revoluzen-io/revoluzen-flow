@@ -107,6 +107,15 @@ def validate_capabilities(
     return errors
 
 
+def database_source_missing(params: dict) -> str | None:
+    """The setting a database Source still needs: it reads a query, a table or a
+    procedure, as its `source_mode` says (nodes/db_source.py)."""
+    mode = str(params.get("source_mode") or "").strip().lower()
+    if mode in ("table", "procedure"):
+        return None if str(params.get(mode) or "").strip() else mode
+    return None if "query" in params else "query"
+
+
 def validate_workflow(workflow: Workflow) -> list[ValidationError]:
     """Validate a workflow IR. Returns list of errors (empty = valid)."""
     errors: list[ValidationError] = []
@@ -153,6 +162,9 @@ def validate_workflow(workflow: Workflow) -> list[ValidationError]:
         if str(step.params.get("mode") or "").strip().lower() != "merge":
             continue
         keys = step.params.get("merge_on") or step.params.get("merge_keys")
+        if step.type == StepType.WAREHOUSE_SINK or step.params.get("connector_type") == "warehouse":
+            # The names its form saves (WarehouseSinkNode._parse_merge_key).
+            keys = step.params.get("primary_keys") or step.params.get("merge_key") or keys
         if isinstance(keys, str):
             keys = [k.strip() for k in keys.split(",") if k.strip()]
         if not keys:
@@ -260,8 +272,9 @@ def validate_workflow(workflow: Workflow) -> list[ValidationError]:
                 errors.append(ValidationError(step.id, "CSV Source requires 'file_path' parameter"))
 
         elif step.type == StepType.DB_SOURCE:
-            if "query" not in step.params:
-                errors.append(ValidationError(step.id, "Database Source requires 'query' parameter"))
+            missing = database_source_missing(step.params)
+            if missing:
+                errors.append(ValidationError(step.id, f"Database Source requires '{missing}' parameter"))
 
         elif step.type == StepType.FILTER:
             if "condition" not in step.params:

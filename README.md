@@ -16,21 +16,22 @@
 
 [Quick start](#quick-start) · [What it looks like](#what-it-looks-like) · [Why](#why-revoluzen-flow) · [Connectors](#connectors) · [Docs](docs/)
 
+<br>
+
+<img src="docs/assets/flow-pipeline-run.svg" alt="Animation of the Revenue by Region pipeline running in Revoluzen Flow: data moves from the Orders and Customers sources through a data-quality check, a filter and a dedupe, into a join, a revenue column, a by-region aggregation and a managed table, each step ticking green until the run succeeds" width="100%">
+
 </div>
 
 ---
 
 ```bash
-git clone https://github.com/revoluzen-io/revoluzen-flow.git
-cd revoluzen-flow
-cd frontend && npm ci && npm run build && cd ..
-python -m venv .venv && source .venv/bin/activate
-pip install -e .
-python -m revoluzen_flow open
+pip install revoluzen-flow
+revoluzen open
 ```
 
 The backend boots on loopback, your browser opens, and you're in. Needs Python
-3.11+ and Node 20+. On Windows, or for Docker, see [Quick start](#quick-start).
+3.11+. If `revoluzen` is not found, `python -m revoluzen_flow open` does the
+same. For Docker or a source build, see [Quick start](#quick-start).
 
 <div align="center">
   <img src="docs/assets/screenshot-editor.png" alt="The Revoluzen Flow canvas: a nine-node pipeline, Revenue by Region, open as a draft of a published pipeline, taking orders through a data-quality check and a filter, and customers through a dedupe, into a join, then a derived revenue column and an aggregation by region into a managed table" width="100%">
@@ -40,8 +41,8 @@ The backend boots on loopback, your browser opens, and you're in. Needs Python
 > [!NOTE]
 > **1.0.1 stable.** The full test suite runs on **Python 3.11 and 3.13** in CI
 > (3.12 is smoke-tested and sits between the two) · Docker 25+ · DuckDB 1.1.3 ·
-> Postgres 16. Source and Docker installs work today; the PyPI package, Linux
-> packages and prebuilt desktop installers are not published yet. See
+> Postgres 16. Install from PyPI, from source or with Docker. Linux packages
+> and prebuilt desktop installers are not published yet. See
 > [CHANGELOG.md](CHANGELOG.md) for the tested-with matrix and known gaps.
 
 ## Contents
@@ -55,8 +56,11 @@ The backend boots on loopback, your browser opens, and you're in. Needs Python
 | [💡 Why Revoluzen Flow](#why-revoluzen-flow) | What you get, and why it matters |
 | [🔌 Connectors](#connectors) | An open framework, not a vendor queue |
 | [🛡 Steward](#steward-reliability-layer) | Read-only pipeline health |
+| [🔁 Reliability](#reliability) | Re-runs, crashes and backfills, with scripts to check them |
+| [🤖 MCP](#mcp-for-ai-assistants) | Let an AI assistant read your pipelines and runs |
 | [📦 Editions](#editions) | OSS vs Enterprise |
 | [🔧 Install troubleshooting](#install-troubleshooting) | Every failure we know about |
+| [🗑 Uninstall](#uninstall) | Remove the service, the program and, if you want, your data |
 
 ## Quick start
 
@@ -65,12 +69,13 @@ a browser UI, not a desktop program.
 
 | You are | Path | Time |
 |---|---|---|
+| On any OS with Python 3.11+ | **[PyPI](#pypi)**: `pip install revoluzen-flow` | 1–3 min |
 | On any OS and want it to just work | **[Docker Compose](#docker-compose)** — one identical command everywhere | 2–5 min |
 | Comfortable with Python 3.11+ and Node 20+, or a contributor | **[From source](#from-source)** | 10 min |
 
-Not available yet, because no release has been published: the
-[one-line install](#one-line-install), [PyPI](#pypi) and
-[Linux packages](#linux-package). They are described below for when it is.
+Not available yet: the [one-line install](#one-line-install) and
+[Linux packages](#linux-package). The v1.0.1 release on GitHub has no packages
+attached yet. Both are described below for when it does.
 
 > [!TIP]
 > Hitting an error? Everything we know about install failures is collected in
@@ -81,7 +86,7 @@ Not available yet, because no release has been published: the
 
 > [!IMPORTANT]
 > **Not available yet.** This script downloads from the latest GitHub Release,
-> and none has been published. Use [Docker Compose](#docker-compose) or
+> and the v1.0.1 release has no packages attached yet. Use [Docker Compose](#docker-compose) or
 > [From source](#from-source) for now.
 
 Linux x86_64. Installs per-user, no root. The AppImage it fetches carries its
@@ -157,11 +162,6 @@ docker run -d --name revoluzen-flow \
 
 ### PyPI
 
-> [!IMPORTANT]
-> **Not available yet.** `revoluzen-flow` has not been published to PyPI, so
-> these commands fail today. Use [Docker Compose](#docker-compose) or
-> [From source](#from-source) for now.
-
 **Requires Python 3.11+** (the suite is run on 3.11 and 3.13). Check first — an
 older Python fails with `No matching distribution found`:
 
@@ -189,8 +189,8 @@ found, `python -m revoluzen_flow open` always works — see
 ### Linux package
 
 > [!IMPORTANT]
-> **Not available yet.** No GitHub Release has been published, so these packages
-> cannot be downloaded. Use [Docker Compose](#docker-compose) or
+> **Not available yet.** The v1.0.1 GitHub Release has no packages attached
+> yet, so these cannot be downloaded. Use [Docker Compose](#docker-compose) or
 > [From source](#from-source) for now.
 
 Bundles a frozen Python runtime and the compiled UI — no Python, no Node, no
@@ -334,7 +334,7 @@ see which pipeline produced it and which ones consume it.
 null and duplicate spikes, connector failures and PII exposure, and tells you
 how many scans it has seen each one in.
 
-<img src="docs/assets/screenshot-steward.png" alt="The Steward findings panel open over the Pipelines page, its findings split across architecture, connector, data, governance and node checks and filtered to node findings: row counts that changed in steps that should preserve them, each with priority, severity, how many scans have seen it, and resolve, dismiss or Ask Copilot actions" width="100%">
+<img src="docs/assets/screenshot-steward.png" alt="The Steward findings panel open over the Pipelines page, its findings split across architecture, connector, data, governance and node checks and filtered to node findings: row counts that changed in steps that should preserve them, each with priority, severity, how many scans have seen it, and resolve, dismiss or Ask Flow Assistant actions" width="100%">
 
 **Bring your own LLM — or keep it on your machine.** Ten providers, two of
 them local. Point it at Ollama and pull a model from the list; nothing leaves
@@ -414,10 +414,12 @@ while keeping the port-fallback behaviour.
 
 > [!IMPORTANT]
 > **Binding defaults to loopback (127.0.0.1)** — invisible to your LAN, no port
-> exposed to coworkers, hotel WiFi or conference networks. If you genuinely need
-> LAN-visible binding for an on-prem multi-user install, set
-> `REVOLUZEN_FLOW_ALLOW_LAN=1` or pass `--host 0.0.0.0` explicitly. Full
-> rationale: [docs/install/security-hardening.md](docs/install/security-hardening.md).
+> exposed to coworkers, hotel WiFi or conference networks. If you need to reach
+> your own install from another machine, such as a home server or a VM, set
+> `REVOLUZEN_FLOW_ALLOW_LAN=1` or pass `--host 0.0.0.0` explicitly. The free
+> edition is one account per install; shared team installs are
+> [Revoluzen Flow Enterprise](edition-matrix.md). Full rationale:
+> [docs/install/security-hardening.md](docs/install/security-hardening.md).
 
 Environment variables: [`.env.example`](.env.example). Day-2 ops (upgrades,
 backup, DR, troubleshooting): [docs/deployment.md](docs/deployment.md).
@@ -434,6 +436,8 @@ python -m revoluzen_flow install-service     # register + start it supervised
 python -m revoluzen_flow service-status      # is it running?
 python -m revoluzen_flow uninstall-service   # remove it (does NOT delete data)
 ```
+
+Removing Revoluzen Flow completely: see [Uninstall](#uninstall).
 
 | OS | What it registers | Notes |
 |---|---|---|
@@ -477,6 +481,77 @@ warehouse-first platform or a heavyweight IDE.
 > [!NOTE]
 > **Evaluating against another orchestrator?** See
 > [docs/vs-talend.md](docs/vs-talend.md) for the side-by-side comparison.
+
+## Reliability
+
+The hard part of a pipeline is the run that fails halfway, the run started
+twice, and the backfill of last month. [docs/RELIABILITY.md](docs/RELIABILITY.md)
+says what Flow does in each case, lists what it does **not** do yet, and comes
+with three scripts you can run on your own machine:
+
+```bash
+python examples/reliability/01_rerun_no_duplicates.py   # re-run: no duplicate rows
+python examples/reliability/02_crash_and_resume.py      # kill mid-run: no half-written table, then resume
+python examples/reliability/03_backfill_same_result.py  # backfill twice: same table as one full run
+```
+
+Each prints what it checks and ends with `All checks passed.` If one fails on
+your machine, please open an issue with the output.
+
+## MCP for AI assistants
+
+Flow has a built-in [Model Context Protocol](https://modelcontextprotocol.io)
+server, so an AI assistant can read your pipelines, runs, schedules and alerts.
+
+| | |
+|---|---|
+| Endpoint | `http://127.0.0.1:8001/api/v1/mcp` (details: `GET /api/v1/mcp/discovery`) |
+| Transport | JSON-RPC 2.0 over HTTP POST, answered with plain JSON. Reports MCP protocol version `2024-11-05`. |
+| Default | **Read-only.** 29 read tools: `list_pipelines`, `list_executions`, `list_schedules`, `list_alerts` and more. |
+| Drafting tools | Start Flow with `MCP_ALLOW_WRITE_TOOLS=1` to add 7 more: draft a pipeline, change a step, draft an alert rule or a connector, test a connection. Tools that delete or publish are never exposed. |
+| Sign-in | None on a local install. On a server with sign-in, send `Authorization: Bearer <token>`. |
+
+**Which clients can connect.** Flow speaks the *Streamable HTTP* transport
+(one POST endpoint) and does not offer the older *HTTP + SSE* transport.
+
+- **Works:** the official MCP Python SDK (2.3.0) over Streamable HTTP. Tested on
+  17 Dec 2026 against the PyPI 1.0.1 package: it connected, listed the 29 tools
+  and called `list_pipelines`.
+- **Should work, not yet tested by us:** Claude Code, Cursor and VS Code. All
+  three use Streamable HTTP for a server given as a URL.
+- **Needs a bridge:** Claude Desktop starts local servers as programs, so use
+  `mcp-remote` (needs Node), as in the example below.
+- **Does not work:** clients that only speak HTTP + SSE, and cloud-hosted
+  connectors (for example claude.ai in a browser), which cannot reach `127.0.0.1`
+  on your machine.
+
+Claude Code:
+
+```bash
+claude mcp add --transport http revoluzen-flow http://127.0.0.1:8001/api/v1/mcp
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "revoluzen-flow": { "url": "http://127.0.0.1:8001/api/v1/mcp" } } }
+```
+
+VS Code (`.vscode/mcp.json`):
+
+```json
+{ "servers": { "revoluzen-flow": { "type": "http", "url": "http://127.0.0.1:8001/api/v1/mcp" } } }
+```
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{ "mcpServers": { "revoluzen-flow": { "command": "npx", "args": ["-y", "mcp-remote", "http://127.0.0.1:8001/api/v1/mcp"] } } }
+```
+
+Known gaps: there is no SSE stream (a `GET` on the endpoint returns 404, where
+the spec asks for 405), a notification gets `200 {}` rather than `202`, and each
+tool result is cut at 8,000 characters.
 
 ## Connectors
 
@@ -613,6 +688,19 @@ network. Fixes, best first:
 </details>
 
 Full install troubleshooting lives in [docs/quickstart.md](docs/quickstart.md).
+
+## Uninstall
+
+```bash
+revoluzen uninstall-service      # only if you set it up as a background service
+pip uninstall revoluzen-flow     # or: docker compose down
+```
+
+This removes the program but **keeps your data**: pipelines, run history and
+saved passwords stay on disk, so a reinstall picks up where you left off. To
+remove those too, and to find where they are on your machine, follow
+[SOP-U8 — Uninstall](docs/sop/user-operations.md#sop-u8--uninstall). Back up
+first if you might want them back.
 
 ## License
 

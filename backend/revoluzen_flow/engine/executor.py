@@ -75,6 +75,9 @@ def classify_error(exc: BaseException | str | None) -> StepErrorType:
 from revoluzen_flow.ir.validator import validate_workflow
 from revoluzen_flow.nodes.base import ExecutionContext
 from revoluzen_flow.nodes.registry import get_registry
+from revoluzen_flow.engine.link_conditions import (
+    LinkGate, example_failures, failure_only_steps, waits_for_failure,
+)
 from revoluzen_flow.engine.preview import preview_relation
 from revoluzen_flow.engine.step_cache import StepCache
 from revoluzen_flow.engine.checkpoint_store import get_checkpoint_store
@@ -160,6 +163,10 @@ def _open_duckdb(workflow=None, data_dir: str | None = None) -> duckdb.DuckDBPyC
     """
     import duckdb  # method-scoped (Stage 2.5b)
     conn = duckdb.connect(":memory:")
+    # Air-gapped: no on-demand extension downloads. Set before anything
+    # can lock the configuration.
+    from revoluzen_flow.connections.runtime import disable_duckdb_autoinstall
+    disable_duckdb_autoinstall(conn)
     try:
         os.makedirs(runtime_config.DUCKDB_TEMP_DIRECTORY, exist_ok=True)
     except OSError as exc:
@@ -610,7 +617,7 @@ class WorkflowExecutor:
         # limit interrupts a query in flight instead of waiting it out.
         # A run stopped while it was still queued arrives already cancelled
         # and ends at the first step boundary, before any work.
-        from revoluzen_flow.engine.cancellation import create_token
+        from revoluzen_flow.engine.cancellation import create_token, pass_stop_on
         self._run_token = create_token(run_id)
         _interrupt = getattr(conn, "interrupt", None)
         if callable(_interrupt) and not self._run_token.is_cancelled:
@@ -629,6 +636,9 @@ class WorkflowExecutor:
         _limit_s = effective_limit_seconds(configured_limit_seconds(workflow), time_limit_seconds)
         run_result.time_limit_seconds = _limit_s
         self._run_limit = RunTimeLimit(run_id, _limit_s).start() if _limit_s else None
+
+        # On Failure and Always links (engine/link_conditions.py).
+        links = LinkGate(workflow, run_result.step_results)
 
         for step_index, step in enumerate(order):
             # E3.1 (2026-06-08, docs/design/executor-maturity-1.2.md) —
@@ -672,6 +682,23 @@ class WorkflowExecutor:
                 except Exception:  # noqa: BLE001 — never break the loop over cancel plumbing
                     pass
 
+            if links.active:
+                not_run = links.why_not(step)
+                if not_run is not None:
+                    if not_run:
+                        run_result.step_results[step.id] = StepRunResult(
+                            step_id=step.id, status="skipped", error=not_run,
+                        )
+                        self._emit("step_completed", {
+                            "workflow_id": workflow.id, "step_id": step.id, "status": "skipped",
+                            "row_count": 0, "duration_ms": 0, "error": not_run,
+                        })
+                    continue
+                if step.id in links.failure_path:
+                    # Its output is about this failure. No hash, so the step
+                    # cache keeps nothing a later run could take for real rows.
+                    self._effective_hashes[step.id] = ""
+
             if step.type == StepType.RETRY_HANDLER:
                 # Retry handlers don't execute themselves — they wrap upstream
                 # nodes. The wrapping was already applied when the upstream
@@ -701,26 +728,33 @@ class WorkflowExecutor:
                     )
                 else:
                     on_exhausted = step.params.get("on_exhausted", "fail")
+                    upstream_err = "; ".join(
+                        run_result.step_results.get(uid, StepRunResult(step_id=uid, status="error", error="unknown")).error or "unknown"
+                        for uid in upstream_ids
+                        if run_result.step_results.get(uid, StepRunResult(step_id=uid, status="error")).status != "success"
+                    )
                     if on_exhausted == "skip":
                         empty = ctx.conn.sql("SELECT NULL AS empty WHERE false")
                         ctx.set_result(step.id, empty)
+                        # The error type is what fires its On Failure link. A
+                        # step that was only switched off has not failed.
+                        gave_up = any(links.failed(uid) for uid in upstream_ids)
                         run_result.step_results[step.id] = StepRunResult(
                             step_id=step.id, status="skipped",
-                            error="Upstream failed after retries — skipped per on_exhausted=skip",
+                            error="Upstream failed after retries — skipped per on_exhausted=skip"
+                                  + (f": {upstream_err}" if gave_up else ""),
+                            error_type=StepErrorType.UPSTREAM_FAILED if gave_up else None,
                         )
                     else:
-                        upstream_err = "; ".join(
-                            run_result.step_results.get(uid, StepRunResult(step_id=uid, status="error", error="unknown")).error or "unknown"
-                            for uid in upstream_ids
-                            if run_result.step_results.get(uid, StepRunResult(step_id=uid, status="error")).status != "success"
-                        )
                         run_result.step_results[step.id] = StepRunResult(
                             step_id=step.id, status="error",
                             error=f"All retries exhausted: {upstream_err}",
                             error_type=StepErrorType.UPSTREAM_FAILED,
                         )
                         run_result.status = "error"
-                        break
+                        if not links.active:
+                            break
+                        links.stopped = True
                 continue
 
             # Check if this step has a retry handler attached downstream.
@@ -743,7 +777,7 @@ class WorkflowExecutor:
                 "step_type": step.type.value if hasattr(step.type, "value") else str(step.type),
             })
 
-            if step.id in resume_skip:
+            if step.id in resume_skip and step.id not in links.failure_path:
                 rel = ctx._results.get(step.id)
                 preview = preview_relation(rel, limit=preview_limit) if rel is not None and preview_limit > 0 else {}
                 step_result = StepRunResult(
@@ -756,8 +790,14 @@ class WorkflowExecutor:
                     duration_ms=0.0,
                     error="resumed-from-snapshot",
                 )
+            elif links.active:
+                with links.feed(step, ctx, input_map) as step_inputs, pass_stop_on(self._run_token, conn.interrupt):
+                    step_result = self._execute_step(step, ctx, step_inputs, preview_limit)
             else:
-                step_result = self._execute_step(step, ctx, input_map, preview_limit)
+                # Interrupting DuckDB does nothing between two queries, so a
+                # Stop or the time limit is repeated until the step ends.
+                with pass_stop_on(self._run_token, conn.interrupt):
+                    step_result = self._execute_step(step, ctx, input_map, preview_limit)
             if self._stopped_by_run_limit(step_result):
                 # Say why, rather than DuckDB's bare "Interrupted!", and stop
                 # the run even when the step is set to continue on error.
@@ -838,9 +878,12 @@ class WorkflowExecutor:
 
             # Sprint 1: record the outcome in pipeline_checkpoints. Wrapped
             # in try/except so a checkpoint store glitch never breaks an
-            # otherwise-successful run.
+            # otherwise-successful run. A step that ran because of a failure
+            # is never done for a resume: if the failure comes back, it runs again.
             try:
-                if step_result.status == "success":
+                if step.id in links.failure_path:
+                    pass
+                elif step_result.status == "success":
                     self._checkpoint_store.mark_success(
                         workflow_id=workflow.id,
                         run_id=self._run_id,
@@ -873,7 +916,10 @@ class WorkflowExecutor:
             if step_result.status == "error":
                 if run_result.status != "cancelled":
                     run_result.status = "error"
-                break
+                if not links.active or run_result.status == "cancelled" or run_result.stopped_by_time_limit:
+                    break
+                # Only the steps behind an On Failure or Always link go on.
+                links.stopped = True
 
         # Disarm the limit and the interrupt before cleanup, so the queries
         # below are never interrupted by a timer or a late Stop.
@@ -1192,9 +1238,16 @@ class WorkflowExecutor:
             from revoluzen_flow.contracts.facts import destination_confirmed, measure_contract_facts
             from revoluzen_flow.contracts.service import verify_run
 
+            # Steps that run only after a failure deliver nothing the contract
+            # promised, and one of them may be the last step of the pipeline.
+            aside = failure_only_steps(workflow)
+            if aside:
+                run_result = run_result.model_copy(update={"step_results": {
+                    k: v for k, v in run_result.step_results.items() if k not in aside}})
             upstream: dict[str, list[str]] = {}
             for edge in workflow.connections:
-                upstream.setdefault(edge.to_step, []).append(edge.from_step)
+                if edge.to_step not in aside:
+                    upstream.setdefault(edge.to_step, []).append(edge.from_step)
 
             # Duplicate keys and the age of a time column need the rows, so
             # they are measured here while the run's relations still exist.
@@ -1386,7 +1439,8 @@ class WorkflowExecutor:
             # data after Test Node.
             deps = self._get_dependencies(workflow, step_id)
             for dep_step in deps:
-                dep_result = self._execute_step(dep_step, ctx, input_map, preview_limit=preview_limit)
+                with example_failures(workflow, dep_step, ctx):
+                    dep_result = self._execute_step(dep_step, ctx, input_map, preview_limit=preview_limit)
                 run_result.step_results[dep_step.id] = dep_result
                 if dep_result.status == "error":
                     run_result.status = "error"
@@ -1397,7 +1451,8 @@ class WorkflowExecutor:
                     )
                     return run_result
 
-            result = self._execute_step(step, ctx, input_map, preview_limit)
+            with example_failures(workflow, step, ctx):
+                result = self._execute_step(step, ctx, input_map, preview_limit)
             run_result.step_results[step.id] = result
             run_result.status = "success" if result.status == "success" else "error"
             return run_result
@@ -1459,6 +1514,12 @@ class WorkflowExecutor:
         step = next((s for s in workflow.steps if s.id == step_id), None)
         if not step:
             return StepRunResult(step_id=step_id, status="error", error="Step not found")
+        if waits_for_failure(workflow, step_id):
+            # A real rerun, and nothing failed: an alert must not go out.
+            return StepRunResult(
+                step_id=step_id, status="skipped",
+                error="This step runs only when the step before it fails. Run the pipeline to use it.",
+            )
 
         conn = _open_duckdb(workflow, self.data_dir)
         # Not a preview: the target step runs for real and may write.
@@ -1475,6 +1536,8 @@ class WorkflowExecutor:
         deps = self._get_dependencies(workflow, step_id)
         used_cache: list[str] = []
         for dep_step in deps:
+            if waits_for_failure(workflow, dep_step.id):
+                continue  # nothing failed, so it gives no rows
             rel = cache.load_relation(conn, dep_step.id, effective.get(dep_step.id, ""))
             if rel is not None:
                 ctx.set_result(dep_step.id, rel)
@@ -1592,9 +1655,10 @@ class WorkflowExecutor:
             # column/type metadata. Errors propagate — a broken upstream
             # means we genuinely can't know the schema.
             for dep_step in self._get_dependencies(workflow, step_id):
-                dep_result = self._execute_step(
-                    dep_step, ctx, input_map, preview_limit=0,
-                )
+                with example_failures(workflow, dep_step, ctx):
+                    dep_result = self._execute_step(
+                        dep_step, ctx, input_map, preview_limit=0,
+                    )
                 if dep_result.status == "error":
                     return {
                         "step_id": step_id,
@@ -1632,13 +1696,14 @@ class WorkflowExecutor:
                 }
 
             inputs = []
-            for up_id in upstream_step_ids:
-                rel = ctx.get_input(up_id)
-                inputs.append({
-                    "upstream_step_id": up_id,
-                    "upstream_label": ctx.node_labels.get(up_id, up_id),
-                    "schema": _relation_to_schema(rel),
-                })
+            with example_failures(workflow, step, ctx):
+                for up_id in upstream_step_ids:
+                    rel = ctx.get_input(up_id)
+                    inputs.append({
+                        "upstream_step_id": up_id,
+                        "upstream_label": ctx.node_labels.get(up_id, up_id),
+                        "schema": _relation_to_schema(rel),
+                    })
             return {
                 "step_id": step_id,
                 "is_source": False,
@@ -1916,8 +1981,10 @@ class WorkflowExecutor:
                 step_id=step.id,
                 status="error" if on_error == "continue_error_output" else "skipped",
                 error=err_msg,
-                error_type=err_type if on_error == "continue_error_output" else None,
-                failure_class=fclass if on_error == "continue_error_output" else None,
+                # Also when "skipped": it tells a step that failed from one
+                # that was switched off, so its On Failure link can fire.
+                error_type=err_type,
+                failure_class=fclass,
                 duration_ms=round(elapsed, 2),
             )
 
@@ -2386,6 +2453,8 @@ class WorkflowExecutor:
         step_map = {s.id: s for s in workflow.steps}
         input_map = self._build_input_map(workflow)
 
+        # A step waiting for a failure needs that failure, not its rows.
+        after_failure = {(c.from_step, c.to_step) for c in workflow.connections if c.condition == "failure"}
         visited = set()
         order = []
 
@@ -2394,7 +2463,8 @@ class WorkflowExecutor:
                 return
             visited.add(sid)
             for dep_id in input_map.get(sid, []):
-                dfs(dep_id)
+                if (dep_id, sid) not in after_failure:
+                    dfs(dep_id)
             if sid != step_id:
                 order.append(step_map[sid])
 

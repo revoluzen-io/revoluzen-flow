@@ -8,12 +8,13 @@ The Revoluzen Flow runtime executes the IR on DuckDB.
 
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 # PR 3 — IR Governance Split. Plus-tier approval/deploy/PROD-toggle state
 # lives in a separate model so the OSS Workflow IR stays clean. See
@@ -239,6 +240,29 @@ class StepConnection(BaseModel):
     # so SQL can read a stable, user-named table instead of the sanitized
     # upstream label. None → fall back to the sanitized label (unchanged).
     alias: Optional[str] = None
+    # When the step after it runs: "success" (the step before it worked),
+    # "failure" (it failed) or "always" (either way). engine/link_conditions.py
+    # has the rules.
+    condition: str = "success"
+
+    @field_validator("condition", mode="before")
+    @classmethod
+    def _known_condition(cls, value: Any) -> str:
+        """Anything else is the plain link. The editor used to send
+        "completion" for every link while the server ignored it, so old files
+        and templates hold that word without anyone having chosen it."""
+        text = str(value or "").strip().lower()
+        return text if text in ("failure", "always") else "success"
+
+    @model_serializer(mode="wrap")
+    def _without_plain_condition(self, handler):
+        """A plain link is written as it always was, so a pipeline that uses no
+        conditions keeps its hash: nothing looks changed since it was published,
+        approved or certified."""
+        data = handler(self)
+        if data.get("condition") == "success":
+            data.pop("condition")
+        return data
 
 
 class Step(BaseModel):
@@ -284,6 +308,78 @@ class WorkflowParameter(BaseModel):
     secret: bool = False
 
 
+AREA_COLORS = ("grey", "blue", "teal", "green", "yellow", "orange", "pink", "purple")
+_AREA_MIN_SIZE = 40.0
+_AREA_NAME_LENGTH = 120
+_NOTE_TEXT_LENGTH = 5000
+
+
+class CanvasArea(BaseModel):
+    """A sticky note on the canvas (``kind`` "note", with ``text``), or a named
+    area from Flow Enterprise, kept here so the pipeline can go back there.
+
+    Only a drawing: a run never reads it, and it holds no list of steps, so
+    nothing about a step depends on it. A value that makes no sense is brought
+    back to a usable one instead of refused, because a drawing must never stop
+    a pipeline from being opened, saved or deployed."""
+    id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8])
+    kind: str = "area"  # area | note
+    name: str = ""
+    text: str = ""  # what a note says
+    color: str = "grey"  # one of AREA_COLORS
+    x: float = 0
+    y: float = 0
+    width: float = 480
+    height: float = 280
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _has_an_id(cls, value: Any) -> str:
+        return str(value or "").strip()[:64] or uuid.uuid4().hex[:8]
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def _known_kind(cls, value: Any) -> str:
+        return "note" if str(value or "").strip().lower() == "note" else "area"
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _one_short_line(cls, value: Any) -> str:
+        return " ".join(str(value or "").split())[:_AREA_NAME_LENGTH]
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _text_of_a_note(cls, value: Any) -> str:
+        return str(value or "")[:_NOTE_TEXT_LENGTH]
+
+    @field_validator("color", mode="before")
+    @classmethod
+    def _known_color(cls, value: Any) -> str:
+        text = str(value or "").strip().lower()
+        return text if text in AREA_COLORS else "grey"
+
+    @field_validator("x", "y", "width", "height", mode="before")
+    @classmethod
+    def _a_real_number(cls, value: Any, info) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            number = math.nan
+        if info.field_name in ("x", "y"):
+            return number if math.isfinite(number) else 0.0
+        if not math.isfinite(number):
+            return 480.0 if info.field_name == "width" else 280.0
+        return max(_AREA_MIN_SIZE, number)
+
+    @model_serializer(mode="wrap")
+    def _only_what_it_has(self, handler):
+        """An area has a name and no text, a note has a text and no name."""
+        data = handler(self)
+        for key in (("name",) if self.kind == "note" else ("kind", "text")):
+            data.pop(key, None)
+        return data
+
+
 class Workflow(BaseModel):
     """The complete IR for a pipeline."""
     id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
@@ -307,6 +403,8 @@ class Workflow(BaseModel):
     # override per run. References inside step params via ${param.<name>}
     # are resolved at execution time. Empty list = pipeline takes no inputs.
     parameters: list[WorkflowParameter] = Field(default_factory=list)
+    # Sticky notes on the canvas. Never a step: a run does not read them.
+    areas: list[CanvasArea] = Field(default_factory=list)
     # E2.1 (2026-06-08, docs/design/executor-maturity-1.2.md) - optional
     # workflow-level RetryPolicy. When set + enabled, the executor's
     # per-step retry loop consults `should_retry(failure_class, attempt)`
@@ -402,6 +500,20 @@ class Workflow(BaseModel):
     deploy_evidence_sandbox_run_id: str | None = None
     is_active_dev: bool = True
     is_active_prod: bool = True
+
+    @field_validator("areas", mode="before")
+    @classmethod
+    def _areas_or_none(cls, value: Any) -> list:
+        return [a for a in value if isinstance(a, (dict, CanvasArea))] if isinstance(value, (list, tuple)) else []
+
+    @model_serializer(mode="wrap")
+    def _without_no_areas(self, handler):
+        """A pipeline with no notes is written as it was before notes were kept,
+        so the hash of every version saved earlier stays the same."""
+        data = handler(self)
+        if isinstance(data, dict) and not data.get("areas"):
+            data.pop("areas", None)
+        return data
 
     @model_validator(mode="after")
     def _hoist_legacy_tags(self) -> "Workflow":

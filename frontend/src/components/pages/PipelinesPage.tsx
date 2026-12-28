@@ -50,6 +50,7 @@ import ArchivedProjectsDialog from '../projects/ArchivedProjectsDialog';
 import { archiveProject, exportProjectBundle } from '../projects/projectActions';
 import { canManageProjects as canManageProjectsFor } from '../../auth/permissions';
 import { runFolderDelete } from '../../utils/folderDelete';
+import { LINK_STYLES, conditionField, linkCondition } from '../../utils/linkCondition';
 import { PlanModal } from '../PlanModal';
 import TierChip from '../shared/TierChip';
 import PageHeader from '../shared/PageHeader';
@@ -65,6 +66,7 @@ import RunWithParametersDialog from '../RunWithParametersDialog';
 import PublishTestModal from '../PublishTestModal';
 import SaveAsTemplateDialog from '../SaveAsTemplateDialog';
 import type { WorkflowParameter } from '../../stores/workflowStore';
+import { areaNodes, areasOf, type CanvasArea } from '../../utils/canvasAreas';
 import { usePageContext } from '../../hooks/usePageContext';
 import { useWorkflowBin } from '../../hooks/useWorkflowBin';
 import PipelinesBin from './PipelinesBin';
@@ -113,7 +115,6 @@ const _NODE_CAT: Record<string, string> = {
 /** Convert API workflow data to React Flow nodes + edges for preview.
  *  When stepResults is provided, nodes get execution status (running/success/error). */
 function previewWorkflowToFlow(wf: any, isRunning = false, stepResults?: Record<string, any>): { nodes: FlowNode[]; edges: Edge[] } {
-  const COND_COLORS: Record<string, string> = { completion: '#6366f1', success: '#22c55e', failure: '#ef4444' };
   const steps = wf.steps || [];
   const conns = wf.connections || [];
 
@@ -143,8 +144,8 @@ function previewWorkflowToFlow(wf: any, isRunning = false, stepResults?: Record<
   });
 
   const edges: Edge[] = conns.map((c: any) => {
-    const cond = c.condition || 'completion';
-    const col = COND_COLORS[cond] || '#6366f1';
+    const cond = linkCondition(c.condition);
+    const col = LINK_STYLES[cond].color;
     return {
       id: `e-${c.from_step}-${c.to_step}`,
       source: c.from_step,
@@ -193,7 +194,8 @@ function previewWorkflowToFlow(wf: any, isRunning = false, stepResults?: Record<
     }
   }
 
-  return { nodes: rawNodes, edges };
+  // The notes belong to the saved places, not to a layout made up above.
+  return { nodes: allZero ? rawNodes : [...areaNodes(areasOf(wf), { locked: true }), ...rawNodes], edges };
 }
 
 /* ── Quick Action Dialogs (Schedule / Alert / Run) ── */
@@ -2400,6 +2402,7 @@ export default function PipelinesPage({ onOpenEditor, projectId, onScopeChange, 
     pipelineName: string;
     steps: any[];
     connections: any[];
+    areas?: CanvasArea[];
     existingNames: string[];
   }>({ open: false, pipelineName: '', steps: [], connections: [], existingNames: [] });
 
@@ -2529,7 +2532,9 @@ export default function PipelinesPage({ onOpenEditor, projectId, onScopeChange, 
       const connections = (wf?.connections || []).map((c: any) => ({
         from_step: c.from_step,
         to_step: c.to_step,
-        ...(c.condition ? { condition: c.condition } : {}),
+        ...(c.from_port ? { from_port: c.from_port } : {}),
+        ...(c.to_port ? { to_port: c.to_port } : {}),
+        ...conditionField(c.condition),
       }));
       let existingNames: string[] = [];
       try {
@@ -2544,6 +2549,7 @@ export default function PipelinesPage({ onOpenEditor, projectId, onScopeChange, 
         pipelineName: pipeline.name || 'My template',
         steps,
         connections,
+        areas: areasOf(wf),
         existingNames,
       });
     } catch (err: any) {
@@ -5500,7 +5506,7 @@ export default function PipelinesPage({ onOpenEditor, projectId, onScopeChange, 
                       and Edit out of sight. slate-700 is the header colour in
                       DEV (globals.css repaints the gradient); this list is DEV
                       only, PROD has its own view. */}
-                  <th className="w-56 px-3 py-3 text-right text-xs font-bold text-amber-300 uppercase tracking-wider sticky right-0 bg-slate-700 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.45)]">
+                  <th className="w-56 px-3 py-3 text-right text-xs font-bold text-amber-300 uppercase tracking-wider sticky right-0 bg-slate-100 shadow-[-8px_0_8px_-8px_rgba(15,23,42,0.18)]">
                     Actions
                   </th>
                 </tr>
@@ -6685,6 +6691,7 @@ export default function PipelinesPage({ onOpenEditor, projectId, onScopeChange, 
       pipelineName={saveTplState.pipelineName}
       steps={saveTplState.steps}
       connections={saveTplState.connections}
+      areas={saveTplState.areas}
       existingNames={saveTplState.existingNames}
       onClose={() => setSaveTplState((s) => ({ ...s, open: false }))}
       onSaved={() => { /* listing will refresh on next gallery visit */ }}
@@ -6880,11 +6887,11 @@ function DagLineagePreview({ workflow }: { workflow: any }) {
       target: c.to_step,
       type: 'custom',
       animated: false,
-      data: { condition: c.condition || 'completion' },
+      data: { condition: linkCondition(c.condition) },
       style: { stroke: '#6366f1', strokeWidth: 2 },
       markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14, color: '#6366f1' },
     }));
-    return { nodes: ns, edges: es };
+    return { nodes: [...areaNodes(areasOf(workflow), { locked: true }), ...ns], edges: es };
   }, [workflow]);
 
   return (

@@ -25,7 +25,7 @@ unchanged, so the step sits in front of a destination) or ``report`` (one
 row per check).
 
 An error message carries counts and totals only, never a row's values: run
-errors are shown to the Copilot, which works from column names only.
+errors are shown to Flow Assistant, which works from column names only.
 """
 
 from __future__ import annotations

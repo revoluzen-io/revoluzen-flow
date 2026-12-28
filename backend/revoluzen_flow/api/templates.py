@@ -56,6 +56,7 @@ class ImportRequest(BaseModel):
     description: str = ""
     steps: list[dict]
     connections: list[dict]
+    areas: list[dict] = []
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +107,8 @@ def _template_to_workflow(
                 to_step=step_ids[to_idx],
                 from_port=conn.get("from_port", "output"),
                 to_port=conn.get("to_port", "input"),
+                condition=conn.get("condition"),
+                alias=conn.get("alias"),
             ))
 
     return Workflow(
@@ -114,6 +117,7 @@ def _template_to_workflow(
         workspace_id=workspace_id or "default",
         steps=steps,
         connections=connections,
+        areas=template.get("areas") or [],
         metadata={
             "template_id": template.get("id"),
             "template_category": template.get("category"),
@@ -147,6 +151,7 @@ class UserTemplateCreate(BaseModel):
     category: str = "Custom"
     steps: list[dict]
     connections: list[dict] = []
+    areas: list[dict] = []  # sticky notes
 
 
 def _get_db():
@@ -172,6 +177,7 @@ def _row_to_user_template(row: tuple) -> dict:
         "updated_at": updated_at,
         "steps": body.get("steps", []),
         "connections": body.get("connections", []),
+        "areas": body.get("areas", []),
     }
 
 
@@ -218,7 +224,7 @@ async def create_user_template(
     now = datetime.now(timezone.utc).isoformat()
     # A template is for sharing, so it never keeps a secret typed into a step.
     steps, _blanked = blank_step_secrets(body.steps)
-    payload = {"steps": steps, "connections": body.connections}
+    payload = {"steps": steps, "connections": body.connections, "areas": body.areas}
 
     db.execute_write_with_retry(
         """INSERT INTO user_templates
@@ -240,6 +246,7 @@ async def create_user_template(
         "updated_at": now,
         "steps": steps,
         "connections": body.connections,
+        "areas": body.areas,
     }
 
 
@@ -290,6 +297,7 @@ async def import_pipeline(
         "description": body.description,
         "steps": body.steps,
         "connections": body.connections,
+        "areas": body.areas,
     }
 
     workflow = _template_to_workflow(
@@ -346,6 +354,10 @@ async def export_workflow(
                 conn["from_port"] = c.from_port
             if c.to_port != "input":
                 conn["to_port"] = c.to_port
+            if c.condition != "success":
+                conn["condition"] = c.condition
+            if c.alias:
+                conn["alias"] = c.alias
             export_connections.append(conn)
 
     return {
@@ -353,6 +365,7 @@ async def export_workflow(
         "description": wf.description,
         "steps": export_steps,
         "connections": export_connections,
+        **({"areas": [a.model_dump(mode="json") for a in wf.areas]} if wf.areas else {}),
         "exported_at": wf.updated_at.isoformat() if wf.updated_at else None,
         "version": wf_version.version,
     }

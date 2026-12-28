@@ -806,6 +806,7 @@ describe('validateWorkflow — what a database step with a saved connection must
 
   it.each(['database', 'warehouse'])('asks a %s Destination for the table it writes to', (connector) => {
     expect(sinkErrors({ connector_type: connector, connection_id: 'c1', table: 'orders' })).toEqual([]);
+    expect(sinkErrors({ connector_type: connector, connection_id: 'c1', table_name: 'orders' })).toEqual([]);
     const found = sinkErrors({ connector_type: connector, connection_id: 'c1' });
     expect(found).toHaveLength(1);
     expect(found[0].field).toBe('table');

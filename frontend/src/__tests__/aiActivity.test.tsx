@@ -197,12 +197,12 @@ describe('AI activity helpers', () => {
   });
 
   it('says where each request came from', () => {
-    expect(whereOf(aiEvent())).toBe('Copilot');
+    expect(whereOf(aiEvent())).toBe('Flow Assistant');
     expect(whereOf(editorDraft)).toBe('Editor · Draft a pipeline');
     // The feature's name is already the request's text, so only the page.
     expect(whereOf(notification)).toBe('Notifications');
     const tool = aiEvent({ details: { source: 'copilot.draft_pipeline', feature: 'Draft a pipeline', page: 'copilot', user_intent: 'orders by day' } });
-    expect(whereOf(tool)).toBe('Copilot · Draft a pipeline');
+    expect(whereOf(tool)).toBe('Flow Assistant · Draft a pipeline');
     expect(sourceSplit({
       requests: 7, tokens_in: 0, tokens_out: 0, failed: 0, blocked: 0, by_model: [],
       by_source: [
@@ -244,7 +244,7 @@ describe('AI activity helpers', () => {
     expect(csv[0]).not.toContain('kind');
     expect(csv[0]).not.toContain('asked_by');
     expect(csv).toHaveLength(4);
-    expect(csv[1].split(',')[AI_CSV_HEADERS.indexOf('where')]).toBe('Copilot');
+    expect(csv[1].split(',')[AI_CSV_HEADERS.indexOf('where')]).toBe('Flow Assistant');
     expect(csv[1]).toContain('Answered');
     expect(csv[1]).toContain('0.000270'); // 1000 × 0.15 + 200 × 0.60, per million
     expect(csv[2]).toContain('"\'=HYPERLINK(""http://x"",""y"")"');
@@ -332,7 +332,7 @@ describe('ActivityPage', () => {
     expect(within(draft).getByText('Editor · Draft a pipeline')).toBeInTheDocument();
     const auto = screen.getByText('Write a notification').closest('tr')!;
     expect(within(auto).getByText('Notifications')).toBeInTheDocument();
-    expect(screen.getByText('1 Copilot · 2 other features')).toBeInTheDocument();
+    expect(screen.getByText('1 Flow Assistant · 2 other features')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Search AI requests'), { target: { value: 'notifications' } });
     expect(screen.queryByText('Load sales.csv and total by region')).toBeNull();
@@ -358,7 +358,7 @@ describe('ActivityPage', () => {
     mockApi(response([], { summary: { requests: 0, tokens_in: 0, tokens_out: 0, failed: 0, blocked: 0, by_model: [] } }));
     render(<ActivityPage embedded />);
 
-    expect(await screen.findByText(/No AI requests in the last 7 days\. When you ask the Copilot/)).toBeInTheDocument();
+    expect(await screen.findByText(/No AI requests in the last 7 days\. When you ask Flow Assistant/)).toBeInTheDocument();
     expect(screen.queryByText(/Everyone in this workspace|Only your requests/)).toBeNull();
     expect(screen.getByRole('button', { name: /Export CSV/ })).toBeDisabled();
   });
@@ -380,7 +380,7 @@ describe('ActivityPage', () => {
     expect(anchor.download).toMatch(/^revoluzen-flow-ai-activity-.*\.csv$/);
   });
 
-  it('tells the Copilot it is on the AI activity page, with the requests on screen', async () => {
+  it('tells Flow Assistant it is on the AI activity page, with the requests on screen', async () => {
     mockApi(response([aiEvent(), failed]));
     render(<><ContextProbe /><ActivityPage embedded /></>);
     await screen.findByText('Why did the orders pipeline fail?');
@@ -393,14 +393,14 @@ describe('ActivityPage', () => {
       name: 'Why did the orders pipeline fail?',
       kind: 'ai_request',
       status: 'answered',
-      meta: { where: 'Copilot', model: 'gpt-4o-mini', tokens: 1200 },
+      meta: { where: 'Flow Assistant', model: 'gpt-4o-mini', tokens: 1200 },
     });
     expect(ctx.visible_items[1].status).toBe('failed');
   });
 });
 
 describe('Insights → Activity tab', () => {
-  it('titles the tab for AI and lets the tab, not the hub, speak to the Copilot', async () => {
+  it('titles the tab for AI and lets the tab, not the hub, speak to Flow Assistant', async () => {
     // No requests, so the tab publishes only once, on mount. If the hub
     // published too, its later effect would leave 'ai' behind.
     mockApi(response([], { summary: { requests: 0, tokens_in: 0, tokens_out: 0, failed: 0, blocked: 0, by_model: [] } }));

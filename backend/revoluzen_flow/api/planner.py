@@ -43,6 +43,8 @@ from revoluzen_flow.ai.draft_choices import (
     source_columns,
 )
 from revoluzen_flow.auth.deps import current_user_optional, current_workspace_id, require_min_rank_when_identified
+from revoluzen_flow.planner.edit_draft import describe_for_model, edit_with_rules, keep_step_ids, merge_model_edit
+from revoluzen_flow.planner.request_parts import without_politeness
 from revoluzen_flow.planner.rule_planner import RulePlanner
 from revoluzen_flow.planner.templates import TEMPLATES, create_from_template
 from revoluzen_flow.planner.ai_client import ai_generate_pipeline, ai_generate_text, is_ai_available
@@ -80,12 +82,22 @@ class IntentRequest(BaseModel):
     intent: str = Field(..., max_length=4000)
 
 
+class OpenPipeline(BaseModel):
+    """The pipeline a message asks to change: the one on the canvas, or a draft
+    in the chat that has not been applied yet."""
+    name: str = ""
+    steps: list[Step] = Field(default_factory=list, max_length=300)
+    connections: list[StepConnection] = Field(default_factory=list, max_length=1000)
+
+
 class ChatMessage(BaseModel):
     role: str = "user"
     content: str
     # What was picked on a clarify card: ids and names only. Each one is looked
     # up again in the caller's workspace, so a forged id resolves to nothing.
     choices: dict[str, Any] | None = None
+    # Set when the message asks for a change to this pipeline. Read, never saved.
+    pipeline: OpenPipeline | None = None
 
 
 def _ai_json_to_workflow(data: dict, workspace_id: str = "default") -> Workflow | None:
@@ -99,9 +111,10 @@ def _ai_json_to_workflow(data: dict, workspace_id: str = "default") -> Workflow 
     # Copilot's draft_pipeline_from_intent tool, which used to skip it and
     # hand back drafts whose connections said `from_step: 0`.
     ir = planner_json_to_ir(data, name=data.get("name") or "AI Pipeline")
-    if ir is None:
-        return None
+    return _ir_to_workflow(ir, workspace_id) if ir is not None else None
 
+
+def _ir_to_workflow(ir: dict[str, Any], workspace_id: str = "default") -> Workflow:
     steps: list[Step] = []
     for raw_step in ir["steps"]:
         try:
@@ -118,7 +131,7 @@ def _ai_json_to_workflow(data: dict, workspace_id: str = "default") -> Workflow 
         ))
 
     connections = [
-        StepConnection(from_step=c["from_step"], to_step=c["to_step"])
+        StepConnection(**{k: v for k, v in c.items() if k in StepConnection.model_fields and v is not None})
         for c in ir["connections"]
     ]
 
@@ -210,6 +223,8 @@ def _looks_like_question_or_greeting(text: str) -> bool:
         return True
     if _GREETING_RE.match(t):
         return True
+    # "can you load orders.csv and save it as parquet?" is a request.
+    t = without_politeness(t) or t
     first = t.split()[0] if t.split() else ""
     if first in _QUESTION_PREFIX and "?" in t:
         return True
@@ -232,7 +247,7 @@ async def chat(
     the caller's workspace. With ``preview`` nothing is saved: the draft
     comes back for review and /apply-draft saves it on confirmation."""
     next_step = (
-        "Review the draft below, then apply it to your canvas."
+        "Check each step below and fill in what is missing, then apply it to your canvas."
         if preview
         else "The pipeline is on your canvas. Click any node to configure it, or click **Run All** to execute."
     )
@@ -240,6 +255,13 @@ async def chat(
         return {"reply": "What kind of data pipeline would you like to build?", "workflow": None}
 
     last_msg = messages[-1].content
+
+    editing = messages[-1].pipeline
+    if (
+        editing is not None and editing.steps and not messages[-1].choices
+        and not _answers_clarify_card(messages) and not asks_for_new_pipeline(last_msg)
+    ):
+        return await _edit_reply(messages, editing, user_id=_caller_user_id(request), workspace_id=workspace_id)
 
     # Refuse to plan a pipeline from clearly-non-create messages.
     # Frontend already classifies intent client-side and only routes
@@ -365,7 +387,7 @@ async def chat(
 
     # Fall back to rule planner
     planner = RulePlanner()
-    result = planner.plan(request_text, assume_source=choices is not None and choices.binds_source)
+    result = planner.plan(request_text, assume_source=choices is not None and choices.binds_source, ask=preview)
 
     if result.workflow and result.confidence >= 0.5:
         result.workflow.workspace_id = workspace_id or "default"
@@ -382,6 +404,7 @@ async def chat(
         if answering and (choices is None or choices.destination is None):
             # A typed answer can leave this open, and the planner still needs an end.
             reply += "I did not find a destination in your answer, so this writes to a Parquet file. Change it on the canvas if you want it elsewhere.\n\n"
+        reply += result.notes
         reply += next_step
 
         return {
@@ -404,6 +427,71 @@ async def chat(
             "confidence": 0,
             "ai_powered": False,
         }
+
+
+async def _edit_reply(
+    messages: list[ChatMessage], editing: OpenPipeline, *, user_id: str | None, workspace_id: str,
+) -> dict[str, Any]:
+    """The open pipeline with the asked change made, as a draft to review."""
+    text = messages[-1].content or ""
+    original = editing.model_dump(mode="json")
+    notes = ""
+    if is_ai_available(user_id=user_id, workspace_id=workspace_id):
+        chat_msgs = [{"role": m.role, "content": m.content} for m in messages]
+        chat_msgs[-1]["content"] = describe_for_model(original, text)
+        with ai_call_details(intent=text):
+            answer = await ai_generate_pipeline(chat_msgs, user_id=user_id, workspace_id=workspace_id)
+        if answer and answer.get("steps"):
+            try:
+                keep_step_ids(original, answer)
+                ir = planner_json_to_ir(answer, name=editing.name)
+                changes = merge_model_edit(original, ir)
+                workflow = _ir_to_workflow(ir, workspace_id)
+            except (KeyError, TypeError, ValueError):
+                logger.warning("the model's edit could not be used; using the rules", exc_info=True)
+            else:
+                return _edit_answer(workflow, changes, str(answer.get("explanation") or ""), ai_powered=True)
+        elif answer and answer.get("explanation"):
+            return {"reply": answer["explanation"], "workflow": None, "confidence": 0, "ai_powered": True, "edit": True}
+        notes = (
+            "The AI model did not return a change I could use, so this comes from the basic rules. "
+            "Check it before you apply it.\n\n"
+        )
+
+    done = edit_with_rules(original, text)
+    if done.unclear:
+        notes += "I left this out: " + "; ".join(f'"{u}"' for u in done.unclear) + ".\n\n"
+    if not done.changes:
+        return {
+            "reply": (
+                f"I did not change the pipeline.\n\n{notes}"
+                "Name the step and the column, for example: \"add a filter where status = 'paid'\", "
+                "\"remove the sort step\", or \"sort by order_date desc\"."
+            ),
+            "workflow": None, "confidence": 0, "ai_powered": False, "edit": True,
+        }
+    return _edit_answer(_ir_to_workflow(done.pipeline, workspace_id), done.changes, notes, ai_powered=False)
+
+
+def _edit_answer(workflow: Workflow, changes: list[str], extra: str, *, ai_powered: bool) -> dict[str, Any]:
+    if not changes:
+        return {
+            "reply": extra.strip() or "That is how the pipeline is already, so there is nothing to change.",
+            "workflow": None, "confidence": 0, "ai_powered": ai_powered, "edit": True,
+        }
+    listed = "\n".join(f"- {c[:1].upper()}{c[1:]}" for c in changes)
+    return {
+        "reply": (
+            f"Here is the change to **{workflow.name or 'your pipeline'}**:\n\n{listed}\n\n"
+            + (f"{extra.strip()}\n\n" if extra.strip() else "")
+            + "Check it below, then apply it to your canvas. Nothing has changed yet."
+        ),
+        "workflow": workflow.model_dump(mode="json"),
+        "confidence": 0.95 if ai_powered else 0.8,
+        "ai_powered": ai_powered,
+        "edit": True,
+        "changes": changes,
+    }
 
 
 def _answers_clarify_card(messages: list[ChatMessage]) -> bool:

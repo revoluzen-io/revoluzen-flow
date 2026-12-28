@@ -269,6 +269,26 @@ async def ollama_pull(req: PullRequest, request: Request):
     Revoluzen Flow Enterprise admin gate enforced before the proxy starts.
     """
     _require_model_management(request)
+
+    # A pull makes the local daemon download from registry.ollama.ai, so
+    # it is outbound traffic even though we only talk to localhost. The
+    # loopback status / delete calls stay allowed.
+    from revoluzen_flow.connections.runtime import AIR_GAPPED_STATUS, air_gap_blocks
+    if air_gap_blocks("Ollama model pull (registry.ollama.ai)"):
+        return JSONResponse(
+            status_code=403,
+            content={
+                "error": "air_gapped",
+                "status": AIR_GAPPED_STATUS,
+                "message": (
+                    "Model downloads are turned off because this server runs "
+                    "air-gapped. Copy the model into Ollama's model folder on "
+                    "this machine (or run `ollama pull` on a connected machine "
+                    "and transfer ~/.ollama/models), then refresh."
+                ),
+            },
+        )
+
     url = _ollama_url(request)
 
     # Fast-fail if Ollama isn't reachable so the frontend can render a

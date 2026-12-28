@@ -11,7 +11,8 @@ below rather than repeated here.
 ## If you run Revoluzen Flow
 
 **[user-operations.md](user-operations.md)** — install, first run, back up,
-restore, upgrade, diagnose a failed run, size the host, report a problem.
+restore, upgrade, diagnose a failed run, size the host, uninstall, report a
+problem.
 
 New to Revoluzen Flow? Read the **[User Guide](../user-guide.md)** first — it
 explains the concepts and walks you from install to a scheduled, verified

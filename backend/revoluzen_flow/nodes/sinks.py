@@ -361,6 +361,27 @@ def _resolve_schema_policy(params: dict) -> str:
     )
 
 
+def _cuts_values(conn_type: str, held: str, given: str) -> bool:
+    """Whether a column of type ``held`` rounds or cuts ``given`` values without an error.
+
+    Decimals into whole numbers or fewer decimals, and a date with a time into a
+    date. ``given`` is a DuckDB type. SQLite keeps any value as it is.
+    """
+    from revoluzen_flow.intelligence.type_normalization import canonicalize_type
+
+    column, value = canonicalize_type(conn_type, held), canonicalize_type("duckdb", given)
+    if value.startswith("timestamp"):
+        return column == "date"
+    if not value.startswith(("float", "decimal")):
+        return False
+    scale = int(value.rstrip(")").split(",")[1]) if value.startswith("decimal") else None
+    if column.startswith("int"):
+        return scale != 0
+    if column.startswith("decimal") and "(" in held:  # PostgreSQL's plain numeric keeps every digit
+        return scale is not None and scale > int(column.rstrip(")").split(",")[1])
+    return False
+
+
 def _publish_warehouse_drift_event(
     ctx: ExecutionContext,
     *,
@@ -1584,14 +1605,22 @@ class WarehouseSinkNode(BaseNode):
         from revoluzen_flow.nodes._column_mapping import apply_column_mapping
         source = apply_column_mapping(source, self.params)
 
-        table = self.params.get("table", "")
+        table = self.params.get("table_name") or self.params.get("table") or ""
         schema_name = self.params.get("schema", "public")
-        mode = self.params.get("mode", "create")
+        mode = self._mode()
         connection_id = self.params.get("connection_id", "")
         auto_evolve = self.params.get("auto_evolve", True)
 
         if not table:
             raise ValueError("Warehouse Sink: table name is required")
+        if not connection_id and any(self.params.get(k) for k in ("table_name", "connection_string", "credentials")):
+            # Saved for a real warehouse. In memory, its rows would be gone when
+            # the run ends, with the run reported as a success.
+            raise ValueError(
+                "Warehouse Sink: pick a saved connection. Details typed on the step are not used, so nothing "
+                "would reach the warehouse. Add it under Connections, then choose it here.")
+        if not connection_id and mode == "merge":
+            raise ValueError("Warehouse Sink: merge needs a saved connection. Nothing was written.")
 
         # If no connection, use DuckDB in-memory with schema evolution
         if not connection_id:
@@ -1696,10 +1725,52 @@ class WarehouseSinkNode(BaseNode):
 
         return source
 
+    def _mode(self) -> str:
+        """The write mode the form shows, in this step's words.
+
+        The form saved `table_name`, `write_mode` and `primary_keys`; until
+        2026-12-23 this step read only `table`, `mode` and `merge_key`, so a
+        step made in the form never ran. The form shows Append for a step with
+        its table name and no write mode."""
+        from revoluzen_flow.nodes.activities import WRITE_MODE_WORDS
+        saved = str(self.params.get("write_mode") or "").strip().lower()
+        mode = WRITE_MODE_WORDS.get(saved, saved) or (
+            "append" if self.params.get("table_name") else str(self.params.get("mode") or "create").strip().lower())
+        if mode not in ("create", "append", "truncate", "merge"):
+            # An unknown mode wrote nothing, and the run was reported as a success.
+            raise ValueError(f"Warehouse Sink: unknown write mode {mode!r}. Nothing was written.")
+        return mode
+
+    def _write_warehouse(self, ctx: ExecutionContext, source: duckdb.DuckDBPyRelation,
+                         table: str, mode: str, dialect: str) -> duckdb.DuckDBPyRelation:
+        """Append to or replace a cloud warehouse table, through the writer the
+        Database destination uses for the same connections (connectors/jdbc.py)."""
+        from revoluzen_flow.connectors.jdbc import REPLACE_DIALECTS, JdbcSinkNode
+
+        saved = str(self.params.get("write_mode") or "").strip().lower()
+        if not saved and not self.params.get("mode"):
+            mode = "append"  # as the Database destination does on these connections
+        if mode == "create" and saved and dialect in REPLACE_DIALECTS:
+            mode = "truncate"  # the form's Overwrite: delete the rows, then add the new ones
+        if mode != "append" and not (mode == "truncate" and dialect in REPLACE_DIALECTS):
+            choices = "append or truncate" if dialect in REPLACE_DIALECTS else "append"
+            raise ValueError(
+                f"Warehouse Sink: write mode '{saved or mode}' is not available for {dialect} connections, so "
+                f"nothing was written. Choose {choices}.")
+        schema = str(self.params.get("schema") or "").strip()
+        if schema == "public" and dialect not in ("snowflake", "redshift"):
+            schema = ""  # this step's default, which the others do not have
+        JdbcSinkNode({**self.params, "dialect": dialect, "table": table, "schema": schema,
+                      "mode": mode}).execute(ctx)
+        return source
+
     def _parse_merge_key(self) -> list[str]:
-        """B2.1 — parse the comma-separated merge_key param into a clean
-        list of column names. Empty list when unset."""
-        raw = (self.params.get("merge_key") or "").strip()
+        """B2.1 — the key columns as a clean list: the form's `primary_keys`,
+        or a comma-separated `merge_key`. Empty list when unset."""
+        raw = self.params.get("primary_keys") or self.params.get("merge_key") or self.params.get("merge_on") or ""
+        if isinstance(raw, (list, tuple)):
+            return [str(c).strip() for c in raw if str(c).strip()]
+        raw = str(raw).strip()
         if not raw:
             return []
         return [c.strip() for c in raw.split(",") if c.strip()]
@@ -1747,7 +1818,7 @@ class WarehouseSinkNode(BaseNode):
             conn_type=dialect,
             config=config,
             table=table,
-            schema_name=schema_name or "public",
+            schema_name=schema_name if schema_name is not None else "public",
             mode="merge",
             primary_key=merge_key,
             relation=source,
@@ -1777,9 +1848,29 @@ class WarehouseSinkNode(BaseNode):
         # paths' connection lifecycles don't interleave.
         # [LIVE-SMOKE] real-warehouse upsert correctness must be verified
         # against a live DB before relying on it.
+        from revoluzen_flow.nodes.generic import _DIALECT_CONNECTION_TYPES
         if mode == "merge":
+            if (self.params.get("pre_sql") or "").strip() or (self.params.get("post_sql") or "").strip():
+                raise ValueError(
+                    "Warehouse Sink: merge does not run Pre-SQL or Post-SQL, so nothing was written. "
+                    "Clear them, and use Execute SQL steps around this one.")
+            from revoluzen_flow.nodes.guardrails import check_merge_keys
+            keys = self._parse_merge_key()
+            if keys:  # _write_merge asks for them
+                check_merge_keys(source, keys, label="Warehouse Sink")
+            # The connection form saves `username`; a loader may read `user`.
+            if config.get("username") and not config.get("user"):
+                config = {**config, "user": config["username"]}
+            if conn_type in _DIALECT_CONNECTION_TYPES and schema_name in ("", None, "public"):
+                # The schema Append writes to: the step's, or else the connection's.
+                # Snowflake calls it PUBLIC. BigQuery has none: its loader takes the
+                # connection's dataset.
+                schema_name = str(self.params.get("schema") or config.get("schema") or "public")
+                schema_name = {"snowflake": schema_name.upper(), "redshift": schema_name}.get(conn_type, "")
             return self._write_merge(ctx, source, table, schema_name,
                                      conn_type, config)
+        if conn_type in _DIALECT_CONNECTION_TYPES:
+            return self._write_warehouse(ctx, source, table, mode, conn_type)
 
         batch_size = max(int(self.params.get("batch_size", 1000)), 1)
         pre_sql = (self.params.get("pre_sql") or "").strip()
@@ -1789,17 +1880,29 @@ class WarehouseSinkNode(BaseNode):
         ctx.conn.register("__wh_sink_export", source)
         columns = source.columns
         types = source.types
-        rows = ctx.conn.sql("SELECT * FROM __wh_sink_export").fetchall()
+        from revoluzen_flow.nodes._zoned_times import fetch_rows
+        rows = fetch_rows(ctx.conn.sql("SELECT * FROM __wh_sink_export"), ctx.conn)
+        if schema_name == "public" and conn_type in ("mysql", "sqlite"):
+            schema_name = ""  # the setting's default, which these don't have
+        elif schema_name == "public" and conn_type == "mssql":
+            schema_name = "dbo"  # nor SQL Server, where the name is taken by a role
 
         # Get database connection
         db_conn = self._connect(conn_type, config)
         try:
             cur = db_conn.cursor()
-            full_table = f'"{schema_name}"."{table}"' if schema_name else f'"{table}"'
+            # Until 2026-12-23 every name was in double quotes, which MySQL reads as text.
+            from revoluzen_flow.nodes.activities import _quote_ident
+            parts = [p for p in (schema_name, table) if p]
+            full_table = ".".join(_quote_ident(p, conn_type) for p in parts)
 
             # Pre-write SQL
             if pre_sql:
                 cur.execute(pre_sql)
+
+            if conn_type == "mysql" and mode != "create":
+                from revoluzen_flow.nodes._zoned_times import mysql_timestamp_rows
+                rows = mysql_timestamp_rows(cur, parts, list(columns), rows)
 
             if mode == "create":
                 # Drop and recreate with proper types
@@ -1819,28 +1922,29 @@ class WarehouseSinkNode(BaseNode):
                 policy_value = _resolve_schema_policy(self.params)
                 display_name = f"{schema_name}.{table}" if schema_name else table
 
-                existing_cols_raw = self._get_existing_columns(
+                existing_types = self._get_existing_columns(
                     cur, table, schema_name, conn_type
                 )
-                if existing_cols_raw is None:
+                if existing_types is None:
                     # Table doesn't exist — first write. Policy short-
                     # circuits to ok and we create with proper types.
                     col_defs = self._typed_col_defs(columns, types, conn_type)
                     cur.execute(f"CREATE TABLE {full_table} ({col_defs})")
                 else:
-                    # We have the existing column names; the policy
-                    # checks adds + drops on this basis. Type drift
-                    # detection on a real DB needs information_schema
-                    # type lookups, which differ per dialect. For OSS
-                    # v1 we keep policy decisions on the name set —
-                    # type widening + narrowing are detected via the
-                    # incoming relation's DuckDB types matching the
-                    # existing names; deeper introspection is a
-                    # follow-up once the surface stabilises.
-                    existing_for_policy = [
-                        {"name": c, "type": "VARCHAR", "nullable": True}
-                        for c in existing_cols_raw
-                    ]
+                    # The policy compares column names. A type counts as
+                    # changed only where the database would round or cut
+                    # the values without an error; it refuses any other
+                    # value that doesn't fit by itself. Until 2026-12-23
+                    # every existing column was called VARCHAR here, so a
+                    # second append failed on any column that isn't text.
+                    incoming_types = {c.lower(): str(t) for c, t in zip(columns, types)}
+                    existing_for_policy = []
+                    for c, held in existing_types.items():
+                        given = incoming_types.get(c.lower(), held)
+                        existing_for_policy.append({
+                            "name": c, "nullable": True,
+                            "type": held if _cuts_values(conn_type, held, given) else given,
+                        })
                     incoming_for_policy = [
                         {"name": c, "type": str(t), "nullable": True}
                         for c, t in zip(columns, types)
@@ -1861,8 +1965,9 @@ class WarehouseSinkNode(BaseNode):
 
                     for add in decision.adds:
                         sql_type = self._map_type(add.to_type or "VARCHAR", conn_type)
+                        add_column = "ADD" if conn_type == "mssql" else "ADD COLUMN"
                         cur.execute(
-                            f'ALTER TABLE {full_table} ADD COLUMN "{add.column}" {sql_type}'
+                            f'ALTER TABLE {full_table} {add_column} {_quote_ident(add.column, conn_type)} {sql_type}'
                         )
 
                     if decision.has_drift:
@@ -1945,24 +2050,25 @@ class WarehouseSinkNode(BaseNode):
 
     @staticmethod
     def _get_existing_columns(cur, table: str, schema_name: str,
-                               conn_type: str) -> list[str] | None:
-        """Get existing column names for a table, or None if table doesn't exist."""
+                               conn_type: str) -> dict[str, str] | None:
+        """The table's columns with their types, or None if it doesn't exist."""
+        typed = "column_name, data_type, numeric_precision, numeric_scale"
         try:
             if conn_type == "postgresql":
                 cur.execute(
-                    "SELECT column_name FROM information_schema.columns "
+                    f"SELECT {typed} FROM information_schema.columns "
                     "WHERE table_name = %s AND table_schema = %s",
                     (table, schema_name or "public"),
                 )
             elif conn_type == "mysql":
                 cur.execute(
-                    "SELECT column_name FROM information_schema.columns "
-                    "WHERE table_name = %s AND table_schema = DATABASE()",
-                    (table,),
+                    f"SELECT {typed} FROM information_schema.columns "
+                    "WHERE table_name = %s AND table_schema = COALESCE(%s, DATABASE())",
+                    (table, schema_name or None),
                 )
             elif conn_type == "mssql":
                 cur.execute(
-                    "SELECT column_name FROM information_schema.columns "
+                    f"SELECT {typed} FROM information_schema.columns "
                     "WHERE table_name = ? AND table_schema = ?",
                     (table, schema_name or "dbo"),
                 )
@@ -1971,12 +2077,17 @@ class WarehouseSinkNode(BaseNode):
                 rows = cur.fetchall()
                 if not rows:
                     return None
-                return [row[1] for row in rows]
+                return {row[1]: str(row[2]) for row in rows}
             else:
                 return None
 
-            rows = cur.fetchall()
-            return [row[0] for row in rows] if rows else None
+            # NUMERIC is DECIMAL's other name. The policy ignores the width, so a
+            # decimal column that is too narrow has to differ in its name.
+            return {
+                name: f"numeric({precision},{scale})"
+                if str(kind).lower() in ("decimal", "numeric") and precision is not None else str(kind)
+                for name, kind, precision, scale in cur.fetchall()
+            } or None
         except Exception:
             return None
 
@@ -1987,7 +2098,12 @@ class WarehouseSinkNode(BaseNode):
         """Insert rows into the table in batches."""
         if not rows:
             return
-        col_names = ", ".join(f'"{c}"' for c in columns)
+        from revoluzen_flow.nodes._zoned_times import time_rows, utc_rows
+        from revoluzen_flow.nodes.activities import _bindable_rows, _quote_ident
+        rows = utc_rows(time_rows(cur, conn_type, full_table, list(columns), rows), conn_type)
+        if conn_type != "postgresql":  # its driver writes a list into an array column
+            rows = _bindable_rows(rows, conn_type)
+        col_names = ", ".join(_quote_ident(c, conn_type) for c in columns)
         placeholder = "?" if conn_type in ("sqlite", "mssql") else "%s"
         placeholders = ", ".join([placeholder] * len(columns))
         sql = f"INSERT INTO {full_table} ({col_names}) VALUES ({placeholders})"
@@ -2016,6 +2132,11 @@ class WarehouseSinkNode(BaseNode):
         base = dtype.split("(")[0].strip()
         mapped = cls._DUCKDB_TO_SQL.get(base, "TEXT")
 
+        # A bare DECIMAL keeps no decimals in MySQL and SQL Server. The width of
+        # one batch may be too narrow for the next, so only its scale is kept.
+        if base == "DECIMAL" and "," in dtype and conn_type in ("mysql", "mssql"):
+            return f"DECIMAL(38,{dtype.split(',')[1].strip(' )')})"
+
         # Database-specific overrides
         if conn_type == "mysql":
             if mapped == "BOOLEAN":
@@ -2024,8 +2145,12 @@ class WarehouseSinkNode(BaseNode):
                 return "TEXT"
             if mapped == "BYTEA":
                 return "LONGBLOB"
-            if mapped == "TIMESTAMPTZ":
-                return "DATETIME"
+            # Without (6) MySQL rounds to whole seconds, and its TIMESTAMP ends
+            # in 2038 (2026-12-23).
+            if mapped in ("TIMESTAMP", "TIMESTAMPTZ"):
+                return "DATETIME(6)"
+            if mapped == "TIME":
+                return "TIME(6)"
         elif conn_type == "mssql":
             if mapped == "BOOLEAN":
                 return "BIT"
@@ -2039,6 +2164,8 @@ class WarehouseSinkNode(BaseNode):
                 return "VARBINARY(MAX)"
             if mapped == "TIMESTAMPTZ":
                 return "DATETIMEOFFSET"
+            if mapped == "TIMESTAMP":
+                return "DATETIME2"  # TIMESTAMP is a row version there, not a date
         elif conn_type == "sqlite":
             # SQLite has flexible typing
             if base in ("BIGINT", "INTEGER", "SMALLINT", "TINYINT", "HUGEINT"):
@@ -2052,10 +2179,11 @@ class WarehouseSinkNode(BaseNode):
     def _typed_col_defs(self, columns: list[str], types: list,
                         conn_type: str) -> str:
         """Build column definitions with proper types instead of all TEXT."""
+        from revoluzen_flow.nodes.activities import _quote_ident
         parts = []
         for col, dtype in zip(columns, types):
             sql_type = self._map_type(str(dtype), conn_type)
-            parts.append(f'"{col}" {sql_type}')
+            parts.append(f"{_quote_ident(col, conn_type)} {sql_type}")
         return ", ".join(parts)
 
     @staticmethod

@@ -130,7 +130,7 @@ def _disambiguate_message(kind: str, items: list[dict[str, Any]], intent_name: s
 
 
 def _role_refusal(ctx: ToolContext, action: str) -> str | None:
-    """The reply when this action's Copilot role is switched off in the
+    """The reply when this action's Flow Assistant role is switched off in the
     workspace (ai/roles.py). Checked here, in the handlers, because every
     chat path (fast router, slot fill, verb dispatch, action cards) ends in
     one of them."""
@@ -138,7 +138,7 @@ def _role_refusal(ctx: ToolContext, action: str) -> str | None:
         from revoluzen_flow.ai.roles import refusal
         return refusal(action, ctx.workspace_id or ctx.tenant_id or "default")
     except Exception:  # noqa: BLE001
-        logger.warning("Copilot role check skipped for %s", action, exc_info=True)
+        logger.warning("Flow Assistant role check skipped for %s", action, exc_info=True)
         return None
 
 

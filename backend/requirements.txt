@@ -187,6 +187,11 @@ fastavro>=1.9
 # system tzdb at /usr/share/zoneinfo but Windows venvs don't.
 # The File node's `_read_orc` points TZDIR at this wheel automatically.
 tzdata>=2024.1
+# 2026-12-23: pytz. DuckDB hands a TIMESTAMP WITH TIME ZONE to Python only
+# with it, so copying a PostgreSQL `timestamptz` or a SQL Server
+# `datetimeoffset` column needs it. It was installed only because
+# snowflake-connector-python brings it. Pure Python, MIT, no OS deps.
+pytz>=2020.1
 
 # 2026-05-30 (later, same audit): silent-gap sweep using
 # scripts/audit_deps.py. Every entry below was imported by Revoluzen Flow

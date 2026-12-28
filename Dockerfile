@@ -95,6 +95,11 @@ ENV PATH=/home/revoluzen/.local/bin:$PATH \
 
 # Backend source
 COPY backend/ /app/backend/
+# The app reads its version from this file (app_meta.resolve_version looks two
+# levels above the package). The image runs from source without installing the
+# package, so there is no installed metadata to fall back on; leaving this out
+# makes /api/app/info report 0+unknown.
+COPY pyproject.toml /app/pyproject.toml
 # Frontend bundle (served as static by FastAPI). Must land on the packaged
 # path main.py's _resolve_frontend_dist() checks — <pkg>/frontend_dist — or the
 # API boots healthy while serving a blank UI (/ 404s, healthcheck still passes).

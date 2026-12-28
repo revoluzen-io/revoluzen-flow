@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { api } from '../../api/client';
+import { ENTERPRISE_URL } from '../../lib/productLinks';
 import { toast } from '../Toast';
 import { useCan } from '../../auth/RoleGate';
 import TierChip from '../shared/TierChip';
@@ -773,7 +774,7 @@ export default function CredentialsPage({ projectId, projectName = '', onClearPr
                       <p className="text-xs text-slate-500 mt-1">
                         PROD environment (and the two-gate promotion flow) is{' '}
                         <a
-                          href="https://revoluzen.io/flow"
+                          href={ENTERPRISE_URL}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="underline text-indigo-600 hover:text-indigo-800"

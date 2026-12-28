@@ -1,4 +1,4 @@
-"""Repair evaluation: can the Copilot fix a broken pipeline, and can we prove it?
+"""Repair evaluation: can Flow Assistant fix a broken pipeline, and can we prove it?
 
 The rest of ``revoluzen_flow.eval`` checks the planner, the sanitizer and routing
 without calling a model. This package runs real broken pipelines through the real

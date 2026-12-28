@@ -4,7 +4,7 @@ Per `edition-matrix.md` line 122-127, Revoluzen Flow has **TWO distinct RBAC sys
 
 ## System 1: Agent-tool RBAC (OSS + Plus, always-on)
 
-This RBAC gates **what the AI Copilot can call** on behalf of the user.
+This RBAC gates **what the Flow Assistant can call** on behalf of the user.
 
 **Dimensions:**
 - **4 user roles** — `viewer`, `developer`, `admin`, `super_admin`

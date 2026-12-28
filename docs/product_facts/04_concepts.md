@@ -74,7 +74,7 @@ Per `edition-matrix.md` line 122-127, Revoluzen Flow has TWO distinct RBAC syste
 
 ### 1. Agent-tool RBAC — OSS + Plus, always on
 
-Gates **what the AI Copilot can call**. Four roles × two environments × three tool tiers (read / safe_write / high_impact_write). Even in OSS Free, the agent endpoint checks this matrix before invoking any tool. This is what shows up in error messages like "your role has no allowed tiers in env=prod".
+Gates **what the Flow Assistant can call**. Four roles × two environments × three tool tiers (read / safe_write / high_impact_write). Even in OSS Free, the agent endpoint checks this matrix before invoking any tool. This is what shows up in error messages like "your role has no allowed tiers in env=prod".
 
 Roles (agent-RBAC):
 - `viewer` — read tools only, both envs

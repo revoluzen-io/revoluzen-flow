@@ -62,7 +62,7 @@ forces light mode (`useDarkMode` returns false); dark mode was not enabled.
   viewport bounds, focuses its first enabled action, supports arrow/Home/End
   navigation, and restores trigger focus on Escape. Outside pointer and focus
   departure dismiss it. Four focused regression tests cover this behavior.
-- Empty-editor Copilot prompt now scrolls within the available canvas. Its
+- Empty-editor Flow Assistant prompt now scrolls within the available canvas. Its
   footer wraps; the template picker clamps to narrow/short viewports and
   dismisses with Escape. Empty canvases no longer show an irrelevant minimap
   or density selector. Added two focused layout/accessibility tests.

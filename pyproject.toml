@@ -87,6 +87,9 @@ dependencies = [
     # tzdata: required by pyarrow.orc on Windows (no system zoneinfo).
     # `_read_orc` auto-points TZDIR at this wheel's bundled zoneinfo.
     "tzdata>=2024.1",
+    # pytz: DuckDB hands a TIMESTAMP WITH TIME ZONE to Python only with it.
+    # It came only through snowflake-connector-python until 2026-12-23.
+    "pytz>=2020.1",
     # 2026-05-30 (later, same audit): silent-gap sweep — see
     # backend/requirements.txt for the rationale per package. Kept in
     # sync with that file so `pip install -e .` and
@@ -311,10 +314,10 @@ rz = "revoluzen_flow.cli:main"
 
 [project.urls]
 Homepage = "https://revoluzen.io"
-Documentation = "https://docs.revoluzen.io/flow"
+Documentation = "https://github.com/revoluzen-io/revoluzen-flow/tree/main/docs"
 Repository = "https://github.com/revoluzen-io/revoluzen-flow"
 Issues = "https://github.com/revoluzen-io/revoluzen-flow/issues"
-"Enterprise edition" = "https://revoluzen.io/flow"
+"Enterprise edition" = "https://revoluzen.io/products/flow-enterprise"
 
 [tool.setuptools.packages.find]
 where = ["backend"]

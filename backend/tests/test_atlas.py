@@ -258,7 +258,7 @@ class TestCommonQuestionsRoute:
 
 class TestHelpPageDriftGuard:
     """Coarse sync check: every major HelpPage area must have at least
-    one atlas topic so the Copilot can answer when a user asks about it.
+    one atlas topic so Flow Assistant can answer when a user asks about it.
 
     Doesn't parse HelpPage.tsx — that's a moving target. Instead,
     enumerates the area names that exist in the current HelpPage and

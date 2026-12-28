@@ -11,6 +11,9 @@
  * and passes their `workflow` objects in.
  */
 
+import { linkCondition, type LinkCondition } from '../../utils/linkCondition';
+import { areaTone, areasOf, isNote, type CanvasArea } from '../../utils/canvasAreas';
+
 export type StepChange = 'added' | 'removed' | 'changed' | 'same';
 export type LinkChange = 'added' | 'removed' | 'same';
 
@@ -38,12 +41,18 @@ export interface StepDiff {
 export interface LinkDiff {
   from: string;
   to: string;
+  /** When the next step runs: On Success, On Failure or Always. */
+  condition: LinkCondition;
   kind: LinkChange;
 }
 
 export interface VersionDiff {
   steps: StepDiff[];
   links: LinkDiff[];
+  /** The newer version's sticky notes, to draw with its steps. */
+  areas: CanvasArea[];
+  /** A note was moved or resized. A new text or colour is in `pipeline`. */
+  areasMoved: boolean;
   /** Pipeline-level settings that differ (name, parameters, ...). */
   pipeline: SettingRow[];
   added: number;
@@ -51,9 +60,9 @@ export interface VersionDiff {
   changed: number;
   same: number;
   linksChanged: boolean;
-  /** Nothing differs, steps' places on the canvas included. */
+  /** Nothing differs, places on the canvas included. */
   identical: boolean;
-  /** Only steps' places on the canvas differ. */
+  /** Only the places of steps or notes on the canvas differ. */
   layoutOnly: boolean;
 }
 
@@ -254,6 +263,18 @@ function pipelineRows(a: any, b: any): SettingRow[] {
     }
     add(`param.${n}`, `Parameter “${n}”`, ta, tb);
   }
+  const areasA = areasOf(a);
+  const areasB = areasOf(b);
+  const words = (area: CanvasArea) => (isNote(area) ? area.text?.trim() || 'Empty note' : area.name || 'Area');
+  const areaText = (area?: CanvasArea) => (area ? `${words(area)}, ${areaTone(area.color).label.toLowerCase()}` : '—');
+  const areaLabel = (area: CanvasArea) => {
+    const text = words(area).replace(/\s+/g, ' ');
+    return `${isNote(area) ? 'Note' : 'Area'} “${text.length > 40 ? `${text.slice(0, 40)}…` : text}”`;
+  };
+  for (const area of [...areasB, ...areasA.filter((x) => !areasB.some((y) => y.id === x.id))]) {
+    add(`area.${area.id}`, areaLabel(area),
+      areaText(areasA.find((x) => x.id === area.id)), areaText(areasB.find((x) => x.id === area.id)));
+  }
   return rows;
 }
 
@@ -289,14 +310,14 @@ export function diffVersions(a: any, b: any, opts: DiffOptions = {}): VersionDif
   // Left to right, as the canvas reads.
   steps.sort((x, y) => x.position.x - y.position.x || x.position.y - y.position.y);
 
-  const key = (c: any) => `${c.from_step}>${c.to_step}>${c.from_port || ''}>${c.to_port || ''}`;
+  const key = (c: any) => `${c.from_step}>${c.to_step}>${c.from_port || ''}>${c.to_port || ''}>${linkCondition(c.condition)}`;
   const linksA = new Map<string, any>();
   const linksB = new Map<string, any>();
   for (const c of a?.connections || []) if (c?.from_step && c?.to_step) linksA.set(key(c), c);
   for (const c of b?.connections || []) if (c?.from_step && c?.to_step) linksB.set(key(c), c);
   const links: LinkDiff[] = [];
-  for (const [k, c] of linksB) links.push({ from: c.from_step, to: c.to_step, kind: linksA.has(k) ? 'same' : 'added' });
-  for (const [k, c] of linksA) if (!linksB.has(k)) links.push({ from: c.from_step, to: c.to_step, kind: 'removed' });
+  for (const [k, c] of linksB) links.push({ from: c.from_step, to: c.to_step, condition: linkCondition(c.condition), kind: linksA.has(k) ? 'same' : 'added' });
+  for (const [k, c] of linksA) if (!linksB.has(k)) links.push({ from: c.from_step, to: c.to_step, condition: linkCondition(c.condition), kind: 'removed' });
 
   const pipeline = pipelineRows(a, b);
   const count = (k: StepChange) => steps.filter((s) => s.kind === k).length;
@@ -305,10 +326,18 @@ export function diffVersions(a: any, b: any, opts: DiffOptions = {}): VersionDif
   const changed = count('changed');
   const linksChanged = links.some((l) => l.kind !== 'same');
   const nothing = added + removed + changed === 0 && !linksChanged && pipeline.length === 0;
-  const moved = steps.some((s) => s.moved);
+  const areas = areasOf(b);
+  const areasA = areasOf(a);
+  const areasMoved = areas.some((x) => {
+    const was = areasA.find((y) => y.id === x.id);
+    return !!was && (was.x !== x.x || was.y !== x.y || was.width !== x.width || was.height !== x.height);
+  });
+  const moved = areasMoved || steps.some((s) => s.moved);
   return {
     steps,
     links,
+    areas,
+    areasMoved,
     pipeline,
     added,
     removed,

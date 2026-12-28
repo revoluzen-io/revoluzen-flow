@@ -1,11 +1,11 @@
 """
 get_security_posture tool — read.
 
-Gives the Copilot the Security & Diagnostics baseline so it can answer
+Gives Flow Assistant the Security & Diagnostics baseline so it can answer
 "why is master key permissions failing", "is my install secure", "what do
 I do about this" from THIS install rather than from general knowledge.
 
-Why this exists. The Copilot had 32 tools and none of them could see the
+Why this exists. Flow Assistant had 32 tools and none of them could see the
 trust posture, while the system prompt tells it "never refuse a
 reasonable question by saying 'I don't have that capability' without
 first trying the obvious tool". With no obvious tool, a question about a

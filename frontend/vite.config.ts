@@ -80,8 +80,19 @@ function resolvePorts(): { frontend: number; backend: number } {
 const { frontend: FRONTEND_PORT, backend: BACKEND_PORT } = resolvePorts();
 const BACKEND_URL = `http://localhost:${BACKEND_PORT}`;
 
+// The app version, from package.json, which scripts/check_version_sync.py keeps
+// equal to pyproject.toml. Read package.json rather than pyproject.toml because
+// the Docker frontend stage copies only frontend/. Surfaces as APP_VERSION in
+// src/appMeta.ts; vitest.config.ts defines the same constant.
+const APP_VERSION: string = JSON.parse(
+  readFileSync(resolve(__dirname, 'package.json'), 'utf8'),
+).version;
+
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   build: {
     // 2026-06-08 (reviewer rec #3): the app already route-splits via
     // React.lazy, but with no manualChunks every node_modules dep

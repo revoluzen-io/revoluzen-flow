@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from revoluzen_flow import app_meta
 from revoluzen_flow.auth.deps import require_auth, require_admin, current_workspace_id
 from revoluzen_flow.projects.models import Project, ProjectCreate, ProjectUpdate
 
@@ -733,7 +734,7 @@ async def export_project(
         logging.getLogger(__name__).exception("project export: folders failed")
 
     return {
-        "revoluzen_flow_version": "1.0.1",
+        "revoluzen_flow_version": app_meta.VERSION,
         "format_version": 1,
         "export_type": "project",
         "exported_at": datetime.now(timezone.utc).isoformat(),

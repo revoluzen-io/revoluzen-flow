@@ -11,6 +11,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from typing import Any, TYPE_CHECKING
 
 logger = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ def _no_redirect_opener(ssl_context=None) -> "urllib.request.OpenerDirector":
 
 # The API Source form names its pagination styles differently from the step.
 _PAGINATION_ALIASES = {"page_number": "page", "offset_limit": "offset", "link_header": "link"}
-_LINK_NEXT = re.compile(r'<([^>]+)>\s*;\s*rel="?next"?', re.I)
+_LINK_NEXT = re.compile(r'<([^>]+)>\s*;[^,]*\brel="?next"?', re.I)
 
 
 def _set_query(url: str, name: str, value: Any) -> str:
@@ -159,6 +160,10 @@ class ApiSourceNode(BaseNode):
                     k: (v.replace("{cursor}", cursor_value) if isinstance(v, str) else v)
                     for k, v in headers_extra.items()
                 }
+
+        # A full run must read every page or fail; a sample may stop early.
+        from revoluzen_flow.nodes.guardrails import is_sample
+        self._partial_ok = is_sample(ctx)
 
         # Priority: connection_id > url > file_path
         self._app_state = getattr(ctx, "app_state", None) or None
@@ -436,13 +441,16 @@ class ApiSourceNode(BaseNode):
                          body: str) -> list[dict]:
         """Fetch all pages using the configured paging style.
 
-        2026-11-11, found live: offset paging repeated one offset; a page
-        shorter than Page Size ended the reading although the API's own page
-        size can be smaller; a reply that is a bare list was never paged.
-        Now a page ends the reading when it is empty, or shorter than the
-        largest page the API has sent; the offset moves on by the rows
-        received; and an API that sends the same page twice stops the step
-        instead of repeating rows.
+        2026-11-11, found live: offset paging repeated one offset; a reply that
+        is a bare list was never paged. The offset moves on by the rows received,
+        and an API that sends the same page twice stops the step instead of
+        repeating rows.
+
+        2026-12-23: a full run reads every page or fails. It used to keep the
+        first Max Pages pages with only a line in the log, and took a page
+        shorter than an earlier one for the last. A page is now the last one
+        only when the API says so: no next link or cursor, or an empty page. A
+        sample keeps what it has read wherever a full run would fail.
         """
         pagination = self._pagination_style()
         if pagination == "none":
@@ -465,71 +473,103 @@ class ApiSourceNode(BaseNode):
         if size_param and _query_value(url, size_param) is None:
             url = _set_query(url, size_param, page_size)
 
+        partial_ok = getattr(self, "_partial_ok", False)
+        numbered = pagination in ("offset", "page")
         offset_param = str(self.params.get("offset_param") or "offset")
         page_param = str(self.params.get("page_param") or "page")
+        # An address may start at a page or offset of its own.
+        first_offset, first_page = _query_value(url, offset_param) or "", _query_value(url, page_param) or ""
+        offset = int(first_offset) if first_offset.isdigit() else 0
+        page = int(first_page) if first_page.isdigit() else 1
+
         all_rows: list[dict] = []
         current_url = url
-        offset = 0
-        page = 1
         largest = 0
         previous: list | None = None
+        lists_records = True
 
-        for number in range(max_pages):
-            raw = self._do_request_raw(current_url, method, headers, body)
+        # One request past max_pages tells "exactly that many" from "more".
+        for number in range(max_pages if partial_ok else max_pages + 1):
+            try:
+                raw = self._do_request_raw(current_url, method, headers, body)
+            except urllib.error.HTTPError as exc:
+                # Some APIs answer a page past the end with an error. "Not found"
+                # says that; "bad request" does only after a page that was short.
+                if numbered and previous is not None and (
+                    exc.code in (404, 416) or (exc.code in (400, 422) and len(previous) < largest)
+                ):
+                    break
+                raise
             rows, listed = self._page_rows(raw, data_key, row_path)
-            if not rows or (number and not listed):
-                # Nothing more, or a later page with no list of records in it.
-                break
-            if previous is not None and rows == previous:
-                raise ValueError(
-                    "API Source: the API sent the same page twice, so reading stopped "
-                    "rather than repeat rows. Check the paging settings, such as the "
-                    "offset or page parameter name."
-                )
-            previous = rows
-            all_rows.extend(rows)
-            if not listed:
-                break  # a single record: nothing to page through
-            short = len(rows) < largest
-            largest = max(largest, len(rows))
+            if number == 0:
+                lists_records = listed
+                if numbered and not listed:
+                    if not partial_ok and isinstance(raw, dict) and any(
+                        isinstance(v, list) and v and isinstance(v[0], dict) for v in raw.values()
+                    ):
+                        raise ValueError(
+                            "API Source: the records in the reply were not found, so the pages can't be "
+                            "read. Set Data Key to the name of the list that holds them."
+                        )
+                    return rows  # a single record: nothing to page through
+            elif lists_records and not listed:
+                if isinstance(raw, dict) and (raw.get("error") or raw.get("errors")):
+                    raise ValueError(f"API Source: page {number + 1} came back as an error, not records.")
+                rows = []  # the API leaves the list out when it has no more records
 
-            # Determine next page
+            # Where the next page is.
+            next_url = None
             if pagination == "link":
                 # Follow next link (response body, else the Link header)
                 next_url = self._page_value(raw, "next", "next_page", "nextLink") if not isinstance(raw, list) else None
                 if not next_url:
-                    match = _LINK_NEXT.search(getattr(self, "_last_headers", {}).get("Link", ""))
+                    match = _LINK_NEXT.search(getattr(self, "_last_link", "") or "")
                     next_url = match.group(1) if match else None
-                if not next_url:
-                    break
-                next_url = urllib.parse.urljoin(current_url, str(next_url))
-                # The request carries the connection's sign-in, so it stays on its site.
-                if not same_site(next_url, url):
-                    raise ValueError("API Source: the next page is on a different site, so it was not followed.")
-                current_url = next_url
-            elif pagination == "offset":
-                if short:
-                    break
-                offset += len(rows)
-                current_url = _set_query(current_url, offset_param, offset)
+                if next_url:
+                    next_url = urllib.parse.urljoin(current_url, str(next_url))
+                    # The request carries the connection's sign-in, so it stays on its site.
+                    if not same_site(next_url, url):
+                        raise ValueError("API Source: the next page is on a different site, so it was not followed.")
             elif pagination == "cursor":
-                cursor_field = self.params.get("cursor_field", "cursor")
-                cursor_param = self.params.get("cursor_param", "cursor")
+                cursor_field = self.params.get("cursor_field") or "cursor"
+                cursor_param = self.params.get("cursor_param") or "cursor"
                 cursor_val = self._page_value(raw, cursor_field, "next_cursor") if not isinstance(raw, list) else None
-                if not cursor_val:
+                if cursor_val:
+                    next_url = _set_query(url, cursor_param, cursor_val)
+            elif numbered:
+                if not rows:
                     break
-                current_url = _set_query(url, cursor_param, cursor_val)
+                if rows == previous:
+                    if partial_ok:
+                        break
+                    raise ValueError(
+                        "API Source: the API sent the same page twice, so reading stopped "
+                        "rather than repeat rows. Check the paging settings, such as the "
+                        "offset or page parameter name."
+                    )
+
+            if number >= max_pages and (rows or next_url):
+                raise ValueError(
+                    f"API Source: there are more than {max_pages} pages, the Max Pages setting. The run "
+                    f"stopped so that no rows are left out. Raise Max Pages to read everything."
+                )
+            all_rows.extend(rows)
+            previous = rows
+            largest = max(largest, len(rows))
+
+            if pagination == "offset":
+                offset += len(rows)
+                next_url = _set_query(url, offset_param, offset)
             elif pagination == "page":
-                if short:
-                    break
                 page += 1
-                current_url = _set_query(current_url, page_param, page)
-            else:
+                next_url = _set_query(url, page_param, page)
+            elif next_url and next_url == current_url:
+                if rows and not partial_ok:
+                    raise ValueError("API Source: the API gave the same next page again, so reading can't go on.")
                 break
-        else:
-            logger.warning(
-                "API Source: stopped after Max Pages (%s); the API may have more rows.", max_pages,
-            )
+            if not next_url:
+                break
+            current_url = next_url
 
         return all_rows
 
@@ -562,10 +602,13 @@ class ApiSourceNode(BaseNode):
             try:
                 req = urllib.request.Request(url, method=method, headers=headers, data=data)
                 with _no_redirect_opener(getattr(self, "_ssl_context", None)).open(req, timeout=timeout) as resp:
-                    self._last_headers = dict(resp.headers.items())
+                    # A server may spell the header "link", or send it twice.
+                    self._last_link = ", ".join(resp.headers.get_all("Link") or [])
                     return self._read_reply(resp.read(), resp.headers.get("Content-Type", ""))
-            except (urllib.error.HTTPError, urllib.error.URLError):
-                if attempt < max_retries:
+            except urllib.error.URLError as exc:
+                # As in _do_request, only a busy or failing server is asked again.
+                refused = isinstance(exc, urllib.error.HTTPError) and exc.code != 429 and exc.code < 500
+                if attempt < max_retries and not refused:
                     _time.sleep(retry_delay * (2 ** attempt))
                     continue
                 raise
@@ -744,7 +787,7 @@ class ApiSourceNode(BaseNode):
              "description": "none = single request, offset = OFFSET param, page = page number, cursor = cursor-based, link = follow next URL."},
             {"name": "max_pages", "type": "number", "label": "Max Pages",
              "default": 100, "tab": "Pagination",
-             "description": "Safety limit to prevent infinite pagination."},
+             "description": "A full run that finds more pages than this fails, so no rows are left out."},
             {"name": "page_size", "type": "number", "label": "Page Size",
              "default": 100, "tab": "Pagination",
              "show_when": {"pagination": ["offset", "page"]}},
@@ -935,6 +978,26 @@ class RenameNode(BaseNode):
         if not mappings:
             return inputs[0]
 
+        if self.params.get("keep_unmapped"):
+            renames = ", ".join(f'"{old}" AS "{new}"' for old, new in mappings.items())
+            renamed = {str(old).lower(): str(new) for old, new in mappings.items()}
+            # DuckDB ignores a column in RENAME that the input does not have.
+            present = {col.lower() for col in inputs[0].columns}
+            missing = [str(old) for old in mappings if str(old).lower() not in present]
+            if missing:
+                raise ValueError(
+                    f"Rename: no column named {', '.join(missing)} in the input. "
+                    f"It has: {', '.join(inputs[0].columns)}."
+                )
+            names = [renamed.get(col.lower(), col).lower() for col in inputs[0].columns]
+            twice = sorted({name for name in names if names.count(name) > 1})
+            if twice:
+                raise ValueError(
+                    f"Rename would give two columns the same name: {', '.join(twice)}. "
+                    "Choose another name, or turn off 'Keep the other columns'."
+                )
+            return ctx.conn.sql(f"SELECT * RENAME ({renames}) FROM {rename_input}")
+
         select_parts = []
         for old_name, new_name in mappings.items():
             select_parts.append(f'"{old_name}" AS "{new_name}"')
@@ -943,12 +1006,14 @@ class RenameNode(BaseNode):
 
     @staticmethod
     def default_params() -> dict[str, Any]:
-        return {"mappings": {}}
+        return {"mappings": {}, "keep_unmapped": False}
 
     @staticmethod
     def param_schema() -> list[dict]:
         return [
             {"name": "mappings", "type": "key_value", "label": "Column Mappings (old → new)", "required": True},
+            {"name": "keep_unmapped", "type": "boolean", "label": "Keep the other columns", "default": False,
+             "description": "Off = only the columns listed above continue."},
         ]
 
 
@@ -1983,7 +2048,7 @@ def _bindable_rows(rows: list[tuple], conn_type: str) -> list[tuple]:
     2026-11-11: a nested value (a DuckDB STRUCT, LIST or MAP arrives as a
     dict or list) stopped the write with a driver error. It is now written
     as JSON text, into the text column the table gets for it. A UUID or an
-    interval becomes text; SQLite also cannot take a Decimal.
+    interval becomes text; SQLite also cannot take a Decimal or a time of day.
     """
     import datetime as _dt
     import decimal as _decimal
@@ -2004,12 +2069,42 @@ def _bindable_rows(rows: list[tuple], conn_type: str) -> list[tuple]:
             return str(value)
         if conn_type == "sqlite" and isinstance(value, _decimal.Decimal):
             return float(value)
+        if conn_type == "sqlite" and isinstance(value, _dt.time):
+            return value.isoformat()
         return value
 
-    needs = (dict, list, tuple, _uuid.UUID, _dt.timedelta) + ((_decimal.Decimal,) if conn_type == "sqlite" else ())
+    needs = (dict, list, tuple, _uuid.UUID, _dt.timedelta) + (
+        (_decimal.Decimal, _dt.time) if conn_type == "sqlite" else ())
     if not any(isinstance(v, needs) for row in rows for v in row):
         return rows
     return [tuple(fix(v) for v in row) for row in rows]
+
+
+DB_WRITE_MODES = ("create", "append", "truncate", "merge", "apply_changes")
+
+# What older, imported and assistant-built steps call those modes in `write_mode`.
+# Mirrored in ConfigPanel.tsx.
+WRITE_MODE_WORDS = {"overwrite": "create", "replace": "create", "upsert": "merge", "truncate_load": "truncate"}
+
+
+def db_write_mode(params: dict[str, Any], default: str) -> str:
+    """The write mode the step's form shows: `mode`, or else `write_mode`.
+
+    Until 2026-12-23 the Database step read only `mode`, so one saved with
+    `write_mode: append` dropped and recreated its table."""
+    saved = str(params.get("write_mode") or "").strip().lower()
+    return str(params.get("mode") or "").strip().lower() or WRITE_MODE_WORDS.get(saved, saved) or default
+
+
+def one_statement(sql: Any, label: str) -> str:
+    """Pre-Write or Post-Write SQL: one statement, with or without its final `;`."""
+    text = str(sql or "").strip().rstrip(";").strip()
+    if ";" in text:
+        raise ValueError(
+            f"{label} takes one statement, and this has a ';' inside it, so nothing was written. "
+            "Run the others in an Execute SQL step."
+        )
+    return text
 
 
 def _validate_merge_columns(keys: list[str], columns: list[str]) -> None:
@@ -2033,6 +2128,161 @@ def _validate_merge_columns(keys: list[str], columns: list[str]) -> None:
         )
 
 
+def _not_midnight_in_postgresql(cur: Any, moments: list) -> Any:
+    """One of these dates with a time zone that a DATE column would cut. The day
+    starts at midnight in the time zone of the PostgreSQL session."""
+    if not moments:
+        return None
+    cur.execute("SELECT v FROM unnest(%s::timestamptz[]) AS v WHERE v <> v::date LIMIT 1", (moments,))
+    found = cur.fetchone()
+    return found[0] if found else None
+
+
+def _rows_with_fitting_keys(cur: Any, conn_type: str, parts: list[str], columns: list[str],
+                            rows: list[tuple], keys: list[str]) -> list[tuple]:
+    """Refuse a date or time key that its column in the table rounds or cuts.
+
+    The value in the table then never equals the incoming one, so every run
+    added the row again. Rounding the key to match would let two different rows
+    in the same second replace each other. MySQL tables Flow made before
+    2026-12-23 have such columns.
+
+    SQL Server's old DATETIME counts in 1/300 of a second. A value read from
+    such a column fits, but is found again only when given as text.
+    """
+    from datetime import datetime, time
+
+    from revoluzen_flow.nodes._zoned_times import has_zone, utc_rows
+
+    if conn_type not in ("mysql", "postgresql", "mssql"):
+        return rows
+    index = {str(c).lower(): i for i, c in enumerate(columns) if c in keys}
+    stored = utc_rows(rows, conn_type)  # what the driver is given
+
+    def exact(value: Any) -> bool:
+        """Whether the value has a part that a column could cut."""
+        return (isinstance(value, datetime) and value.time() != time()) or (
+            isinstance(value, time) and value.microsecond > 0)
+
+    if not any(exact(row[i]) for row in stored for i in index.values()):
+        return rows
+
+    schema, args = "%s", tuple(parts[-2:-1])
+    if len(parts) == 1:
+        schema, args = {
+            "mysql": ("DATABASE()", ()),
+            "postgresql": ("current_schema()", ()),
+            "mssql": ("OBJECT_SCHEMA_NAME(OBJECT_ID(%s))", (_quote_ident(parts[0], conn_type),)),
+        }[conn_type]
+    catalog = _quote_ident(parts[0], conn_type) + "." if conn_type == "mssql" and len(parts) == 3 else ""
+    sql = ("SELECT COLUMN_NAME, DATA_TYPE, DATETIME_PRECISION "
+           f"FROM {catalog}INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = %s AND TABLE_SCHEMA = {schema}")
+    cur.execute(sql.replace("%s", "?") if conn_type == "mssql" else sql, (parts[-1], *args))
+
+    def fits(value: Any, kind: str, digits: int) -> bool:
+        if kind == "date":
+            # PostgreSQL picks the day of a date with a time zone, see below.
+            return not isinstance(value, datetime) or has_zone(value) or value.time() == time()
+        if kind == "smalldatetime":
+            return not (value.second or value.microsecond)
+        if kind == "datetime" and conn_type == "mssql":
+            ticks = round(value.microsecond * 3 / 10000)
+            return round(ticks * 10 / 3) * 1000 == value.microsecond
+        return value.microsecond % 10 ** (6 - min(digits, 6)) == 0
+
+    as_text: set[int] = set()
+    for name, kind, digits in cur.fetchall():
+        i, kind = index.get(str(name).lower()), str(kind).lower()
+        if i is None or not kind.startswith(("date", "time", "smalldatetime")):
+            continue
+        lost = next((row[i] for row in stored if exact(row[i]) and not fits(row[i], kind, int(digits or 0))), None)
+        if lost is None and conn_type == "postgresql" and kind == "date":
+            lost = _not_midnight_in_postgresql(cur, [row[i] for row in stored if has_zone(row[i])])
+        if lost is not None:
+            base, _, zone = kind.partition(" ")
+            limit = f"({digits})" if digits and conn_type != "mssql" or kind in ("datetime2", "datetimeoffset") or (
+                conn_type == "mssql" and kind == "time") else ""
+            better = {
+                "mysql": "TIME(6)" if base == "time" else "DATETIME(6)",
+                "mssql": {"datetimeoffset": "DATETIMEOFFSET", "time": "TIME"}.get(base, "DATETIME2"),
+                "postgresql": f"{'TIMESTAMP' if base == 'date' else base.upper()} {zone.upper()}".strip(),
+            }[conn_type]
+            server = {"mysql": "MySQL", "mssql": "SQL Server", "postgresql": "PostgreSQL"}[conn_type]
+            raise ValueError(
+                f"DB Sink: the key column '{name}' is {base.upper()}{limit} in {server}, which can't hold all "
+                f"of {lost}. The row would not be found again, so every run would add it once more. Nothing "
+                f"was written. Change the column to {better} and load its rows again, or round this column "
+                "before the write."
+            )
+        if conn_type == "mssql" and kind == "datetime":
+            as_text.add(i)
+    if not as_text:
+        return rows
+    return [tuple(v.isoformat(timespec="milliseconds") if i in as_text and isinstance(v, datetime) else v
+                  for i, v in enumerate(row)) for row in stored]
+
+
+def _make_missing_postgresql_table(cur: Any, qtable: str, col_defs: str) -> None:
+    """Create the table if it is not there.
+
+    An existing table is only looked up. PostgreSQL checks the right to create
+    before it looks for the table, so CREATE TABLE IF NOT EXISTS failed for a
+    user who may write to the table but not create one (2026-12-23)."""
+    cur.execute("SELECT to_regclass(%s)", (qtable,))
+    if cur.fetchone()[0] is not None:
+        return
+    try:
+        # IF NOT EXISTS stays: another run may have made it since the look-up.
+        cur.execute(f"CREATE TABLE IF NOT EXISTS {qtable} ({col_defs})")
+    except Exception as exc:
+        # psycopg2 calls the code pgcode, psycopg 3 sqlstate.
+        if (getattr(exc, "pgcode", None) or getattr(exc, "sqlstate", None)) == "42501":
+            raise ValueError(
+                f"The table {qtable} does not exist, and this database user may not create it "
+                f"({str(exc).splitlines()[0]}). Create the table first, or let the user create tables in "
+                "that schema.") from exc
+        raise
+
+
+def _has_other_columns(cur: Any, qtable: str, columns: list[str]) -> bool:
+    """Whether the table has columns the input does not. Names need no compare:
+    the database refuses the write if the table lacks one of ``columns``."""
+    cur.execute(f"SELECT * FROM {qtable} WHERE 1 = 0")
+    count = len(cur.description)
+    cur.fetchall()
+    return count > len(columns)
+
+
+def _update_or_insert(cur: Any, quote: Any, qtable: str, columns: list[str], rows: list[tuple], keys: list[str],
+                      placeholder: str) -> None:
+    """Merge rows that have only some of the table's columns, without needing a
+    unique index. Delete-then-insert put the other columns back to their default
+    or NULL without an error, so the rows that are there are updated and the
+    others inserted (2026-12-25). The keys must be filled and unique."""
+    index = [columns.index(k) for k in keys]
+    where = " AND ".join(f"{quote(k)} = {placeholder}" for k in keys)
+    key_rows = [tuple(r[i] for i in index) for r in rows]
+    # The database compares the keys, as it does in the UPDATE. The number of
+    # updated rows would not tell: MySQL leaves out rows that already had the
+    # values, and a trigger can change it.
+    there: set[int] = set()
+    size = max(1, min(200, 900 // len(keys)))  # SQLite takes 500 SELECTs and 999 values
+    for start in range(0, len(rows), size):
+        part = key_rows[start:start + size]
+        cur.execute(" UNION ALL ".join(f"SELECT {start + n} AS n FROM {qtable} WHERE {where}"
+                                       for n in range(len(part))), tuple(v for key in part for v in key))
+        there.update(int(r[0]) for r in cur.fetchall())
+    rest = [i for i, c in enumerate(columns) if c not in keys]
+    if there and rest:
+        sets = ", ".join(f"{quote(columns[i])} = {placeholder}" for i in rest)
+        cur.executemany(f"UPDATE {qtable} SET {sets} WHERE {where}",
+                        [tuple(rows[n][i] for i in rest) + key_rows[n] for n in sorted(there)])
+    new = [r for n, r in enumerate(rows) if n not in there]
+    if new:
+        names = ", ".join(quote(c) for c in columns)
+        cur.executemany(f"INSERT INTO {qtable} ({names}) VALUES ({', '.join([placeholder] * len(columns))})", new)
+
+
 @register(StepType.DB_SINK)
 class DbSinkNode(BaseNode):
     """Database Sink — writes data to a real database via saved Connection."""
@@ -2046,7 +2296,7 @@ class DbSinkNode(BaseNode):
         table = params.get("table") or params.get("table_name") or "(no table)"
         schema = params.get("schema")
         full = f"{schema}.{table}" if schema else table
-        mode = params.get("mode", "append")
+        mode = db_write_mode(params, "create")
         return (
             f"would write {row_count} row{'s' if row_count != 1 else ''} "
             f"to {full} (mode={mode})"
@@ -2077,8 +2327,12 @@ class DbSinkNode(BaseNode):
                 return "TINYINT(1)"
             if mapped == "BYTEA":
                 return "LONGBLOB"
-            if mapped == "TIMESTAMPTZ":
-                return "DATETIME"
+            # Without (6) MySQL rounds to whole seconds, and its TIMESTAMP ends
+            # in 2038 (2026-12-23).
+            if mapped in ("TIMESTAMP", "TIMESTAMPTZ"):
+                return "DATETIME(6)"
+            if mapped == "TIME":
+                return "TIME(6)"
         elif conn_type == "mssql":
             if mapped == "BOOLEAN":
                 return "BIT"
@@ -2090,6 +2344,8 @@ class DbSinkNode(BaseNode):
                 return "VARBINARY(MAX)"
             if mapped == "TIMESTAMPTZ":
                 return "DATETIMEOFFSET"
+            if mapped == "TIMESTAMP":
+                return "DATETIME2"  # TIMESTAMP is a row version there, not a date
         elif conn_type == "sqlite":
             if base in ("BIGINT", "INTEGER", "SMALLINT", "TINYINT", "HUGEINT"):
                 return "INTEGER"
@@ -2103,9 +2359,13 @@ class DbSinkNode(BaseNode):
         if not inputs:
             raise ValueError("DB Sink has no input data")
 
-        table = self.params.get("table", "output_table")
+        # `table_name` is the older name. Unread, its rows went to "output_table".
+        table = (self.params.get("table") or self.params.get("table_name")
+                 or self.params.get("table", "output_table"))
         table_parts = _table_parts(table, self.params.get("schema"))
-        mode = self.params.get("mode", "create")  # create | append | truncate | merge | apply_changes
+        mode = db_write_mode(self.params, "create")
+        if mode not in DB_WRITE_MODES:
+            raise ValueError(f"DB Sink: unknown write mode {mode!r}; expected one of {' | '.join(DB_WRITE_MODES)}.")
         connection_id = self.params.get("connection_id", "")
         merge_on = _as_column_list(self.params.get("merge_on"))
         if mode in ("merge", "apply_changes") and not merge_on:
@@ -2120,9 +2380,12 @@ class DbSinkNode(BaseNode):
         # user hasn't touched the Mapping tab.
         from revoluzen_flow.nodes._column_mapping import apply_column_mapping
         source = apply_column_mapping(inputs[0], self.params)
+        pre_sql, post_sql = self._own_sql()
 
         # If no connection specified, write to DuckDB in-memory
         if not connection_id:
+            if pre_sql:
+                ctx.conn.execute(pre_sql)
             sink_data = ctx.register_scoped("__sink_data", source)
             qtable = ".".join(_quote_ident(p, "duckdb") for p in table_parts)
             if mode == "append":
@@ -2142,11 +2405,22 @@ class DbSinkNode(BaseNode):
                 pred = " AND ".join(
                     f'tgt."{k}" IS NOT DISTINCT FROM src."{k}"' for k in merge_on
                 )
-                ctx.conn.sql(
-                    f'DELETE FROM {qtable} tgt WHERE EXISTS '
-                    f'(SELECT 1 FROM {sink_data} src WHERE {pred})'
-                )
-                ctx.conn.sql(f'INSERT INTO {qtable} SELECT * FROM {sink_data}')
+                if len(ctx.conn.sql(f'SELECT * FROM {qtable} WHERE 1=0').columns) > len(source.columns):
+                    # Only some of the table's columns: the others keep their values.
+                    sets = ", ".join(f'{c} = src.{c}' for c in (
+                        _quote_ident(c, "duckdb") for c in source.columns if c not in merge_on))
+                    if sets:
+                        ctx.conn.sql(f'UPDATE {qtable} AS tgt SET {sets} FROM {sink_data} src WHERE {pred}')
+                    ctx.conn.sql(
+                        f'INSERT INTO {qtable} BY NAME SELECT * FROM {sink_data} src '
+                        f'WHERE NOT EXISTS (SELECT 1 FROM {qtable} tgt WHERE {pred})'
+                    )
+                else:
+                    ctx.conn.sql(
+                        f'DELETE FROM {qtable} tgt WHERE EXISTS '
+                        f'(SELECT 1 FROM {sink_data} src WHERE {pred})'
+                    )
+                    ctx.conn.sql(f'INSERT INTO {qtable} SELECT * FROM {sink_data}')
             elif mode == "apply_changes":
                 # 2026-11-13: change rows (streams/apply_changes.py) into a
                 # DuckDB table, the same way as into a real database.
@@ -2164,6 +2438,8 @@ class DbSinkNode(BaseNode):
                 apply_changes(ctx.conn, quote, qtable, cols, rows, merge_on, "?", ensure)
             else:
                 ctx.conn.sql(f'CREATE OR REPLACE TABLE {qtable} AS SELECT * FROM {sink_data}')
+            if post_sql:
+                ctx.conn.execute(post_sql)
             return source
 
         # Real database write
@@ -2178,11 +2454,20 @@ class DbSinkNode(BaseNode):
         sink_export = ctx.register_scoped("__sink_export", source)
         columns = source.columns
         types = source.types  # DuckDB type objects
-        rows = ctx.conn.sql(f"SELECT * FROM {sink_export}").fetchall()
+        from revoluzen_flow.nodes._zoned_times import fetch_rows
+        rows = fetch_rows(ctx.conn.sql(f"SELECT * FROM {sink_export}"), ctx.conn)
 
         self._write_real(conn_type, config, table_parts, columns, rows, mode, types,
                          merge_on=merge_on)
         return source
+
+    def _own_sql(self) -> tuple[str, str]:
+        """The step's Pre-Write and Post-Write SQL.
+
+        The form offered both, and neither ran before 2026-12-23, so a DELETE
+        meant to clear the rows about to be written again left them there."""
+        return (one_statement(self.params.get("pre_sql"), "Pre-Write SQL"),
+                one_statement(self.params.get("post_sql"), "Post-Write SQL"))
 
     def _write_real(self, conn_type: str, config: dict, table: str,
                     columns: list[str], rows: list[tuple], mode: str,
@@ -2287,7 +2572,6 @@ class DbSinkNode(BaseNode):
         parts = list(table) if isinstance(table, (list, tuple)) else _table_parts(table)
         qtable = ".".join(q(p) for p in parts)
         raw_table = ".".join(parts)
-        rows = _bindable_rows(rows, conn_type)
         col_names = ", ".join(q(c) for c in columns)
         placeholders = ", ".join([placeholder] * len(columns))
         insert_sql = f'INSERT INTO {qtable} ({col_names}) VALUES ({placeholders})'
@@ -2309,6 +2593,21 @@ class DbSinkNode(BaseNode):
             fallback = self._map_type("VARCHAR", conn_type)
             col_defs = ", ".join(f'{q(c)} {fallback}' for c in columns)
 
+        # In the write's transaction, so a failed write also undoes the Pre-Write SQL.
+        pre_sql, post_sql = self._own_sql()
+        if pre_sql:
+            cur.execute(pre_sql)
+
+        # Dates with a time zone keep their moment (nodes/_zoned_times.py). The
+        # table "create" makes has no TIMESTAMP column for them.
+        from revoluzen_flow.nodes._zoned_times import mysql_timestamp_rows, time_rows, utc_rows
+        if mode in ("merge", "apply_changes"):
+            rows = _rows_with_fitting_keys(cur, conn_type, parts, list(columns), rows, list(merge_on or []))
+        if conn_type == "mysql" and mode != "create":
+            rows = mysql_timestamp_rows(cur, parts, list(columns), rows)
+        rows = time_rows(cur, conn_type, None if mode == "create" else qtable, list(columns), rows)
+        rows = _bindable_rows(utc_rows(rows, conn_type), conn_type)
+
         if mode == "create":
             try:
                 cur.execute(f'DROP TABLE IF EXISTS {qtable}')
@@ -2319,10 +2618,9 @@ class DbSinkNode(BaseNode):
                 cur.executemany(insert_sql, rows)
 
         elif mode == "truncate":
-            try:
-                cur.execute(f'DELETE FROM {qtable}')
-            except Exception:
-                pass
+            # A refused DELETE fails the write: ignored, the new rows were added
+            # to the old ones and the run reported success (fixed 2026-12-23).
+            cur.execute(f'DELETE FROM {qtable}')
             if rows:
                 cur.executemany(insert_sql, rows)
 
@@ -2334,7 +2632,9 @@ class DbSinkNode(BaseNode):
                 cur.executemany(insert_sql, rows)
 
         elif mode == "merge":
-            # Delete-then-insert on the key, in the caller's transaction.
+            # Delete-then-insert on the key, in the caller's transaction. An
+            # input with only some of the table's columns is updated in place
+            # instead (_update_or_insert), so the other columns keep their values.
             #
             # NOT a native upsert, deliberately. ON CONFLICT (Postgres,
             # SQLite) and ON DUPLICATE KEY (MySQL) all require a unique
@@ -2361,7 +2661,14 @@ class DbSinkNode(BaseNode):
                 # survive the single DELETE and both get inserted, so the
                 # "upsert" would leave a duplicate behind. dbt fails the same
                 # way on a non-unique unique_key. Say so instead.
-                dupes = {k for k in key_rows if key_rows.count(k) > 1} if len(key_rows) < 5000 else set()
+                empty = sum(1 for k in key_rows if any(v is None for v in k))
+                if empty:
+                    # `key = NULL` matches no row, so every run would add these again.
+                    raise ValueError(
+                        f"DB Sink: {empty:,} row(s) have an empty merge key {keys}, so they can't be matched "
+                        "to the rows already in the table. Fill or filter them before the write."
+                    )
+                dupes = {k for k, n in Counter(key_rows).items() if n > 1}
                 if dupes:
                     sample = ", ".join(repr(d) for d in list(dupes)[:3])
                     raise ValueError(
@@ -2371,9 +2678,12 @@ class DbSinkNode(BaseNode):
                         "(a Deduplicate or Aggregate step) before the write."
                     )
 
-                where = " AND ".join(f'{q(k)} = {placeholder}' for k in keys)
-                cur.executemany(f'DELETE FROM {qtable} WHERE {where}', key_rows)
-                cur.executemany(insert_sql, rows)
+                if _has_other_columns(cur, qtable, list(columns)):
+                    _update_or_insert(cur, q, qtable, list(columns), rows, keys, placeholder)
+                else:
+                    where = " AND ".join(f'{q(k)} = {placeholder}' for k in keys)
+                    cur.executemany(f'DELETE FROM {qtable} WHERE {where}', key_rows)
+                    cur.executemany(insert_sql, rows)
 
         elif mode == "apply_changes":
             # 2026-11-13: inserts, updates and deletes from change rows
@@ -2399,6 +2709,9 @@ class DbSinkNode(BaseNode):
                 "create | append | truncate | merge | apply_changes."
             )
 
+        if post_sql:
+            cur.execute(post_sql)
+
     @staticmethod
     def _ensure_table(cur, qtable: str, col_defs: str, conn_type: str,
                       raw_table: str) -> None:
@@ -2419,6 +2732,8 @@ class DbSinkNode(BaseNode):
                 f"IF OBJECT_ID(N'{literal}', N'U') IS NULL "
                 f"CREATE TABLE {qtable} ({col_defs})"
             )
+        elif conn_type == "postgresql":
+            _make_missing_postgresql_table(cur, qtable, col_defs)
         else:
             cur.execute(f'CREATE TABLE IF NOT EXISTS {qtable} ({col_defs})')
 
@@ -2450,11 +2765,13 @@ class DbSinkNode(BaseNode):
                  "append = INSERT into existing rows; preserves history. "
                  "truncate = empty target then INSERT; preserves table DDL. "
                  "merge = upsert on the Merge Keys: rows whose keys already "
-                 "exist are replaced, new rows are inserted, untouched rows "
-                 "are left alone. Re-running is safe. "
+                 "exist get the new values, new rows are inserted, untouched "
+                 "rows and columns that are not in the input are left alone. "
+                 "Re-running is safe. "
                  "apply_changes = for change rows from Change Data Capture: "
-                 "inserts and updates replace the key's row, deletes remove it, "
-                 "the last change of each key wins. Re-running is safe."
+                 "inserts and updates write the key's row, deletes remove it, "
+                 "the last change of each key wins. Columns that are not in the "
+                 "changes keep their values. Re-running is safe."
              )},
             # `column_list`, not `array`: DynamicConfig has no `array` case,
             # so that type falls through to the default plain-text input and
@@ -2481,9 +2798,9 @@ class DbSinkNode(BaseNode):
             {"name": "pre_sql", "type": "sql", "label": "Pre-Write SQL",
              "tab": "Advanced",
              "placeholder": "DELETE FROM staging WHERE batch_date = CURRENT_DATE",
-             "description": "SQL to execute before writing data."},
+             "description": "One SQL statement, run before the write. If the write fails, it is undone where the database allows."},
             {"name": "post_sql", "type": "sql", "label": "Post-Write SQL",
              "tab": "Advanced",
              "placeholder": "CALL refresh_view('mv_orders')",
-             "description": "SQL to execute after writing data."},
+             "description": "One SQL statement, run after the write. If it fails, the run fails."},
         ]

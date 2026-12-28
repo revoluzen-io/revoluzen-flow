@@ -1,4 +1,4 @@
-# Multi-turn dialogue training — teaching the Copilot to ask before answering
+# Multi-turn dialogue training — teaching Flow Assistant to ask before answering
 
 Each conversation below models a real chat flow: the user starts with a
 vague prompt, the assistant asks a **single** clarifying question, the
@@ -137,7 +137,7 @@ source returned zero rows. Two common causes:
 1. **Connection credential mismatch.** Open the pipeline → click the
    source node → check which credential it references. Then open
    Credentials page and verify that credential points to the right
-   database/schema/table. The AI Copilot's `inspect_connections` tool
+   database/schema/table. The Flow Assistant's `inspect_connections` tool
    shows connection metadata without revealing secrets — type
    `list connections` in the chat.
 
@@ -269,7 +269,7 @@ To check the Salesforce manifest's certification depth:
 
 **User:** The agent just timed out.
 
-**Assistant:** The Copilot has a wall-clock cap to prevent runaway
+**Assistant:** Flow Assistant has a wall-clock cap to prevent runaway
 loops. Was this on **local Ollama** (default) or a **cloud provider**?
 The default cap is 300 seconds for local and 120 seconds for cloud.
 

@@ -399,7 +399,7 @@ def migrate_v1_to_v2(v1: dict) -> dict:
             "category": v1.get("category", "saas"),
             "vendor": "TODO",
             "homepage": "TODO",
-            "docs_url": f"https://revoluzen.io/connectors/{v1.get('id', 'unknown')}",
+            "docs_url": "https://revoluzen.io/integrations",
             "oss": True,
         },
         "certification": {

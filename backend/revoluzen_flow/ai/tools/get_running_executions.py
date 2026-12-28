@@ -2,7 +2,7 @@
 get_running_executions tool — read.
 
 Returns the set of executions that are currently in-flight in the workspace.
-The Copilot uses this for "what's running right now?" / "is anything stuck?".
+Flow Assistant uses this for "what's running right now?" / "is anything stuck?".
 """
 
 from __future__ import annotations

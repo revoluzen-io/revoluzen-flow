@@ -169,7 +169,7 @@ export function classifyIdempotency(
       // pipeline shipped with mode=create.
       if (mode === 'replace' || mode === 'overwrite' || mode === 'create' || mode === 'truncate') return REPLACE;
       if (mode === 'merge' || mode === 'upsert') {
-        const keys = params?.merge_on || params?.upsert_keys || params?.keys;
+        const keys = params?.merge_on || params?.upsert_keys || params?.primary_keys || params?.keys;
         return Array.isArray(keys) && keys.length > 0 ? MERGE_OK : MERGE_KEYLESS;
       }
       if (mode === 'append') return APPEND;

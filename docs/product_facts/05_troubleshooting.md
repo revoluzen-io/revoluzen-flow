@@ -2,7 +2,7 @@
 
 ## "Agent timed out after ~Ns"
 
-The AI Copilot uses a wall-clock cap to prevent runaway loops. Default: 300 seconds for local Ollama, 120 seconds for cloud providers. When you hit the cap, the cause is usually one of:
+The Flow Assistant uses a wall-clock cap to prevent runaway loops. Default: 300 seconds for local Ollama, 120 seconds for cloud providers. When you hit the cap, the cause is usually one of:
 
 - **Local CPU on a model heavier than the tool-use floor.** Models bigger than ~8B on CPU regularly run past the wall-clock cap. Stay at the recommended floor (`qwen2.5:7b` / `llama3.1:8b` / `phi-4` — ~6 GB RAM, 30–60 s per turn). Pull from Insights → AI Provider.
 - **Local model BELOW the tool-use floor.** `qwen2.5:1.5b` and `qwen2.5:3b` advertise tool schemas but silently reply with greetings or empty text instead of calling tools. The agent loops until the cap fires with nothing to show. The first-launch banner catches this — click **Install qwen2.5:7b** there, or pull manually from Insights → AI Provider.
@@ -11,11 +11,11 @@ The AI Copilot uses a wall-clock cap to prevent runaway loops. Default: 300 seco
 
 Power users can raise the cap to up to 600s with `REVOLUZEN_FLOW_AGENT_WALL_CLOCK_S=600` in the backend env.
 
-For instant answers (no LLM), use the Copilot fast-lane phrasings: "list pipelines", "give me an overview", "what failed today", "running now", "what's my role". Sub-1 second response, no LLM required.
+For instant answers (no LLM), use Flow Assistant fast-lane phrasings: "list pipelines", "give me an overview", "what failed today", "running now", "what's my role". Sub-1 second response, no LLM required.
 
 ## "AI is not configured"
 
-The Copilot needs an active provider. Two paths:
+Without a model, Flow Assistant still answers common questions and builds pipelines from plainly written steps. Open questions, joins and longer requests need a model. Two paths:
 
 - **Local (default, recommended for privacy):** install Ollama from https://ollama.com, pull `qwen2.5:7b` (the 2026-05-19 tool-use floor), Revoluzen Flow auto-detects. Set `OLLAMA_URL` env var if Ollama isn't on `localhost:11434`.
 - **Cloud:** Insights → AI Provider → pick Anthropic / OpenAI / OpenRouter / Gemini / DeepSeek / Groq / Mistral / Azure → enter API key. Cloud means prompts and tool inputs leave the host — opt-in only.

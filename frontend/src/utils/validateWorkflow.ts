@@ -612,7 +612,8 @@ export function validateWorkflow(nodes: any[], edges: any[], pipelineParameters?
         // more, so every query Source looked like a table Source and was refused
         // with "Missing required field: table", however it was filled in.
         const need = stepType === 'source' ? databaseSourceMode(params) : 'table';
-        if (!hasText(params, need)) {
+        // `table_name` is the older name, which both writers still read.
+        if (!hasText(params, need) && !(stepType === 'destination' && hasText(params, 'table_name'))) {
           const where = stepType === 'source'
             ? `this Source is in ${need === 'procedure' ? 'stored-procedure' : need} mode`
             : 'the table this Destination writes to';

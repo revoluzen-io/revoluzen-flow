@@ -16,10 +16,26 @@ fires `.github/workflows/release.yml`, which publishes:
    section above the previous release. The release workflow extracts
    this section verbatim into the GitHub release notes — if it can't
    find a matching section, it falls back to a minimal placeholder.
-3. **Bump the version in [`pyproject.toml`](pyproject.toml).** Must
-   match the tag (without the `v` prefix). The Docker image tag
-   is derived from the git tag, so this only matters once the PyPI
-   job is enabled.
+3. **Bump the version in [`pyproject.toml`](pyproject.toml) — the only
+   place it is edited.** It must match the tag (without the `v` prefix).
+   Then bring along the few files that cannot read it, and regenerate the
+   SBOM and licence list, which record the version they describe:
+   ```bash
+   python scripts/check_version_sync.py --fix
+   python scripts/gen_third_party_licenses.py . "Revoluzen Flow" X.Y.Z YYYY-MM-DD backend/requirements.txt
+   python scripts/check_version_sync.py --release
+   ```
+   Everything else derives it. The backend reads `pyproject.toml` (or, in a
+   wheel install, the package metadata built from it) into
+   `revoluzen_flow.app_meta.VERSION` and `revoluzen_flow.__version__`, which
+   `/api/app/info`, `/api/health`, the CLI and exports serve. The frontend's
+   `APP_VERSION` is injected at build time from `frontend/package.json`. The
+   Windows, macOS and Linux installer builds read `pyproject.toml` themselves.
+   `--fix` rewrites `frontend/package.json`, its lockfile, the default image
+   tag in `docker-compose.yml` and `revoluzen.app.yaml`. CI runs the check on
+   every push and fails on a mismatch or on a hard-coded copy anywhere else;
+   the release `package` job runs it with `--release`, which also requires the
+   generated SBOM and `THIRD_PARTY_LICENSES.md` to match.
 4. **Tag and push.** (`vX.Y.Z` below is a placeholder — use the real
    version; it must match `pyproject.toml`.)
    ```bash

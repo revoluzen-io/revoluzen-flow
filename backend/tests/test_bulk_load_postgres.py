@@ -26,6 +26,12 @@ class FakeCursor:
     def execute(self, sql: str, params=None):
         self._sink.append({"kind": "execute", "sql": sql, "params": params})
 
+    def fetchall(self):
+        return []  # the target's column types
+
+    def fetchone(self):
+        return ("customers",)  # the target exists
+
     def copy_expert(self, sql: str, file: io.StringIO):
         self._sink.append({
             "kind": "copy_expert",
@@ -77,6 +83,7 @@ def fake_driver(monkeypatch):
 class FakeRelation:
     def __init__(self, columns, rows):
         self.columns = columns
+        self.types = ["VARCHAR"] * len(columns)
         self._rows = rows
 
     def fetchall(self):
@@ -139,8 +146,23 @@ class TestCreate:
         sqls = [e["sql"] for e in fake_driver.next_conn.events if e["kind"] == "execute"]
         assert any("DROP TABLE IF EXISTS" in s for s in sqls)
         assert any("CREATE TABLE" in s for s in sqls)
-        # Should warn about text-only types.
-        assert any("text" in w.lower() for w in result.warnings)
+        assert result.warnings == []
+
+    def test_create_gives_the_columns_the_types_of_the_input(self, fake_driver):
+        req = _make_request(mode="create")
+        req.relation.types = ["BIGINT", "VARCHAR"]
+        pg_mod.PostgresBulkLoader().load(req)
+        sqls = [e["sql"] for e in fake_driver.next_conn.events if e["kind"] == "execute"]
+        assert 'CREATE TABLE "public"."customers" ("id" BIGINT, "name" TEXT)' in sqls
+
+
+class TestExistingTable:
+    @pytest.mark.parametrize("mode", ["append", "merge"])
+    def test_no_create_is_sent(self, fake_driver, mode):
+        """PostgreSQL refuses even CREATE TABLE IF NOT EXISTS to a user who may only write to the table."""
+        pg_mod.PostgresBulkLoader().load(_make_request(mode=mode, primary_key=["id"]))
+        sqls = [e["sql"] for e in fake_driver.next_conn.events if e["kind"] == "execute"]
+        assert not any("CREATE TABLE" in s for s in sqls)
 
 
 class TestTruncate:

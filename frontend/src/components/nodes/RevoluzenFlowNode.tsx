@@ -1383,7 +1383,7 @@ function RevoluzenFlowNode({ id, data, selected }: NodeProps) {
           {/* #10 deeper — when this node failed, surface the three
               recovery actions at the TOP of the context menu so the
               user sees them first. Maps to the V10 punchlist:
-              Fix configuration / Retry from here / Ask Copilot. The
+              Fix configuration / Retry from here / Ask Flow Assistant. The
               "Retry from here" item below already exists (Rerun from
               Here); we reuse its handler. */}
           {status === 'error' && (
@@ -1425,7 +1425,7 @@ function RevoluzenFlowNode({ id, data, selected }: NodeProps) {
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-red-700 hover:bg-red-50 font-semibold"
               >
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-red-500"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
-                Ask Copilot
+                Ask Flow Assistant
               </button>
               <div className="border-t border-slate-100 my-1" />
             </>

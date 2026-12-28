@@ -679,6 +679,7 @@ def _normalize_pagination(p: dict[str, Any] | None) -> dict[str, Any]:
             "page_size_param": p.get("page_size_param") or p.get("count_param", "per_page"),
             "page_size": p.get("page_size", 100),
             "max_pages": p.get("max_pages", 50),
+            **({"start_page": p["start_page"]} if "start_page" in p else {}),
         }
     return p
 
@@ -855,12 +856,18 @@ def _execute_stream(
     if ptype == "offset_limit":
         size_param = pagination.get("limit_param", "limit")
     elif ptype == "page_number":
+        # An empty page_size_param means the API takes no page size: send none.
         size_param = pagination.get("page_size_param", "per_page")
     if size_param:
         explicit = query.get(size_param)
-        if explicit is not None and str(explicit).strip().isdigit():
+        if explicit is not None and str(explicit).strip().isdigit() and int(str(explicit).strip()) > 0:
             page_size = int(str(explicit).strip())
         query[size_param] = page_size
+    # Page numbers count from 1 unless the stream says 0. A stream that names
+    # its first page asks for it explicitly; others keep the API's default.
+    start_page = int(pagination.get("start_page", 1) or 0)
+    if ptype == "page_number" and "start_page" in pagination:
+        query[pagination.get("page_param", "page")] = start_page
 
     rows: list[dict[str, Any]] = []
     next_url: str | None = _build_url(base, path, query)
@@ -905,8 +912,9 @@ def _execute_stream(
             else:
                 page += 1
                 q = dict(query)
-                q[page_param] = page
-                q[size_param] = page_size
+                q[page_param] = start_page + page - 1
+                if size_param:
+                    q[size_param] = page_size
                 next_url = _build_url(base, path, q)
         elif ptype == "offset_limit":
             offset_param = pagination.get("offset_param", "offset")

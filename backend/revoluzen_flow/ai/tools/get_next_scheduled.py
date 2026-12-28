@@ -2,7 +2,7 @@
 get_next_scheduled tool — read.
 
 Returns the schedules that will fire within the next ``window_minutes``.
-The Copilot uses this for "what runs in the next hour?" / "any conflicts?".
+Flow Assistant uses this for "what runs in the next hour?" / "any conflicts?".
 """
 
 from __future__ import annotations

@@ -27,7 +27,7 @@ on request. Configurable license keys.
 
 Per the positioning lock: the Plus pitch is **consolidation** of:
 - ETL platform spend
-- AI seats (Copilot / ChatGPT Team / Cursor) — Revoluzen Flow Copilot subsumes pipeline-building AI use
+- AI seats (Flow Assistant / ChatGPT Team / Cursor) — Flow Assistant subsumes pipeline-building AI use
 - Cloud LLM API spend — local Ollama replaces cloud calls in many use cases
 - Compliance review friction — the SOC 2 / DPA / sigstore-signed audit export bundle
 
@@ -44,7 +44,7 @@ the host can handle.
 differ on seat limits (per workspace), workspace count (per install),
 and SLA response time (4h on Pro, 1h on Enterprise).
 
-### How much does the AI Copilot cost to run?
+### How much does the Flow Assistant cost to run?
 
 **Local Ollama**: $0 in operating cost — runs on your CPU or GPU. The
 only cost is the electricity to run inference (negligible at the
@@ -212,7 +212,7 @@ If none of these apply, OSS Free is the right answer.
 
 ### When do I need a GPU?
 
-Only for the AI Copilot, only if you want sub-3-second tool-using
+Only for the Flow Assistant, only if you want sub-3-second tool-using
 turns. The pipeline execution engine is CPU-only — a GPU does
 nothing for it.
 
@@ -254,7 +254,7 @@ There's no hard cap — long-running pipelines are bounded only by
 host availability. The notification watchdog flags runs exceeding
 the configured threshold (default 30 minutes) so the operator knows.
 
-For interactive/agentic-driven pipelines (e.g. AI Copilot triggering
+For interactive/agentic-driven pipelines (e.g. Flow Assistant triggering
 a pipeline run on user request), the agent's own wall-clock cap is
 300 s for local Ollama / 120 s for cloud — that's separate from the
 pipeline run itself.

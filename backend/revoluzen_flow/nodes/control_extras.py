@@ -202,13 +202,21 @@ class LookupActivityNode(BaseNode):
             sql += f" WHERE {where}"
         if order_by:
             sql += f" ORDER BY {order_by}"
-        sql += f" LIMIT {1 if first_row_only else max_rows}"
+        # One row past Max Rows shows whether any would be left out.
+        sql += f" LIMIT {1 if first_row_only else max_rows + 1}"
 
         ctx.conn.execute(f"CREATE OR REPLACE TEMP TABLE {out_tbl} AS {sql}")
         rel = ctx.conn.sql(f"SELECT * FROM {out_tbl}")
 
         cols = rel.columns
         rows = [dict(zip(cols, r)) for r in rel.fetchall()]
+        if not first_row_only and len(rows) > max_rows:
+            from revoluzen_flow.nodes.guardrails import is_sample
+            if not is_sample(ctx):
+                raise ValueError(
+                    f"Lookup (Activity): there are more than {max_rows:,} rows, the Max Rows setting. The run "
+                    f"stopped so that no rows are left out. Raise Max Rows, or narrow the filter.")
+            rel, rows = rel.limit(max_rows), rows[:max_rows]
         count = len(rows)
 
         if count == 0 and on_empty == "fail":
@@ -280,7 +288,7 @@ class LookupActivityNode(BaseNode):
              "description": "Optional SQL predicate over the incoming reference data."},
             {"name": "max_rows", "type": "number", "label": "Max Rows", "default": 5000,
              "show_when": {"first_row_only": [False]},
-             "description": "Cap on rows captured into .rows — lookups are meant for small reference reads."},
+             "description": "The most rows a lookup may hold. A full run that finds more fails, so no rows are left out."},
             {"name": "on_empty", "type": "select", "label": "If No Rows",
              "options": ["fail", "empty"], "default": "fail",
              "description": "fail = stop the run (default); empty = continue with firstRow={} and count=0."},
@@ -808,13 +816,152 @@ def _mssql_connection_string(cfg: dict[str, Any], timeout: int) -> str:
     return ";".join(parts) + ";"
 
 
-def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list[dict], int]:
+# How each database reads quoted text. A backslash inside quotes is an escape in these.
+_BACKSLASH_ESCAPES = ("mysql", "mariadb", "bigquery", "databricks", "spark", "hive", "snowflake", "redshift", "clickhouse")
+_SLASH_QUOTES = ("bigquery", "databricks", "spark", "hive")  # \' is a quote; '' is not
+_BRACKET_NAMES = ("mssql", "sqlite", "access")  # [name]
+
+
+def _text_rules(kind: str, conn: Any) -> str:
+    """Whose quoting rules a value put into the SQL must follow; "" for the standard ones."""
+    if kind == "odbc":  # ask the driver which database it is
+        from revoluzen_flow.connections import odbc
+        kind = odbc.describe(conn).lower()
+    if kind in ("sqlserver", "synapse") or "sql server" in kind:
+        return "mssql"
+    name = next((n for n in _BACKSLASH_ESCAPES + _BRACKET_NAMES if n in kind), "")
+    if name in ("mysql", "mariadb") and getattr(conn, "server_status", 0) & 0x200:
+        return ""  # this server runs with NO_BACKSLASH_ESCAPES
+    return name
+
+
+_NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+_PLAIN_VALUE = re.compile(rf"{_NUMBER}(?:\s*,\s*{_NUMBER})*|true|false|null", re.IGNORECASE)
+_PLAIN_NAME = re.compile(r"[\w$#]+(?:\.[\w$#]+)*")
+_PLAIN_NAME_BIGQUERY = re.compile(r"[\w$#]+(?:[.-][\w$#]+)*")  # my-project.sales.orders
+# What stands before a table or column name: one of these words, or the rest of the name.
+_BEFORE_A_NAME = re.compile(
+    r"(?:(?<!\bDISTINCT )\bFROM|\b(?:JOIN|INTO|UPDATE|TABLE|VIEW|INDEX|SCHEMA|DATABASE|CATALOG|EXISTS|ONLY|USING"
+    r"|TRUNCATE|CALL|EXEC|EXECUTE|PROCEDURE|USE|VACUUM|ANALYZE|REFRESH|OPTIMIZE|DESCRIBE|COLUMN|BY))\s+$|[\w$.]$",
+    re.IGNORECASE,
+)
+
+
+def _bare_value(name: str, value: Any, before: str, after: str, rules: str) -> str:
+    """A value for a placeholder with no quotes around it.
+
+    Nothing marks where such a value ends, so only a number (or a list of
+    them), true, false or null is taken, and a plain name where a table or
+    column name belongs. After an = even a plain name is refused: `id = {id}`
+    filled with the text `id` would match every row.
+    """
+    text = str(value).strip()
+    if value is None or text in ("nan", "NaT", "<NA>"):
+        return "NULL"
+    is_name = _BEFORE_A_NAME.search(before[-60:]) or re.match(r"[\w.]", after)
+    if is_name and (_PLAIN_NAME_BIGQUERY if rules == "bigquery" else _PLAIN_NAME).fullmatch(text):
+        return text
+    if _PLAIN_VALUE.fullmatch(text):
+        return " " + text if text[0] == before[-1:] == "-" else text  # -- would start a comment
+    raise ValueError(
+        f"the value of {{{name}}} is not a number, and its place in the SQL has no quotes. "
+        f"For text, put quotes around it: '{{{name}}}'. For a table or column name, use the "
+        f"database's own name quotes, for example \"{{{name}}}\"."
+    )
+
+
+def _fill_placeholders(sql: str, values: dict[str, Any], rules: str = "") -> str:
+    """Put the first row's values into the ``{column}`` placeholders.
+
+    A value is data and must not change the statement. So the SQL is read from
+    the start to know what each placeholder stands in: quoted text, a quoted
+    name, a comment, or none of them (see ``_bare_value``). Inside quotes, the
+    value is escaped so that it cannot end them. Doubling the single quotes
+    was not enough where a backslash is an escape (2026-12-23), and a value
+    outside quotes was not checked at all (2026-12-25).
+    """
+    if not values:
+        return sql
+    names = "|".join(re.escape(str(c)) for c in sorted(values, key=lambda c: -len(str(c))))
+    placeholder = re.compile("\\{(" + names + ")\\}")
+    by_name = {str(c): v for c, v in values.items()}
+    dollar_quotes = re.search(r"\$\w*\$", sql)
+    mysql = rules in ("mysql", "mariadb")
+
+    def fill(name: str, start: int, end: int) -> str:
+        value = by_name[name]
+        text = str(value)
+        if dollar_quotes and "$" in text:
+            raise ValueError(f"the value of {{{name}}} has a $ in it, which could end the $$ text in the SQL.")
+        if inside == "":
+            return _bare_value(name, value, sql[:start], sql[end:], rules)
+        if inside == "--":
+            return re.sub(r"[\r\n\x0b\x0c\x85\u2028\u2029]", " ", text)
+        if inside == "/*":
+            return text.replace("*", " ").replace("/", " ")
+        if escapes:
+            text = text.replace("\\", "\\\\")
+            if rules in _SLASH_QUOTES:
+                return text.replace(inside, "\\" + inside)
+        return text.replace(inside, inside * 2)
+
+    out: list[str] = []
+    inside, escapes, i = "", False, 0  # inside: a closing quote, "--", "/*", or "" for none
+    while i < len(sql):
+        ch, two = sql[i], sql[i:i + 2]
+        found = placeholder.match(sql, i)
+        if found:
+            out.append(fill(found.group(1), i, found.end()))
+            i = found.end()
+            continue
+        step = 1
+        if inside == "":
+            if two == "--" and (not mysql or not sql[i + 2:i + 3].strip()):
+                inside, step = "--", 2
+            elif ch == "#" and (mysql or rules == "bigquery"):
+                inside = "--"
+            elif two == "/*" and sql[i + 2:i + 3] != "!":  # MySQL runs what is in /*! ... */
+                inside, step = "/*", 2
+            elif ch == "[" and rules in _BRACKET_NAMES:
+                inside, escapes = "]", False
+            elif ch in "'\"`":
+                inside = ch
+                escapes = (
+                    rules in _BACKSLASH_ESCAPES if ch == "'"
+                    else rules in _SLASH_QUOTES or mysql if ch == '"'
+                    else rules == "bigquery"
+                ) or (ch == "'" and re.search(r"(?<!\w)[eE]$", sql[max(0, i - 2):i]) is not None)  # PostgreSQL E'...'
+        elif inside == "--":
+            if ch == "\n":
+                inside = ""
+        elif inside == "/*":
+            if two == "*/":
+                inside, step = "", 2
+        elif escapes and ch == "\\":
+            if placeholder.match(sql, i + 1):
+                two = "\\\\"  # the backslash is text, not an escape for the value's first letter
+            else:
+                step = 2
+            out.append(two)
+            i += step
+            continue
+        elif ch == inside:
+            inside = ""
+        out.append(sql[i:i + step])
+        i += step
+    return "".join(out)
+
+def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60,
+                        values: dict[str, Any] | None = None) -> tuple[list[dict], int]:
     """Run a SQL statement against a saved connection.
 
     Returns ``(rows, affected)`` — ``rows`` is the result set as a list of
     dicts (empty for DML), ``affected`` is the cursor rowcount for DML (or -1
     when a result set was returned). Shared by Execute SQL and the Lookup
     activity so the per-dialect driver matrix lives in ONE place (2026-06-15).
+
+    ``values`` fill the statement's ``{column}`` placeholders, escaped the way
+    the connected database reads text.
 
     Raises ``ValueError`` for an unknown connection id / unsupported dialect /
     a warehouse driver that is not installed; propagates the driver's own
@@ -855,6 +1002,9 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         cfg = resolved
     kind = (cfg.get("type") or cfg.get("kind") or "").lower()
 
+    def _statement(conn) -> str:
+        return _fill_placeholders(sql, values, _text_rules(kind, conn)) if values else sql
+
     def _capture(cur) -> tuple[list[dict], int]:
         if cur.description:
             cols = [d[0] for d in cur.description]
@@ -871,7 +1021,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
             password=cfg.get("password"), connect_timeout=timeout,
         ) as conn:
             with conn.cursor() as cur:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 return _capture(cur)
     elif kind in ("mysql", "mariadb"):
         import pymysql
@@ -882,7 +1032,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         )
         try:
             with conn.cursor() as cur:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 rows, affected = _capture(cur)
             # pymysql opens with autocommit=False, so without this an INSERT or
             # UPDATE run through Execute SQL was discarded on close and the node
@@ -898,7 +1048,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         conn = sqlite3.connect(sqlite_db_path(cfg) or ":memory:", timeout=timeout)
         try:
             cur = conn.cursor()
-            cur.execute(sql)
+            cur.execute(_statement(conn))
             rows, affected = _capture(cur)
             conn.commit()
             return rows, affected
@@ -917,7 +1067,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         )
         try:
             with conn.cursor() as cur:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 rows, affected = _capture(cur)
             conn.commit()
             return rows, affected
@@ -930,7 +1080,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         conn = pyodbc.connect(_mssql_connection_string(cfg, timeout), timeout=timeout)
         try:
             cur = conn.cursor()
-            cur.execute(sql)
+            cur.execute(_statement(conn))
             rows, affected = _capture(cur)
             # pyodbc also defaults to manual commit.
             conn.commit()
@@ -956,7 +1106,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         try:
             cur = conn.cursor()
             try:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 # Snowflake autocommits by default, so no explicit commit.
                 return _capture(cur)
             finally:
@@ -994,7 +1144,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         try:
             cur = conn.cursor()
             try:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 # Unity Catalog / Delta statements commit as they run; the
                 # connector exposes no transaction to commit.
                 return _capture(cur)
@@ -1016,7 +1166,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
         try:
             cur = conn.cursor()
             try:
-                cur.execute(sql)
+                cur.execute(_statement(conn))
                 # BigQuery has no interactive transactions; statements apply
                 # as they run, so there is nothing to commit.
                 return _capture(cur)
@@ -1036,7 +1186,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
             raise ValueError(f"Execute SQL on Oracle: {exc}") from None
         try:
             cur = conn.cursor()
-            cur.execute(_oracle_statement(sql))
+            cur.execute(_oracle_statement(_statement(conn)))
             rows, affected = _capture(cur)
             # oracledb also needs an explicit commit.
             conn.commit()
@@ -1056,7 +1206,7 @@ def _run_connection_sql(conn_id: str, sql: str, timeout: int = 60) -> tuple[list
             raise ValueError(f"Execute SQL on ODBC: {exc}") from None
         try:
             cur = conn.cursor()
-            cur.execute(sql)
+            cur.execute(_statement(conn))
             rows, affected = _capture(cur)
             return [{k: plain_value(v) for k, v in row.items()} for row in rows], affected
         finally:
@@ -1119,23 +1269,23 @@ class ExecuteSqlTaskNode(BaseNode):
         #
         # We can't switch to true parameter binding because operators
         # use {col} placeholders for table/column names too, not just
-        # values. The mitigation here is the standard string-escape:
-        # double single quotes inside the substituted value so the
-        # surrounding `'...'` literal stays a literal. Operators who
-        # explicitly want an identifier substitution should still review
-        # the SQL — this is documented in the UI hint text.
+        # values. _fill_placeholders escapes each value by the connected
+        # database's own rules, and refuses one that has no quotes around it
+        # unless it is a number or a plain name.
+        values: dict[str, Any] = {}
         src = _get_input(ctx, self.params)
         if src is not None:
             ctx.conn.register("__exec_render", src)
             head = ctx.conn.sql("SELECT * FROM __exec_render LIMIT 1").fetchdf()
             if not head.empty:
-                row = head.iloc[0].to_dict()
-                for col, val in row.items():
-                    escaped = str(val).replace("'", "''")
-                    sql = sql.replace(f"{{{col}}}", escaped)
+                values = head.iloc[0].to_dict()
 
         if not conn_id:
             # Run on the in-memory DuckDB instead
+            try:
+                sql = _fill_placeholders(sql, values)
+            except ValueError as exc:
+                raise ValueError(f"Execute SQL: {exc}") from None
             try:
                 if return_mode == "full":
                     return ctx.conn.sql(sql)
@@ -1147,7 +1297,7 @@ class ExecuteSqlTaskNode(BaseNode):
         # 2026-06-15: the per-dialect driver matrix now lives in the shared
         # _run_connection_sql helper (also used by the Lookup activity).
         try:
-            rows, affected = _run_connection_sql(conn_id, sql, timeout)
+            rows, affected = _run_connection_sql(conn_id, sql, timeout, values=values)
         except ValueError as exc:
             raise ValueError(f"Execute SQL: {exc}") from exc
         except Exception as exc:  # noqa: BLE001 — driver/query error
@@ -1174,7 +1324,7 @@ class ExecuteSqlTaskNode(BaseNode):
             {"name": "sql", "type": "code", "label": "SQL Statement",
              "required": True, "tab": "Settings", "language": "sql",
              "placeholder": "TRUNCATE TABLE staging.events;\nCALL refresh_summary();",
-             "description": "Supports {column} placeholders from upstream first row."},
+             "description": "Supports {column} placeholders from upstream first row. Put quotes around text: '{column}'."},
             {"name": "return_mode", "type": "select", "label": "Return Mode",
              "options": ["rowcount", "full"], "default": "rowcount",
              "tab": "Settings",

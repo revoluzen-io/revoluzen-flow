@@ -60,7 +60,7 @@ _OSS_FREE_INCLUDES = [
     "DEV environment (PROD + DEV→PROD promotion is Plus-only per EDITION_MATRIX)",
     "credentials + AI provider API keys encrypted at rest with Fernet (AES-128-CBC + HMAC-SHA256)",
     "agent-tool RBAC (4 roles × 2 envs × 3 tool tiers) — distinct from workspace RBAC",
-    "AI Copilot with local Ollama (default) or cloud provider opt-in",
+    "Flow Assistant with local Ollama (default) or cloud provider opt-in",
     "RAG: nomic-embed-text + sqlite-vec + recall_history tool",
     "trace store, AI activity view (every AI request, tokens, cost), eval harness, cert matrix, trust posture endpoint",
     "telemetry off by default, opt-in only",

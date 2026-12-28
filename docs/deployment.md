@@ -154,6 +154,44 @@ detached and the compose file's restart policy brings the container back on
 reboot/crash. Full walkthrough + per-OS table:
 [README → "Run it in the background"](../README.md#run-it-in-the-background-as-a-service).
 
+### 2.5 Servers without internet access (air-gapped)
+
+Set `REVOLUZEN_FLOW_AIR_GAPPED=1` in the server's environment (`.env` for
+Docker Compose) and restart. Revoluzen Flow then makes no outbound call on
+its own initiative. It skips, with one log line each and a
+`disabled: air-gapped` status where an API answers:
+
+- crash / startup telemetry (`telemetry.revoluzen.io`)
+- the update check (`api.github.com`)
+- the OpenRouter price feed and model list (`openrouter.ai`)
+- in-app Ollama model pulls (`registry.ollama.ai`)
+- HuggingFace model downloads for the Embedder node and vector-database
+  embeddings (`huggingface.co`); models load from the local cache only
+- driver add-on installs from `pypi.org` (uploaded wheels and a
+  `PIP_INDEX_URL` mirror still work)
+- DuckDB extension downloads (`extensions.duckdb.org`), including
+  DuckDB's on-demand autoinstall in pipelines
+- API Explorer reference-spec downloads (`raw.githubusercontent.com`)
+- connector source-watch probes
+
+Connections, pipelines and the AI providers you configure still reach the
+hosts you point them at; that is the product working. Calls to
+`127.0.0.1` (the Ollama auto-detect) are not outbound and stay on.
+
+Before going offline, bring in what those calls would have fetched:
+
+- **Ollama models**: `ollama pull` on a connected machine, then copy
+  `~/.ollama/models` (or the `ollama_data` volume) to the server.
+- **HuggingFace model** (`all-MiniLM-L6-v2`): load it once on a
+  connected machine and copy `~/.cache/huggingface` (or `HF_HOME`).
+- **Driver add-ons**: `pip download` the wheels, then upload them on
+  Settings > Add-ons and install from the uploaded files.
+- **DuckDB extensions**: use the Docker image (§2.1), which ships
+  `httpfs`, `azure` and `spatial`.
+
+The full table (code locations, API responses, exact commands) is in
+[install/security-hardening.md → Air-gapped mode](install/security-hardening.md#air-gapped-mode-revoluzen_flow_air_gapped1).
+
 ---
 
 ## 3. Upgrade — the three flows

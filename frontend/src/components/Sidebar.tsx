@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { ENTERPRISE_URL } from '../lib/productLinks';
 import { WORKSPACES_ENABLED } from '../config/edition';
 import { canAccessAdmin, canAccessAdminInEnv, canAccessProd, hasPermission, roleLabel } from '../auth/permissions';
 import { useDarkMode } from '../hooks/useDarkMode';
@@ -1279,7 +1280,7 @@ export default function Sidebar({ activePage, onNavigate, user, onLogout, enviro
             </div>
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-3">
               <a
-                href="https://revoluzen.io/flow"
+                href={ENTERPRISE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs font-semibold text-amber-700 hover:text-amber-900 inline-flex items-center gap-1"

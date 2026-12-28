@@ -1,6 +1,6 @@
 """Whether a model-written draft is safe for this product to EXECUTE.
 
-`_edit_guards.py` decides what the Copilot may draft. This decides what may
+`_edit_guards.py` decides what Flow Assistant may draft. This decides what may
 then be run, which is a different and sharper question: `test_pipeline_draft`
 hands a draft to the real engine, and a draft's parameters are model-written
 text. A `file_path` or a SQL fragment the model chose could read something

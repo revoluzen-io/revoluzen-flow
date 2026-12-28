@@ -461,6 +461,13 @@ def _read_signup_policy() -> dict:
                 allow = bool(json.loads(row["data"]).get("allow_self_registration", False))
             except Exception:
                 allow = False
+    # The free edition is one account per install (2026-12-09). A stored
+    # `allow_self_registration=True` only means something under an Enterprise
+    # licence: this edition has no setter for it, but installs that ran the
+    # old v3 migration (see storage/database.py `_migrate_v3_signup_default`)
+    # can still carry True, which would otherwise keep /register open.
+    if not _is_plus_active():
+        allow = False
     # Bootstrap: if there are literally no users in the system, the FIRST
     # call to /register is always allowed — otherwise an operator who
     # just installed Revoluzen Flow with `allow_self_registration=False` (the default)
@@ -632,8 +639,9 @@ async def register(body: RegisterRequest):
     Gating rules (enforced in order):
       1. Email uniqueness — 409 if taken.
       2. Signup policy — if `allow_self_registration=False` AND this is
-         not the first-user bootstrap, return 403. Admins create users
-         via `/invite` in that mode instead.
+         not the first-user bootstrap, return 403. On the free edition the
+         flag always reads False, so only the first account can register;
+         under Enterprise, admins create users via `/invite` instead.
       3. Seat limit — Plus only, unchanged.
 
     Role assignment:
@@ -1028,6 +1036,24 @@ async def invite_user(body: InviteRequest, _user = Depends(require_admin)):
     This mirrors the self-registration flow but scoped to admin-assigned
     resources instead of a blank slate.
     """
+    # The free edition is one account per install (2026-12-09). Inviting
+    # people is team administration, which is Revoluzen Flow Enterprise; the
+    # seat check below only ever ran under a licence, so without this gate a
+    # free install could add any number of accounts. Checked first so a free
+    # instance gives the same answer whatever the request body holds.
+    if not _is_plus_active():
+        raise HTTPException(
+            403,
+            {
+                "code": "enterprise_required",
+                "message": (
+                    "Inviting people needs Revoluzen Flow Enterprise. The free "
+                    "edition is one account per install: each person runs their "
+                    "own copy."
+                ),
+            },
+        )
+
     store = get_store()
     _check_role_grant(_user, body.role)
     existing = store.get_user_by_email(body.email)

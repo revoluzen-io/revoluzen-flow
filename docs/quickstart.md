@@ -273,7 +273,7 @@ The connector catalog (37 built-in) is at [`connectors.md`](connectors.md). Stat
 
 ## Use the AI agent
 
-Open the **Revoluzen Flow Copilot** from the bottom-right corner. The agent has 21 read tools (part of 26 total) to summarize your workspace, inspect connections, query metrics, and explain failures. To enable it:
+Open the **Flow Assistant** from the bottom-right corner. The agent has 21 read tools (part of 26 total) to summarize your workspace, inspect connections, query metrics, and explain failures. To enable it:
 
 - **Local AI (recommended):** install [Ollama](https://ollama.com/), pull `qwen2.5:7b` (4.7 GB, ~6 GB RAM at Q4_K_M, 30–60 s per turn on CPU — the reliable tool-use floor as of 2026-05-19). Smaller Qwen 2.5 models advertise tool support but can't drive the agent loop.
 - **Cloud AI:** open **Insights → AI Provider** and configure Anthropic, OpenAI, OpenRouter, or another provider with your own API key.

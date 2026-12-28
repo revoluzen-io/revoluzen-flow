@@ -54,10 +54,10 @@ def _tool_topics() -> list[Topic]:
             f"{pretty.lower()} tool",
         )
         body = (
-            f"**{pretty}** is one of the Copilot's backend tools (`{name}`). "
+            f"**{pretty}** is one of Flow Assistant's backend tools (`{name}`). "
             f"{tool.description.strip()} "
             f"Tier: `{tool.tier.value if hasattr(tool.tier, 'value') else tool.tier}`. "
-            f"The Copilot calls this automatically when it judges the user's "
+            f"Flow Assistant calls this automatically when it judges the user's "
             f"question fits — you can also reference it explicitly."
         )
         out.append(Topic(

@@ -1,7 +1,7 @@
 """TOOL_ONLY_MODE — disable all LLM-using lanes, keep fast-lane only.
 
 Use case: ultra-private operators who want zero LLM traffic (even local
-Ollama) but still want the Copilot's deterministic tool dispatchers for
+Ollama) but still want Flow Assistant's deterministic tool dispatchers for
 common operational questions.
 
 When ``REVOLUZEN_FLOW_TOOL_ONLY_MODE=1`` is set:

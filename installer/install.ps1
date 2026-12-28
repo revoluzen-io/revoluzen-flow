@@ -18,7 +18,7 @@
     URL serves at that moment, and a product that argues for sovereignty
     should not ask you to skip that check. To inspect first:
 
-        irm https://get.revoluzen.io/install.ps1 -OutFile install.ps1
+        irm https://raw.githubusercontent.com/revoluzen-io/revoluzen-flow/main/installer/install.ps1 -OutFile install.ps1
         notepad install.ps1 ; .\install.ps1
 
 .PARAMETER Version

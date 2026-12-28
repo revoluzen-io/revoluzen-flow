@@ -182,9 +182,9 @@ until a curated `<id>.v2.json` cert manifest promotes them to **Certified**.
 
 ---
 
-## Same thing from the Copilot
+## Same thing from Flow Assistant
 
-Ask the Copilot to build a connector and it uses the same engine behind a
+Ask Flow Assistant to build a connector and it uses the same engine behind a
 human-approval gate:
 
 - `draft_connector_from_openapi` — give it `openapi_text` (paste the spec the
@@ -197,15 +197,15 @@ human-approval gate:
   which activates it as a Beta connector. The API key is entered later, on the
   Connection.
 
-### Optional: let the Copilot reach the web (default OFF)
+### Optional: let Flow Assistant reach the web (default OFF)
 
-Revoluzen Flow is local-first, so the Copilot cannot browse by default. An admin turns
-it on in **Settings → AI Provider → "Copilot web access"** — a live toggle, no
+Revoluzen Flow is local-first, so Flow Assistant cannot browse by default. An admin turns
+it on in **Settings → AI Provider → "Flow Assistant web access"** — a live toggle, no
 restart (or set `REVOLUZEN_FLOW_AI_WEB_ACCESS=1` for headless deploys). This registers
 two READ-tier tools: `web_fetch` (SSRF-hardened, ≤1 MB — **needs no key**) and
 `web_search`.
 
-**`web_fetch` needs no provider** — point the Copilot at a URL you know (the
+**`web_fetch` needs no provider** — point Flow Assistant at a URL you know (the
 common case for building a connector from a vendor's spec). `web_search`
 (discovery) needs a provider. Choose by deployment shape — enterprises should
 **not** have their users sign up for third-party search:

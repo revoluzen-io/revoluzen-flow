@@ -72,6 +72,13 @@ for pkg in _COLLECT:
     binaries += b
     hiddenimports += h
 
+# The version is written only in pyproject.toml. Ship it at the bundle root,
+# where app_meta.resolve_version looks (one level above revoluzen_flow/). The
+# build venv's dist-info cannot stand in: an editable install keeps the
+# version it was installed at, and the Linux/macOS builds may not install the
+# package at all.
+datas += [(os.path.join(REPO, "pyproject.toml"), ".")]
+
 # pywebview's Windows backend loads via pythonnet (clr); these are imported
 # dynamically and must be forced in. If the freeze ever can't bundle them,
 # `revoluzen-flow app` still falls back to a Chromium --app window at runtime.

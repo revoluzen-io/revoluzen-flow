@@ -37,7 +37,7 @@ Public surface:
   * ``ClarificationSet`` / ``ClarificationQuestion`` / ``ClarificationOption``
   * ``clarification_payload(set) -> dict`` — what the chat card receives
   * ``render_clarification_card(set) -> str`` — plain text for chat
-  * ``render_questions_for_model(set) -> str`` — for the Copilot's tool loop
+  * ``render_questions_for_model(set) -> str`` — for Flow Assistant's tool loop
 """
 
 from __future__ import annotations
@@ -1686,7 +1686,7 @@ def render_clarification_card(cset: ClarificationSet) -> str:
 
 
 def render_questions_for_model(cset: ClarificationSet) -> str:
-    """The same questions, written for the Copilot's tool loop to relay.
+    """The same questions, written for Flow Assistant's tool loop to relay.
 
     Kept short on purpose: a tool refusal reaches the model cut at 1000 characters.
     """

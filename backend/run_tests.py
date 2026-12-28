@@ -74,8 +74,10 @@ def generate_report(results: list[dict]) -> str:
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     total_time = sum(r["elapsed"] for r in results)
     all_passed = all(r["passed"] for r in results)
+    # This script sits next to the package, so its directory is on sys.path.
+    from revoluzen_flow.app_meta import VERSION as version
 
-    report = f"""# Revoluzen Flow v1.0.0 — Test Report
+    report = f"""# Revoluzen Flow v{version} — Test Report
 
 **Generated:** {now}
 **Status:** {'ALL PASSED' if all_passed else 'FAILURES DETECTED'}
@@ -172,7 +174,7 @@ Plus: Schema contract E2E, Data intelligence E2E, Full auth flow E2E.
 
 ```
 ┌─────────────────────────────────────────────────┐
-│              Revoluzen Flow v1.0.0                      │
+│ {('Revoluzen Flow v' + version).center(47)} │
 ├─────────────────────────────────────────────────┤
 │ 13 API Routers · 70+ Endpoints                  │
 │ 11 In-Memory Stores                             │

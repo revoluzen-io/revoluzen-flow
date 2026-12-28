@@ -35,6 +35,7 @@ import { getAgentStatus, type AgentStatus } from '../../api/agent';
 import { getOllamaStatus, type OllamaStatus } from '../../api/ollama';
 import { usePageContext } from '../../hooks/usePageContext';
 import { navigateTo } from '../../router';
+import { openHelpDoc } from '../../lib/openHelpDoc';
 
 /**
  * Compact "what's currently connected" status card. Polls
@@ -295,7 +296,7 @@ export default function AIPage({
       id: 'glossary',
       label: 'Glossary',
       title: 'Business glossary',
-      subtitle: 'Your terms and metrics. The Copilot uses them when a request does.',
+      subtitle: 'Your terms and metrics. Flow Assistant uses them when a request does.',
       icon: (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -428,7 +429,7 @@ export default function AIPage({
                 <AIProviderForm mode="user" />
               </div>
 
-              {/* Copilot web access — admin-only card (renders nothing for
+              {/* Flow Assistant web access — admin-only card (renders nothing for
                   non-admins). Lets an operator turn on web_fetch / web_search
                   live, without env vars or a restart. */}
               <WebAccessCard dark={dark} />
@@ -459,15 +460,14 @@ export default function AIPage({
                     Recorded evaluation results are available in Settings → Security & Diagnostics.
                   </p>
                   <a
-                    href="#help/docs/eval-harness.md"
+                    href="#help/reference"
                     onClick={(e) => {
                       e.preventDefault();
-                      try { sessionStorage.setItem('revoluzen_flow_docs_jump_to', 'eval-harness.md'); } catch { /* noop */ }
-                      navigateTo('help');
+                      openHelpDoc('eval-harness.md');
                     }}
                     className={`tap-24 inline-flex items-center gap-1 text-xs font-semibold mt-1.5 ${dark ? 'text-emerald-300 hover:text-emerald-200' : 'text-emerald-700 hover:text-emerald-900'}`}
                   >
-                    Open eval-harness.md
+                    How the evaluation works
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                       <line x1="7" y1="17" x2="17" y2="7" />
                       <polyline points="7 7 17 7 17 17" />

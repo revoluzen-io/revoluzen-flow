@@ -2,7 +2,7 @@
 
 "Active customer", "net revenue", "churned": words a business uses with a
 meaning of its own. Written down here once, by a person, they are what the
-Copilot reads when someone asks for a pipeline in those words. Without
+Flow Assistant reads when someone asks for a pipeline in those words. Without
 them, it guesses, and a guess at "net revenue" is a wrong number that looks
 right.
 
@@ -11,7 +11,7 @@ number: "net revenue"), with a definition in plain words, the other names
 people use for it, and optionally the SQL a person wrote for it (a metric's
 expression, a term's condition) and where it lives ("crm.accounts.status").
 
-The Copilot receives only the entries a request mentions (``match_terms``),
+Flow Assistant receives only the entries a request mentions (``match_terms``),
 by name or by another name, so a long glossary costs nothing until it is
 used. Definitions are written by people, never read from data: no row value
 goes to the model from here.

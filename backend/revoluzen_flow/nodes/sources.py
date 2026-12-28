@@ -233,7 +233,8 @@ class ExcelSourceNode(BaseNode):
 
         # Fallback: try DuckDB spatial extension (st_read)
         try:
-            ctx.conn.execute("INSTALL spatial; LOAD spatial;")
+            from revoluzen_flow.connections.runtime import ensure_duckdb_extension
+            ensure_duckdb_extension(ctx.conn, "spatial")
             layer = sheet_name if sheet_name else ""
             if layer:
                 return ctx.conn.sql(

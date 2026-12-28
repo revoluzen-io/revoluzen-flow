@@ -1,6 +1,6 @@
 """web_search tool — read-only, OPT-IN.
 
-Searches the web via a configured provider so the Copilot can discover a
+Searches the web via a configured provider so Flow Assistant can discover a
 vendor's API/docs pages, then read the best hit with ``web_fetch``. Registered
 only when ``REVOLUZEN_FLOW_AI_WEB_ACCESS=1``; the provider + key are set separately
 (see ``revoluzen_flow.ai.web.search``). With no provider configured the tool returns a
@@ -49,7 +49,7 @@ DEFINITION = ToolDefinition(
         "Search the web for pages matching a query and return titles + URLs + "
         "snippets — use it to find a vendor's API or developer-docs page, then read "
         "the best result with web_fetch. Only available when the operator has enabled "
-        "Copilot web access AND configured a search provider; if the provider isn't "
+        "Flow Assistant web access AND configured a search provider; if the provider isn't "
         "configured this returns configured=false with instructions, so tell the user "
         "to paste the spec/docs URL instead. Note: many vendors (e.g. FactoHR) don't "
         "publish a public API spec, so a search may find no usable spec."

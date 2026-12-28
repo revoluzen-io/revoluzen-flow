@@ -950,6 +950,15 @@ class MicrosoftGraphSourceNode(_GraphBase, BaseNode):
             # Follow Graph's @odata.nextLink for pagination.
             next_url = body.get("@odata.nextLink") if paginate else None
 
+        if next_url:
+            # Pages remain. A sample may stop here; a full run used to as well,
+            # and reported success with the rest missing (fixed 2026-12-23).
+            from revoluzen_flow.nodes.guardrails import is_sample
+            if not is_sample(ctx):
+                raise ValueError(
+                    f"Microsoft Graph: there are more than {max_pages} pages, the Max Pages setting. The run "
+                    f"stopped so that no rows are left out. Raise Max Pages to read everything.")
+
         if not rows:
             # Empty result — return a zero-row relation with a
             # placeholder column so downstream `select *` doesn't
@@ -1020,5 +1029,5 @@ class MicrosoftGraphSourceNode(_GraphBase, BaseNode):
              "description": "Walk every page until exhausted. Disable for quick samples."},
             {"name": "max_pages", "type": "number", "label": "Max Pages",
              "default": 100,
-             "description": "Safety cap on pagination loops. Increase for big tenants."},
+             "description": "A full run that finds more pages than this fails, so no rows are left out."},
         ]

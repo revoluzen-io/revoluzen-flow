@@ -3,7 +3,7 @@
 Registering a tool is not enough. agent.py narrows the candidate set to
 8 tools (local) or 14 (cloud) before any schema reaches the model, via
 `select_tools`. A tool that is registered but never selected is invisible
-to the Copilot — which is exactly the state `get_security_posture` was in
+to Flow Assistant — which is exactly the state `get_security_posture` was in
 when it was first added: no page pack, no keyword group, and an
 alphabetical fill that never reached it.
 

@@ -1,7 +1,7 @@
 """
 list_templates tool — read-only.
 
-Lets the Copilot recommend a template when the user describes what they
+Lets Flow Assistant recommend a template when the user describes what they
 want to build ("I need to sync Postgres to a warehouse", "show me a
 data-quality starter", "what AI templates do you have"). Returns metadata
 for both built-in templates (the curated 10 that ship with the gallery)

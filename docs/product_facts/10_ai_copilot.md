@@ -1,12 +1,12 @@
-# Revoluzen Flow AI Copilot — what's in OSS, what's Plus
+# Flow Assistant — what's in OSS, what's Plus
 
-Per `edition-matrix.md` line 89-107, the agentic Copilot ships in OSS. Plus adds organizational guardrails.
+Per `edition-matrix.md` line 89-107, the agentic Flow Assistant ships in OSS. Plus adds organizational guardrails.
 
 ## OSS Free includes
 
 ### The dock + chat
 
-**Copilot dock** — resizable, page-aware floating chat panel. Slash commands (`/help`, `/explain`, `/diagnose`). Lives bottom-right, collapsible to a small button.
+**Flow Assistant dock** — resizable, page-aware floating chat panel. Slash commands (`/help`, `/explain`, `/diagnose`). Lives bottom-right, collapsible to a small button.
 
 **Three-layer knowledge architecture** (May 4 2026):
 - **Layer 1 — session context block** — every turn carries who the user is, role, environment, edition, current page, workspace counts, what they can/can't do. Cap ~600 tokens; never dropped under budget pressure.
@@ -28,7 +28,15 @@ The fast lane uses a reasoning gate — prompts containing "why", "explain", "co
 
 ### Asking before drafting
 
-Asked to build a pipeline, the Copilot first works out where the data comes from and where it goes. Whatever the request left open, it asks on a card, offering this workspace's real connections, uploaded files and managed tables as one-click choices. For example, "load orders into the warehouse" asks which connection holds the warehouse. A connection that doesn't exist yet can be created in the chat, with the same form as the Connections page; what you type there goes straight to the connection store and never reaches the model or the transcript. Only ids and names go to the planner.
+Asked to build a pipeline, Flow Assistant first works out where the data comes from and where it goes. Whatever the request left open, it asks on a card, offering this workspace's real connections, uploaded files and managed tables as one-click choices. For example, "load orders into the warehouse" asks which connection holds the warehouse. A connection that doesn't exist yet can be created in the chat, with the same form as the Connections page; what you type there goes straight to the connection store and never reaches the model or the transcript. Only ids and names go to the planner.
+
+### Several steps in one message, then changes
+
+One message can describe a whole pipeline (load, filter, total, save). The result is a draft with every step listed. Each step on the draft shows what it does, or asks for what is missing: which file, which rows to keep, which column to sort by. The columns that reach the step are offered. Steps can be changed, added and removed there before the draft is applied. **Apply to canvas** is ready when every step has its inputs; **Finish it on the canvas** applies it as it is. Later messages in the same chat change that draft: "also sort by amount", "remove the filter". In the Editor they change the open pipeline, with Undo. This works on every page, and for common steps also without a connected model. Nothing is saved until the person presses the button on the draft.
+
+### Checking a model when it is connected
+
+Insights → AI Provider asks a newly connected model five short questions and names the features it is not a good fit for, why, and what to choose instead. It blocks nothing.
 
 ### The agent loop
 
@@ -71,7 +79,7 @@ The tool count derived from the codebase is **37 tools** organised in three tier
 - `suggest_join_keys` — for a Join step, the column pairs whose values overlap in both inputs, ranked with names and types; returns counts and column names, never values. Added 2026-11-11
 - `get_incidents` — the pipelines failing now (open incidents), the groups of them that share one cause (the same connection or the same error), and for one incident: the failed step, the kind of failure, when it last worked, the versions saved since, and what the auto-recover policy tried. Added 2026-11-11
 - `list_quality_rule_sets` — the workspace's shared quality rule sets (named Data Quality rules many pipelines use) with the columns each checks, so a draft picks a set instead of retyping its rules. Added 2026-11-11
-- `lookup_business_terms` — the workspace's business glossary (its own terms and metrics, with definitions, other names and SQL). The terms a request mentions are also put in front of the Copilot and every pipeline draft without a call. Added 2026-11-11
+- `lookup_business_terms` — the workspace's business glossary (its own terms and metrics, with definitions, other names and SQL). The terms a request mentions are also put in front of Flow Assistant and every pipeline draft without a call. Added 2026-11-11
 
 **7 SAFE_WRITE tier** (standard RBAC, inline preview, idempotency cache):
 
@@ -87,7 +95,7 @@ The tool count derived from the codebase is **37 tools** organised in three tier
 - `draft_connector_from_samples` — drafts a connector from 1–5 sample responses
 - `test_connection` — tests a saved connection (no secrets reach the LLM)
 
-**Copilot roles** (2026-11-11, `ai/roles.py`): the tools fall into four roles that an admin switches on or off per workspace in **Settings → Copilot roles**: **Discover** (read connections, catalog, pipelines, storage, columns, specs, rule sets, the glossary; suggest join keys), **Build** (draft and change pipelines, connectors, alert rules, reports), **Test** (validate a draft, test-run it, test a connection) and **Operate** (runs, schedules, incidents, health, findings; start or stop a run). All are on by default. A role that is off removes its tools, including the quick run, stop and test actions, and the Copilot is told which roles are off so it says so. Help, the workspace overview, history recall and the user's own role always stay. Roles never let the Copilot do more than the person's own rank allows.
+**Flow Assistant roles** (2026-11-11, `ai/roles.py`): the tools fall into four roles that an admin switches on or off per workspace in **Settings → Flow Assistant roles**: **Discover** (read connections, catalog, pipelines, storage, columns, specs, rule sets, the glossary; suggest join keys), **Build** (draft and change pipelines, connectors, alert rules, reports), **Test** (validate a draft, test-run it, test a connection) and **Operate** (runs, schedules, incidents, health, findings; start or stop a run). All are on by default. A role that is off removes its tools, including the quick run, stop and test actions, and Flow Assistant is told which roles are off so it says so. Help, the workspace overview, history recall and the user's own role always stay. Roles never let Flow Assistant do more than the person's own rank allows.
 
 **Not every tool is offered on every turn.** `ai/tool_selector.py` narrows
 the candidate set to 8 (local models) or 14 (cloud) per request, because
@@ -110,7 +118,7 @@ All three tiers are workspace-scoped + sanitization-gated + audit-logged. The dr
 - **Dry-run-by-default** — new HIGH_IMPACT_WRITE tools force dry-run for the first 3 successful runs before unlocking live mode
 - **Confirmation card** — every write surfaces a before/after preview the user must approve
 - **Trace store** — every run persisted with replay-safe step records (input/output hashes, never raw values)
-- **AI activity** (Insights → Activity) — each AI request, from the Copilot or from another feature (drafting a pipeline in the Editor, SQL help, run and notification summaries), with the model, tokens, estimated cost and whether it failed. Pipeline runs are on Executions, not here
+- **AI activity** (Insights → Activity) — each AI request, from Flow Assistant or from another feature (drafting a pipeline in the Editor, SQL help, run and notification summaries), with the model, tokens, estimated cost and whether it failed. Pipeline runs are on Executions, not here
 - **Prompt signing** — HMAC system prompt integrity check, refuses tampered prompts at module-load time
 - **Tool-tier RBAC** — 4 roles × 2 envs × 3 tiers gating who can call which tier
 - **Wallet caps** — per-user daily token cap, per-request cap, max-iterations cap, wall-clock cap. Layered defense against runaway loops + denial-of-wallet.

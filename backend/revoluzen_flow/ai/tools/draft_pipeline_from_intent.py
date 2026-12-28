@@ -6,7 +6,7 @@ existing `ai_generate_pipeline` planner. Returns the IR + a draft_id so the
 agent can describe the proposed pipeline to the user; an explicit follow-up
 `apply_pipeline_draft` call (high-impact-write) actually saves it.
 
-This is the keystone of "end-to-end pipeline building" via Copilot:
+This is the keystone of "end-to-end pipeline building" via Flow Assistant:
   user: "Load orders.csv, filter status=active, write to a Parquet file"
   agent: calls draft_pipeline_from_intent → returns IR with 3 steps
   agent: shows summary + diff to user via ConfirmationCard

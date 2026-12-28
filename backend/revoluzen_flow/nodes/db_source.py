@@ -13,7 +13,7 @@ import math
 import os
 import sqlite3
 import time
-from datetime import date, datetime, time as time_of_day
+from datetime import date, datetime, time as time_of_day, timezone
 from decimal import Decimal
 from typing import Any, TYPE_CHECKING
 
@@ -43,6 +43,47 @@ logger = logging.getLogger(__name__)
 _IDENT_RE = _re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*$")
 
 
+def _has_pytz() -> bool:
+    """Whether DuckDB can hand a TIMESTAMPTZ to Python: it needs pytz for that."""
+    try:
+        import pytz  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _date_kind(v: Any) -> str | None:
+    """The DuckDB type of a date or time value, or None for anything else.
+
+    A time of day with an offset gives "TIMETZ", which is always kept as text:
+    DuckDB's TIME drops the offset without a word.
+    """
+    if isinstance(v, datetime):  # before date, because a datetime is a date
+        return "TIMESTAMPTZ" if v.tzinfo else "TIMESTAMP"
+    if isinstance(v, date):
+        return "DATE"
+    if isinstance(v, time_of_day):
+        return "TIMETZ" if v.tzinfo else "TIME"
+    return None
+
+
+def _date_text(v: Any) -> str:
+    """A date or time as text, with its offset if it has one.
+
+    A datetime with an offset is given in UTC. It is the same moment, and with
+    one offset for the whole column the text sorts in time order, which the
+    saved cursor of an incremental read depends on.
+    """
+    if isinstance(v, datetime):
+        if v.tzinfo:
+            try:
+                v = v.astimezone(timezone.utc)
+            except OverflowError:  # the first or last day Python can hold
+                pass
+        return v.isoformat(" ")
+    return v.isoformat()
+
+
 def _validate_identifier(name: str, *, kind: str = "identifier",
                          prefix: str = "DB Source") -> str:
     """Validate a SQL identifier (schema/table/column/watermark column).
@@ -62,6 +103,66 @@ def _validate_identifier(name: str, *, kind: str = "identifier",
             f"a query-mode SQL statement instead of table mode."
         )
     return s
+
+
+def _name_quoter(conn_type: str, config: dict):
+    """The function that quotes a name for this connection's database."""
+    from revoluzen_flow.nodes.activities import _quote_ident
+    if conn_type != "odbc":
+        return lambda name: _quote_ident(name, conn_type)
+    # Any database can be behind ODBC, so its driver says which quote it reads.
+    from revoluzen_flow.connections import odbc
+    mark = odbc.quote_mark(config)
+    return lambda name: mark + (name.replace(mark, mark * 2) if mark else name) + mark
+
+
+_MSSQL_TIME = _re.compile(r"(\d{4})-(\d\d)-(\d\d)(?:([ T]\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?([+-]\d\d:\d\d)?)?")
+
+
+_ZONED_TEXT = _re.compile(r"\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d{1,6})?[+-]\d\d:\d\d")
+
+
+def _mssql_cursor(text: str, is_time: bool) -> str:
+    """The saved place in a form every SQL Server date type reads.
+
+    2026-12-26: a DATETIME column takes at most three decimals, so the six
+    Python writes stopped the second incremental run. ``is_time``: the column
+    holds a date or time, not text. Then the date goes without dashes, because
+    a login whose language puts the day first reads 2026-12-05 as 12 May.
+    """
+    found = _MSSQL_TIME.fullmatch(text)
+    if not found:
+        return text
+    year, month, day, clock, part, zone = found.groups()
+    part = (part or "").ljust(6, "0") if part else ""
+    if zone:  # a DATETIMEOFFSET column, which is handed on as text
+        part = part.ljust(6, "0") + "9"
+    elif part.endswith("000"):
+        part = part[:3]
+    elif part and is_time:
+        part += "9"  # DATETIME2 keeps a seventh decimal that is not read here
+    date = f"{year}{month}{day}" if is_time else f"{year}-{month}-{day}"
+    clock = (clock or "").replace("T", " ") if is_time else clock or ""
+    return date + clock + (f".{part}" if part else "") + (zone or "")
+
+
+def _cursor_value(value: Any, conn_type: str, is_time: bool = False) -> tuple[str, tuple]:
+    """The incremental filter's value as SQL text, and its bound parameters.
+
+    MySQL reads a backslash as an escape, so doubling the quotes is not
+    enough: a value holding \\' could end the text and add SQL of its own.
+    Such a value goes to MySQL as hex, which has nothing to escape in any SQL
+    mode. An ODBC database can be MySQL too, so there it is a parameter.
+    """
+    text = str(value)
+    if conn_type in ("mssql", "sqlserver", "synapse"):
+        text = _mssql_cursor(text, is_time)
+    if "\\" in text:
+        if conn_type in ("mysql", "mariadb"):
+            return "_utf8mb4 0x" + text.encode("utf-8").hex(), ()
+        if conn_type == "odbc":
+            return "?", (text,)
+    return "'" + text.replace("'", "''") + "'", ()
 
 
 def _reject_stacked_statements(clause: str, *, kind: str,
@@ -114,7 +215,9 @@ def _get_connection_config(
                 from revoluzen_flow.connections.credentials import apply_linked_credential
                 apply_linked_credential(config, cred.config)
 
-        return config, connection.type
+        # MariaDB is read and written the way MySQL is. Steps knew only "mysql",
+        # so a connection saved as MariaDB was refused (2026-12-25).
+        return config, "mysql" if connection.type == "mariadb" else connection.type
     except Exception:
         return None
 
@@ -576,9 +679,20 @@ class DbSourceNode(BaseNode):
         if source_mode == "procedure":
             return self._execute_procedure(ctx, connection_id)
 
+        # Resolve the connection first: its database decides how names are
+        # quoted (MySQL uses backticks) and how a sample is capped (SQL
+        # Server uses TOP, most others LIMIT).
+        if connection_id:
+            result = _get_connection_config(connection_id)
+            if not result:
+                raise ValueError(f"DB Source: connection '{connection_id}' not found")
+            config, conn_type = result
+        else:
+            config, conn_type = {}, "duckdb"
+
         # Build the SQL query based on mode
         if source_mode == "table":
-            query = self._build_table_query()
+            query = self._build_table_query(_name_quoter(conn_type, config))
         else:
             query = self.params.get("query", "")
 
@@ -596,6 +710,7 @@ class DbSourceNode(BaseNode):
         watermark_col = self.params.get("watermark_column", "").strip()
         watermark_val = self.params.get("watermark_value", "").strip()
 
+        cursor_is_time = False
         if sync_mode == "incremental" and watermark_col and not watermark_val:
             stored = self._load_sync_cursor(ctx, watermark_col)
             if stored is not None:
@@ -610,32 +725,23 @@ class DbSourceNode(BaseNode):
                 # backend/revoluzen_flow/engine/lookback.py for the math +
                 # cursor-type handling.
                 watermark_val = self._apply_cursor_lookback(stored)
+                cursor_is_time = self._cursor_is_time(ctx, watermark_col)
 
+        query_params: tuple = ()
         if watermark_col and watermark_val:
             # Wrap original query and add incremental filter.
             # watermark_col is concatenated as an identifier and is
             # expression-resolvable from external `$vars`, so validate it
             # against the strict identifier pattern (quoting alone is not
-            # enough). watermark_val stays single-quote-escaped.
+            # enough). _cursor_value makes watermark_val safe for the database.
             safe_col = _validate_identifier(watermark_col, kind="watermark column")
-            safe_val = str(watermark_val).replace("'", "''")
+            value_sql, query_params = _cursor_value(watermark_val, conn_type, cursor_is_time)
+            # Quoted the connection's own way: MySQL reads "col" as a text
+            # value, so the filter was true for every row (2026-12-23).
             query = (
                 f"SELECT * FROM ({query}) AS __incr "
-                f'WHERE "{safe_col}" > \'{safe_val}\''
+                f"WHERE {_name_quoter(conn_type, config)(safe_col)} > {value_sql}"
             )
-
-        # Resolve the connection's dialect BEFORE applying the sample
-        # limit — different dialects need different keywords (MSSQL
-        # uses TOP, every other dialect uses LIMIT). Without this, the
-        # sample wrapper produced `... LIMIT N` and SQL Server rejected
-        # it with `Incorrect syntax near 'LIMIT'`.
-        if connection_id:
-            result = _get_connection_config(connection_id)
-            if not result:
-                raise ValueError(f"DB Source: connection '{connection_id}' not found")
-            config, conn_type = result
-        else:
-            config, conn_type = {}, "duckdb"
 
         if conn_type == "mongodb":
             rows, columns = self._execute_mongodb(config)
@@ -680,7 +786,7 @@ class DbSourceNode(BaseNode):
         # direct-connect path until later phases of the rollout.
         rows, columns = self._execute_real(
             conn_type, config, query,
-            ctx=ctx, connection_id=connection_id, max_rows=odbc_max_rows,
+            ctx=ctx, connection_id=connection_id, params=query_params, max_rows=odbc_max_rows,
         )
 
         relation = self._relation_from_rows(ctx, rows, columns)
@@ -798,6 +904,13 @@ class DbSourceNode(BaseNode):
             pass
         return None
 
+    def _cursor_is_time(self, ctx: "ExecutionContext", cursor_col: str) -> bool:
+        """The last run read the cursor column as a date or time, not as text."""
+        from revoluzen_flow.engine.sync_state_store import sync_state_store
+        known = sync_state_store.get_columns(getattr(ctx, "workflow_id", None) or "",
+                                             self.params.get("_step_id", "") or "") or []
+        return any(c[0] == cursor_col and str(c[1]).upper().startswith(("DATE", "TIMESTAMP")) for c in known)
+
     def _save_sync_cursor(self, ctx: "ExecutionContext", cursor_col: str,
                           rows_loaded: int, relation=None) -> None:
         """After a successful incremental load, compute MAX(cursor_col)
@@ -828,8 +941,15 @@ class DbSourceNode(BaseNode):
                     )
                     return
                 quoted = '"' + cursor_col.replace('"', '""') + '"'
-                row = fetch_one(relation.aggregate(f"MAX({quoted})"))
+                row = fetch_one(relation.aggregate(f"MAX({quoted}), typeof(MAX({quoted}))"))
                 new_cursor = str(row[0]) if row and row[0] is not None else None
+                if new_cursor is not None and str(row[1]) == "VARCHAR" and _ZONED_TEXT.fullmatch(new_cursor):
+                    # Times with a zone can be text here, and 12:00+05:00 is
+                    # earlier than 10:00+00:00: take the latest moment.
+                    latest = fetch_one(relation.aggregate(f"max_by({quoted}, CAST({quoted} AS TIMESTAMPTZ))"))
+                    new_cursor = str(latest[0])
+                if new_cursor is not None:
+                    sync_state_store.save_columns(workflow_id, step_id, [[cursor_col, str(row[1])]])
             except Exception:  # noqa: BLE001 — keep stale cursor on probe failure
                 new_cursor = None
             if new_cursor is None:
@@ -856,8 +976,8 @@ class DbSourceNode(BaseNode):
         except Exception:  # noqa: BLE001 — never break the run on a cursor save
             pass
 
-    def _build_table_query(self) -> str:
-        """Build a SELECT query from table mode parameters."""
+    def _build_table_query(self, quote) -> str:
+        """Build a SELECT query from table mode parameters; ``quote`` quotes a name."""
         table = self.params.get("table", "").strip()
         schema_name = self.params.get("schema", "").strip()
         columns = self.params.get("columns", "").strip()
@@ -876,11 +996,11 @@ class DbSourceNode(BaseNode):
             col_names = [c.strip() for c in columns.split(",") if c.strip()]
             for c in col_names:
                 _validate_identifier(c, kind="column")
-            col_list = ", ".join(f'"{c}"' for c in col_names)
+            col_list = ", ".join(quote(c) for c in col_names)
         else:
             col_list = "*"
 
-        full_table = f'"{schema_name}"."{table}"' if schema_name else f'"{table}"'
+        full_table = ".".join(quote(p) for p in (schema_name, table) if p)
         sql = f"SELECT {col_list} FROM {full_table}"
         if where:
             # Operator-trusted free-form clause — reject stacked statements.
@@ -1049,14 +1169,16 @@ class DbSourceNode(BaseNode):
                 # conn.cancel() so cancel_run() interrupts this query
                 # mid-flight. No-op when there's no run token. [LIVE-SMOKE]
                 from revoluzen_flow.engine.cancellation import (
-                    register_connection_cancel, unregister_connection_cancel,
+                    get_token, pass_stop_on, register_connection_cancel, unregister_connection_cancel,
                 )
                 _cancel_cb = register_connection_cancel(run_id, conn)
                 try:
-                    cur.execute(query, params) if params else cur.execute(query)
-                    columns = [desc[0] for desc in cur.description] if cur.description else []
-                    rows = cur.fetchall()
-                    return rows, columns
+                    # Repeated, for a Stop that came before the query started.
+                    with pass_stop_on(get_token(run_id) if _cancel_cb else None, _cancel_cb):
+                        cur.execute(query, params) if params else cur.execute(query)
+                        columns = [desc[0] for desc in cur.description] if cur.description else []
+                        rows = cur.fetchall()
+                        return rows, columns
                 finally:
                     unregister_connection_cancel(run_id, _cancel_cb)
             except Exception:
@@ -1075,15 +1197,16 @@ class DbSourceNode(BaseNode):
             # run interrupts this query mid-flight. No-op without a run
             # token. [LIVE-SMOKE]
             from revoluzen_flow.engine.cancellation import (
-                register_connection_cancel, unregister_connection_cancel,
+                get_token, pass_stop_on, register_connection_cancel, unregister_connection_cancel,
             )
             _cancel_cb = register_connection_cancel(run_id, conn)
             try:
-                cur = conn.cursor()
-                cur.execute(query, params) if params else cur.execute(query)
-                columns = [desc[0] for desc in cur.description] if cur.description else []
-                rows = cur.fetchall()
-                return rows, columns
+                with pass_stop_on(get_token(run_id) if _cancel_cb else None, _cancel_cb):
+                    cur = conn.cursor()
+                    cur.execute(query, params) if params else cur.execute(query)
+                    columns = [desc[0] for desc in cur.description] if cur.description else []
+                    rows = cur.fetchall()
+                    return rows, columns
             finally:
                 unregister_connection_cancel(run_id, _cancel_cb)
                 conn.close()
@@ -1243,9 +1366,30 @@ class DbSourceNode(BaseNode):
                 conn.close()
 
     def _rows_to_values(self, rows: list[tuple], columns: list[str]) -> str:
-        """Convert rows to a DuckDB VALUES clause."""
+        """Convert rows to a DuckDB VALUES clause.
+
+        A date or time keeps its type only when the whole column agrees on one.
+        DuckDB refuses a column that mixes dates with other values, which SQLite
+        for one can return, so all of such a column becomes text.
+
+        A datetime with a time zone is a TIMESTAMPTZ. Without pytz the first
+        step that fetches one would fail, so it becomes text with its offset;
+        the offset is never dropped, or a destination could store another moment.
+        """
         if not rows:
             return "(NULL)" + ", (NULL)" * (len(columns) - 1)
+
+        typed: set[int] = set()    # columns whose dates and times keep their type
+        as_text: set[int] = set()  # columns that mix dates with other values
+        for i in range(len(columns)):
+            kinds = {_date_kind(row[i]) for row in rows if row[i] is not None}
+            if kinds <= {"DATE", "TIMESTAMP"} or kinds == {"TIME"}:
+                typed.add(i)
+            elif kinds == {"TIMESTAMPTZ"}:
+                if _has_pytz():
+                    typed.add(i)
+            elif None in kinds and len(kinds) > 1:
+                as_text.add(i)
 
         def format_val(v):
             if v is None:
@@ -1260,18 +1404,22 @@ class DbSourceNode(BaseNode):
             # arrive as VARCHAR, so SUM(amount) or a date comparison then fails.
             if isinstance(v, Decimal):
                 return format(v, "f") if v.is_finite() else "NULL"
-            if isinstance(v, datetime):
-                return f"{'TIMESTAMPTZ' if v.tzinfo else 'TIMESTAMP'} '{v.isoformat(' ')}'"
-            if isinstance(v, date):
-                return f"DATE '{v.isoformat()}'"
-            if isinstance(v, time_of_day):
-                return f"TIME '{v.isoformat()}'"
             # String — escape single quotes
             return "'" + str(v).replace("'", "''") + "'"
 
+        def format_cell(i, v):
+            kind = _date_kind(v)
+            if kind and i in typed:
+                return f"{kind} '{v.isoformat(' ') if isinstance(v, datetime) else v.isoformat()}'"
+            if kind:
+                return f"'{_date_text(v)}'"
+            if i in as_text and v is not None and not isinstance(v, str):
+                return "'" + str(v).replace("'", "''") + "'"
+            return format_val(v)
+
         parts = []
         for row in rows:
-            vals = ", ".join(format_val(v) for v in row)
+            vals = ", ".join(format_cell(i, v) for i, v in enumerate(row))
             parts.append(f"({vals})")
         return ", ".join(parts)
 

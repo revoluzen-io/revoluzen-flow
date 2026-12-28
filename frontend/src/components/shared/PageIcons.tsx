@@ -108,7 +108,7 @@ const PAGE_ICON_CONTENT: Record<PageIconKey, IconContent> = {
     ),
   },
   editor: {
-    meaning: 'Pencil — the page where you AUTHOR a pipeline. Never the lightning bolt (that means AI / Copilot).',
+    meaning: 'Pencil — the page where you AUTHOR a pipeline. Never the lightning bolt (that means AI / Flow Assistant).',
     children: (
       <>
         <path d="M12 20h9" />

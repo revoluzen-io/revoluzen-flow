@@ -456,7 +456,7 @@ export default function StepIODrawer({ open, executionId, stepId, stepLabel, ste
           </span>
         </div>
 
-        {/* Export buttons — moved from footer so the Copilot widget doesn't cover them */}
+        {/* Export buttons — moved from footer so Flow Assistant widget doesn't cover them */}
         {showExport && (
           <div className="shrink-0 flex items-center gap-1">
             <button

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useWorkflowStore } from '../stores/workflowStore';
 import { returnFromReveal, revealNode, setSettingsDockOpen } from './editor/revealNode';
 import { api } from '../api/client';
+import { openHelpDoc } from '../lib/openHelpDoc';
 import { ModuleIcon } from './ModulesPanel';
 import { InputPane, InspectPane } from './NodeDataPane';
 import { nodeTypeLabel } from './modulesPanelData';
@@ -15,6 +16,7 @@ import { DataInBand, DataOutBand } from './NodeConfigFrame';
 import { buildDataIn, buildDataOut, deriveOutputColumns, resolveInputs } from '../utils/nodeUiContract';
 import { hasSideEffect } from '../utils/nodeArity';
 import { apiSourceOperation } from '../utils/apiSourcePaging';
+import { LINK_STYLES, linkCondition, type LinkCondition } from '../utils/linkCondition';
 import ExpressionPreview from './ExpressionPreview';
 import DataQualityRules, { IgnoredStepSettings } from './DataQualityRules';
 import RuleSetPicker from './quality/RuleSetPicker';
@@ -639,14 +641,14 @@ export default function ConfigPanel() {
 
   const connectedUpstream = upstreamEdges.map(e => {
     const n = nodes.find(nd => nd.id === e.source);
-    return n ? { id: n.id, label: (n.data as any).label || (n.data as any).stepType, stepType: (n.data as any).stepType, condition: (e.data as any)?.condition || 'completion' } : null;
-  }).filter(Boolean) as Array<{ id: string; label: string; stepType: string; condition: string }>;
+    return n ? { id: n.id, label: (n.data as any).label || (n.data as any).stepType, stepType: (n.data as any).stepType, condition: linkCondition((e.data as any)?.condition) } : null;
+  }).filter(Boolean) as Array<{ id: string; label: string; stepType: string; condition: LinkCondition }>;
 
   const downstreamEdges = edges.filter(e => e.source === node.id);
   const connectedDownstream = downstreamEdges.map(e => {
     const n = nodes.find(nd => nd.id === e.target);
-    return n ? { id: n.id, label: (n.data as any).label || (n.data as any).stepType, stepType: (n.data as any).stepType, condition: (e.data as any)?.condition || 'completion' } : null;
-  }).filter(Boolean) as Array<{ id: string; label: string; stepType: string; condition: string }>;
+    return n ? { id: n.id, label: (n.data as any).label || (n.data as any).stepType, stepType: (n.data as any).stepType, condition: linkCondition((e.data as any)?.condition) } : null;
+  }).filter(Boolean) as Array<{ id: string; label: string; stepType: string; condition: LinkCondition }>;
 
   // Only show prev/next for actually connected nodes — never fall back to
   // position-based. These slots are scaffolded UI for a future "navigate to
@@ -662,11 +664,6 @@ export default function ConfigPanel() {
   const prevNode: _AdjacentNode = _resolveAdjacent();
   const nextNode: _AdjacentNode = _resolveAdjacent();
 
-  const COND_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-    completion: { bg: 'bg-indigo-50', text: 'text-indigo-600', border: 'border-indigo-200' },
-    success: { bg: 'bg-green-50', text: 'text-green-600', border: 'border-green-200' },
-    failure: { bg: 'bg-red-50', text: 'text-red-600', border: 'border-red-200' },
-  };
 
   const updateSettings = (key: string, value: any) => {
     updateNodeParams(node.id, { _settings: { ...settings, [key]: value } });
@@ -808,7 +805,7 @@ export default function ConfigPanel() {
       {!dockedPanel && !docked && (
       <div className="pointer-events-auto mr-3 flex flex-col gap-1.5 w-[150px] shrink-0 items-end">
         {connectedUpstream.length > 0 ? connectedUpstream.map(up => {
-          const cond = COND_COLORS[up.condition] || COND_COLORS.completion;
+          const cond = LINK_STYLES[up.condition];
           return (
             <button
               key={up.id}
@@ -854,7 +851,7 @@ export default function ConfigPanel() {
 
           Outer wrapper provides the brand-gradient border (1.5px) — the
           inner div holds the actual content on a white background. The
-          gradient is the same indigo→purple→pink as the Copilot
+          gradient is the same indigo→purple→pink as Flow Assistant
           pill so the panel reads as part of the same product family. */}
       {/*
         2026-05-22 — height bound. The parent wrapper is already
@@ -1772,14 +1769,14 @@ export default function ConfigPanel() {
       {!dockedPanel && !docked && (
       <div className="pointer-events-auto ml-3 flex flex-col gap-1.5 w-[150px] shrink-0">
         {connectedDownstream.length > 0 ? connectedDownstream.map(down => {
-          const cond = COND_COLORS[down.condition] || COND_COLORS.completion;
+          const cond = LINK_STYLES[down.condition];
           return (
             <div key={down.id} className="flex flex-col gap-0.5">
               {/* Condition label */}
               <div className="flex items-center gap-1 pl-1">
-                <div className={`h-px w-3 ${down.condition === 'success' ? 'bg-green-300' : down.condition === 'failure' ? 'bg-red-300' : 'bg-indigo-300'}`} />
+                <div className="h-px w-3" style={{ background: cond.color }} />
                 <span className={`text-[7px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${cond.bg} ${cond.text} ${cond.border} border`}>
-                  on {down.condition}
+                  {cond.label}
                 </span>
               </div>
               <button
@@ -5909,27 +5906,42 @@ function SortConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
   );
 }
 
-function RenameConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
-  if (columns.length > 0) {
-    return (
-      <Field label="Column Mapping">
-        <ColumnMapper
-          columns={columns}
-          mappings={params.mappings || {}}
-          onChange={(mappings) => onChange(nodeId, { mappings })}
-        />
-      </Field>
-    );
-  }
+export function RenameConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
+  const mappings: Record<string, string> = params.mappings || {};
+  const dropped = params.keep_unmapped || Object.keys(mappings).length === 0
+    ? []
+    : columns.filter((c) => !mappings[c]);
   return (
-    <Field label="Mappings (JSON: old → new)">
-      <TextArea
-        value={params.mappings ? JSON.stringify(params.mappings, null, 2) : '{}'}
-        onChange={(v) => { try { onChange(nodeId, { mappings: JSON.parse(v) }); } catch {} }}
-        placeholder='{"old_name": "new_name"}'
-        rows={4}
-      />
-    </Field>
+    <>
+      {columns.length > 0 ? (
+        <Field label="Column Mapping">
+          <ColumnMapper
+            columns={columns}
+            mappings={mappings}
+            onChange={(next) => onChange(nodeId, { mappings: next })}
+          />
+        </Field>
+      ) : (
+        <Field label="Mappings (JSON: old → new)">
+          <TextArea
+            value={params.mappings ? JSON.stringify(params.mappings, null, 2) : '{}'}
+            onChange={(v) => { try { onChange(nodeId, { mappings: JSON.parse(v) }); } catch {} }}
+            placeholder='{"old_name": "new_name"}'
+            rows={4}
+          />
+        </Field>
+      )}
+      <Field label="Other columns">
+        <Toggle
+          value={!!params.keep_unmapped}
+          onChange={(v) => onChange(nodeId, { keep_unmapped: v })}
+          label="Keep the other columns"
+        />
+        {dropped.length > 0 && (
+          <p className="text-xs text-amber-700 mt-1">This step drops: {dropped.join(', ')}</p>
+        )}
+      </Field>
+    </>
   );
 }
 
@@ -8867,14 +8879,45 @@ function DeltaSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps
   );
 }
 
-function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTypes, mappingOnly }: ConfigProps) {
+// Connections the Destination writes through connectors/jdbc.py, and those of
+// them that can replace rows. Mirrors _DIALECT_CONNECTION_TYPES and REPLACE_DIALECTS.
+const WAREHOUSE_CONNECTIONS = ['snowflake', 'bigquery', 'redshift', 'databricks', 'clickhouse', 'oracle'];
+const REPLACE_WAREHOUSES = ['snowflake', 'redshift', 'oracle'];
+// Warehouses with a merge loader (engine/bulk_load/dialects).
+const MERGE_WAREHOUSES = ['snowflake', 'bigquery', 'redshift'];
+// Older steps save `write_mode`, in other words. Mirrors WRITE_MODE_WORDS in nodes/activities.py.
+const WRITE_MODE_WORDS: Record<string, string> = { overwrite: 'create', replace: 'create', upsert: 'merge', truncate_load: 'truncate' };
+const WRITE_MODE_LABELS: Record<string, string> = {
+  create: 'Create (drop and recreate)',
+  append: 'Append',
+  truncate: 'Empty the table, then insert',
+  merge: 'Merge (update rows with the same keys, add new ones)',
+  apply_changes: 'Apply changes (from Change Data Capture)',
+};
+
+export function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTypes, mappingOnly }: ConfigProps) {
   const hasConn = !!params.connection_id;
   const [destSchema, setDestSchema] = useState<DestinationColumn[] | undefined>(undefined);
   const [importingSchema, setImportingSchema] = useState(false);
+  // The step as it runs: WarehouseSinkNode reads these names, in this order.
+  const connType = params._connection_type || '';
+  const isWarehouse = hasConn && WAREHOUSE_CONNECTIONS.includes(connType);
+  const canReplace = REPLACE_WAREHOUSES.includes(connType);
+  const tableName = params.table_name || params.table || '';
+  const savedMode = String(params.write_mode || '').trim().toLowerCase();
+  const mode = (savedMode && isWarehouse && canReplace && WRITE_MODE_WORDS[savedMode] === 'create' ? 'truncate' : '')
+    || WRITE_MODE_WORDS[savedMode] || savedMode || (params.table_name ? 'append' : params.mode || (isWarehouse ? 'append' : 'create'));
+  const modes = isWarehouse
+    ? ['append', ...(canReplace ? ['truncate'] : []), ...(MERGE_WAREHOUSES.includes(connType) ? ['merge'] : [])]
+    : ['create', 'append', 'truncate', ...(hasConn ? ['merge'] : [])];
+  const modeUnavailable = !modes.includes(mode);
+  // Saves the current names and clears the older ones, so the two can't disagree.
+  const save = (next: { table?: string; mode?: string }) =>
+    onChange(nodeId, { table: tableName, mode, ...next, table_name: '', write_mode: '' });
 
   const importDestSchema = async () => {
     const connId = params.connection_id;
-    const tbl = params.table_name;
+    const tbl = tableName;
     if (!connId || !tbl) {
       toast.error('Cannot import schema', 'Pick a connection and table first.');
       return;
@@ -8943,40 +8986,42 @@ function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTyp
           Edit the connection in <strong>Connections</strong> to change them.
         </div>
       )}
-      {!hasConn && <>
-        <Field label="Warehouse Type *">
-          <Select value={params.warehouse_type || 'snowflake'} onChange={(v) => onChange(nodeId, { warehouse_type: v })}
-            options={['snowflake', 'bigquery', 'redshift', 'databricks', 'clickhouse']} />
-        </Field>
-        <Field label="Connection String / DSN *">
-          <TextInput value={params.connection_string || ''} onChange={(v) => onChange(nodeId, { connection_string: v })}
-            placeholder={params.warehouse_type === 'bigquery' ? 'project_id.dataset' : 'host:port/database'} />
-        </Field>
-      </>}
+      {!hasConn && (
+        // The boxes for a connection string and credentials are gone: no run used them.
+        <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          No connection is chosen, so the rows go to a temporary table that is gone when the run ends.
+          Choose a saved connection to write to a warehouse.
+        </div>
+      )}
       <Field label="Schema">
         <TextInput value={params.schema || ''} onChange={(v) => onChange(nodeId, { schema: v })} placeholder="public" />
       </Field>
       <Field label="Table Name *">
-        <TextInput value={params.table_name || ''} onChange={(v) => onChange(nodeId, { table_name: v })} placeholder="output_table" />
+        <TextInput value={tableName} onChange={(v) => save({ table: v })} placeholder="output_table" />
       </Field>
       <Field label="Write Mode">
-        <Select value={params.write_mode || 'append'} onChange={(v) => onChange(nodeId, { write_mode: v })} options={['append', 'overwrite', 'upsert', 'merge']} />
+        <Select value={mode} onChange={(v) => save({ mode: v })} options={modeUnavailable ? [mode, ...modes] : modes} labels={WRITE_MODE_LABELS} />
       </Field>
+      {modeUnavailable && (
+        <p role="alert" className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          This connection can't use this mode, so the run stops before it writes. Choose one of the others.
+        </p>
+      )}
       {/* #8 — overwrite-mode warning for the Bulk Loader / Warehouse
-          sink. Overwrite means DROP + RECREATE of the target table
+          sink. Create means DROP + RECREATE of the target table
           on every run; the user vision flagged this as a destructive
           op that needs a visible warning. Rendered inline under the
           mode selector so it's impossible to miss while configuring. */}
-      {params.write_mode === 'overwrite' && (
+      {!modeUnavailable && (mode === 'create' || mode === 'truncate') && (
         <div className="mt-1.5 mb-2 px-3 py-2 rounded-md bg-amber-50 border border-amber-300 text-[11px] text-amber-900 leading-snug">
           <span className="font-bold uppercase tracking-wider text-amber-700">⚠ Overwrite</span>{' '}
           Existing rows in this table are <strong>deleted</strong> on every run before
           the new rows land. Re-running this pipeline against a populated
-          target will lose data. Switch to <code className="px-1 rounded bg-amber-100 text-amber-900">merge</code> or
-          {' '}<code className="px-1 rounded bg-amber-100 text-amber-900">upsert</code> if you want idempotent re-runs.
+          target replaces its data.
+          {modes.includes('merge') && <> Choose <strong>Merge</strong> to keep the other rows.</>}
         </div>
       )}
-      {(params.write_mode === 'upsert' || params.write_mode === 'merge') && (() => {
+      {!modeUnavailable && mode === 'merge' && (() => {
         // 2026-05-30: chip-toggle picker for primary keys when the
         // upstream schema is known. Free-text fallback is preserved so
         // operators on first-write tables (no upstream schema yet) can
@@ -8984,12 +9029,12 @@ function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTyp
         // comma-string shapes so existing pipelines keep loading.
         const pkCols: string[] = Array.isArray(params.primary_keys)
           ? params.primary_keys
-          : (params.primary_keys ? String(params.primary_keys).split(',').map((s) => s.trim()).filter(Boolean) : []);
+          : String(params.primary_keys || params.merge_key || '').split(',').map((s) => s.trim()).filter(Boolean);
         const togglePk = (col: string) => {
           const next = pkCols.includes(col)
             ? pkCols.filter((c) => c !== col)
             : [...pkCols, col];
-          onChange(nodeId, { primary_keys: next });
+          onChange(nodeId, { primary_keys: next, merge_key: '' });
         };
         return (
           <Field label="Primary Key Columns">
@@ -9013,23 +9058,13 @@ function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTyp
             ) : (
               <TextInput
                 value={pkCols.join(', ')}
-                onChange={(v) => onChange(nodeId, { primary_keys: v.split(',').map((s: string) => s.trim()).filter(Boolean) })}
+                onChange={(v) => onChange(nodeId, { primary_keys: v.split(',').map((s: string) => s.trim()).filter(Boolean), merge_key: '' })}
                 placeholder="id, tenant_id"
               />
             )}
           </Field>
         );
       })()}
-      {!hasConn && (
-        <Field label="Credentials (JSON)">
-          <TextArea
-            value={params.credentials ? JSON.stringify(params.credentials, null, 2) : ''}
-            onChange={(v) => { try { onChange(nodeId, { credentials: v ? JSON.parse(v) : undefined }); } catch {} }}
-            placeholder='{"user":"...","password":"...","account":"..."}'
-            rows={3}
-          />
-        </Field>
-      )}
       <Field label="Batch Size">
         <TextInput value={String(params.batch_size ?? 10000)} onChange={(v) => onChange(nodeId, { batch_size: parseInt(v) || 10000 })} placeholder="10000" />
       </Field>
@@ -9063,6 +9098,13 @@ function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], sourceTyp
 function DbSinkConfig({ params, nodeId, onChange, columns = [], sourceTypes, mappingOnly, hideConnection }: ConfigProps) {
   const [destSchema, setDestSchema] = useState<DestinationColumn[] | undefined>(undefined);
   const [importingSchema, setImportingSchema] = useState(false);
+  const isWarehouse = !!params.connection_id && WAREHOUSE_CONNECTIONS.includes(params._connection_type);
+  const canReplace = REPLACE_WAREHOUSES.includes(params._connection_type);
+  const savedMode = String(params.write_mode || '').trim().toLowerCase();
+  const mode = params.mode || WRITE_MODE_WORDS[savedMode] || savedMode || (isWarehouse ? 'append' : 'create');
+  const modes = !isWarehouse ? ['create', 'append', 'truncate', 'merge', 'apply_changes']
+    : canReplace ? ['append', 'truncate'] : ['append'];
+  const modeUnavailable = isWarehouse && !modes.includes(mode);
 
   const importDestSchema = async () => {
     const connId = params.connection_id;
@@ -9180,19 +9222,19 @@ function DbSinkConfig({ params, nodeId, onChange, columns = [], sourceTypes, map
       </div>
       <Field label="Write Mode">
         <Select
-          value={params.mode || params.write_mode || 'create'}
+          value={mode}
           onChange={(v) => onChange(nodeId, { mode: v })}
-          options={['create', 'append', 'truncate', 'merge', 'apply_changes']}
-          labels={{
-            create: 'Create (drop and recreate)',
-            append: 'Append',
-            truncate: 'Empty the table, then insert',
-            merge: 'Merge (replace rows with the same keys)',
-            apply_changes: 'Apply changes (from Change Data Capture)',
-          }}
+          options={modeUnavailable ? [mode, ...modes] : modes}
+          labels={WRITE_MODE_LABELS}
         />
       </Field>
-      {['merge', 'apply_changes'].includes(params.mode || params.write_mode || 'create') && (
+      {modeUnavailable && (
+        <p role="alert" className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          This connection can't use this mode, so the run stops before it writes. Choose Append
+          {canReplace && ', or "Empty the table, then insert" to replace the rows'}.
+        </p>
+      )}
+      {!isWarehouse && ['merge', 'apply_changes'].includes(mode) && (
         <Field label="Key Columns *">
           <TextInput
             value={Array.isArray(params.merge_on) ? params.merge_on.join(', ') : (params.merge_on || '')}
@@ -9200,9 +9242,9 @@ function DbSinkConfig({ params, nodeId, onChange, columns = [], sourceTypes, map
             placeholder="id"
           />
           <p className="text-[11px] text-slate-500 mt-1">
-            {(params.mode || params.write_mode) === 'apply_changes'
-              ? 'The columns that identify a row. Inserts and updates replace that row, deletes remove it, and the last change of each key wins. The change columns (_op, _table, ...) are not written.'
-              : 'The columns that identify a row. Rows with these keys are replaced; new rows are added.'}
+            {mode === 'apply_changes'
+              ? 'The columns that identify a row. Inserts and updates write that row, deletes remove it, and the last change of each key wins. Table columns that are not in the changes keep their values. The change columns (_op, _table, ...) are not written.'
+              : 'The columns that identify a row. Rows with these keys get the new values, and columns that are not in the input keep theirs; new rows are added.'}
           </p>
         </Field>
       )}
@@ -9266,7 +9308,7 @@ function IfConditionConfig({ params, nodeId, onChange, columns = [] }: ConfigPro
       <div className="bg-blue-50 rounded-lg px-3 py-2 border border-blue-100">
         <div className="text-[10px] text-blue-500 space-y-1">
           <div>Use <code className="bg-white px-1 rounded border border-blue-200">@equals(a, b)</code>, <code className="bg-white px-1 rounded border border-blue-200">@greater(a, b)</code>, <code className="bg-white px-1 rounded border border-blue-200">@and(x, y)</code></div>
-          <div>Connect <strong>On Success</strong> edge for True, <strong>On Failure</strong> edge for False</div>
+          <div>Connect the next steps to this step's <strong>True</strong> and <strong>False</strong> outputs</div>
         </div>
       </div>
     </>
@@ -9602,11 +9644,14 @@ interface SaasManifest {
   tier?: string;
   description?: string;
   category?: string;
-  params?: Array<{ name: string; label?: string; type?: string; required?: boolean; default?: any; secret?: boolean }>;
+  // `in` marks an API request parameter (query or path) of a generated connector;
+  // `streams` lists the streams that send it.
+  params?: Array<{ name: string; label?: string; type?: string; required?: boolean; default?: any; secret?: boolean;
+    in?: 'query' | 'path'; streams?: string[]; description?: string; options?: string[] }>;
   streams?: Array<{ name: string; label?: string; auth?: OpenApiSecurity }>;
 }
 
-function SaaSConnectorConfig({ params, nodeId, onChange }: ConfigProps) {
+export function SaaSConnectorConfig({ params, nodeId, onChange }: ConfigProps) {
   const [manifests, setManifests] = useState<SaasManifest[]>([]);
   const [credentials, setCredentials] = useState<Array<{ id: string; name: string }>>([]);
   const [loading, setLoading] = useState(true);
@@ -9633,7 +9678,10 @@ function SaaSConnectorConfig({ params, nodeId, onChange }: ConfigProps) {
 
   const selected = manifests.find((m) => m.id === params.connector_id);
   const streams = selected?.streams || [];
-  const manifestParams = selected?.params || [];
+  const allParams = selected?.params || [];
+  // Request parameters are shown for the stream that sends them, apart from sign-in.
+  const requestParams = allParams.filter(p => p.in && (!p.streams || p.streams.includes(params.stream)));
+  const manifestParams = allParams.filter(p => !p.in);
   const security = streams.find(s => s.name === params.stream)?.auth;
   const choiceIndex = params.auth_alternative === '' ? -1 : Number(params.auth_alternative ?? (security?.alternatives.length === 1 ? 0 : -1));
   const candidate = security?.alternatives[choiceIndex];
@@ -9665,15 +9713,16 @@ function SaaSConnectorConfig({ params, nodeId, onChange }: ConfigProps) {
           source, so you add the ones you need.
         </p>
         <div className="flex flex-wrap gap-2 pt-1">
-          <a
-            href="/help#docs/connectors.md"
+          <button
+            type="button"
+            onClick={() => openHelpDoc('extend/build-a-connector.md')}
             className="inline-flex items-center gap-1 text-[11px] font-medium text-pipe-700 hover:text-pipe-900 hover:underline"
           >
-            Read the connector manifest guide
+            How to build a connector
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
               <path d="M5 12h14" /><path d="M12 5l7 7-7 7" />
             </svg>
-          </a>
+          </button>
           <span className="text-slate-300">·</span>
           <a
             href="https://github.com/revoluzen-io/revoluzen-flow/tree/main/backend/revoluzen_flow/connectors/manifests"
@@ -9790,6 +9839,37 @@ function SaaSConnectorConfig({ params, nodeId, onChange }: ConfigProps) {
                 placeholder={p.default !== undefined ? String(p.default) : ''}
                 className="w-full px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pipe-300"
               />
+            </Field>
+          ))}
+        </div>
+      )}
+
+      {selected && requestParams.length > 0 && (
+        <div className="mt-2 pt-2 border-t border-slate-100">
+          <div className="text-[10px] uppercase tracking-wider text-slate-500 mb-1.5 font-semibold">Request Parameters</div>
+          {requestParams.map((p) => (
+            <Field key={p.name} label={`${p.label || p.name}${p.required ? ' *' : ''}`}>
+              {p.options && p.options.length > 0 ? (
+                <select
+                  aria-label={p.label || p.name}
+                  value={params[p.name] ?? ''}
+                  onChange={(e) => onChange(nodeId, { [p.name]: e.target.value })}
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pipe-300"
+                >
+                  <option value="">{p.default !== undefined ? `Default (${p.default})` : '— Not sent —'}</option>
+                  {p.options.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  aria-label={p.label || p.name}
+                  value={params[p.name] ?? ''}
+                  onChange={(e) => onChange(nodeId, { [p.name]: e.target.value })}
+                  placeholder={p.default !== undefined ? String(p.default) : ''}
+                  className="w-full px-2.5 py-1.5 text-xs text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-pipe-300"
+                />
+              )}
+              {p.description && <div className="text-[10px] text-slate-500 mt-1">{p.description}</div>}
             </Field>
           ))}
         </div>
@@ -11338,25 +11418,11 @@ function CopyDataConfig({ params, nodeId, onChange, columns = [] }: ConfigProps)
               placeholder="1"
             />
           </Field>
-          <Field label="Fault Tolerance">
-            <Toggle
-              value={!!params.skip_on_error}
-              onChange={(v) => set({ skip_on_error: v })}
-              label="Skip incompatible rows on error"
-            />
-          </Field>
           <Field label="Max Rows (0 = unlimited)">
             <TextInput
               value={String(params.max_rows ?? 0)}
               onChange={(v) => set({ max_rows: parseInt(v) || 0 })}
               placeholder="0"
-            />
-          </Field>
-          <Field label="Log Path (skipped rows)">
-            <TextInput
-              value={params.log_path || ''}
-              onChange={(v) => set({ log_path: v })}
-              placeholder="logs/copy_errors.csv"
             />
           </Field>
           <Field label="Enable Staging">
@@ -11822,6 +11888,7 @@ function ExecuteSqlTaskConfig({ params, nodeId, onChange }: ConfigProps) {
           Run arbitrary SQL against a database connection. Use for DDL,
           stored procedures, or admin statements that don't fit Transform.
           Supports <code className="bg-white px-1 rounded border border-sky-200">{'{column}'}</code> placeholders from upstream first row.
+          Put quotes around one that holds text: <code className="bg-white px-1 rounded border border-sky-200">{"'{column}'"}</code>.
         </div>
       </div>
     </>
@@ -12102,7 +12169,7 @@ function GenericSourceConfig({ params, nodeId, onChange, columns = [] }: ConfigP
 /* ────────────────────────────────────────────────
  * Generic Destination — connection-driven
  * ──────────────────────────────────────────────── */
-function GenericDestinationConfig({ params, nodeId, onChange, columns = [], sourceTypes, mappingOnly }: ConfigProps) {
+export function GenericDestinationConfig({ params, nodeId, onChange, columns = [], sourceTypes, mappingOnly }: ConfigProps) {
   const [connections, setConnections] = useState<any[]>([]);
   useEffect(() => { api.listConnections().then(setConnections).catch(() => {}); }, []);
 
@@ -12161,7 +12228,10 @@ function GenericDestinationConfig({ params, nodeId, onChange, columns = [], sour
       {connectorType === 'ftp' && <FtpSourceConfig params={params} nodeId={nodeId} onChange={onChange} isSink />}
       {connectorType === 'json' && <JsonSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'excel' && <ExcelSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
-      {connectorType === 'database' && <DbSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} sourceTypes={sourceTypes} mappingOnly={mappingOnly} hideConnection />}
+      {connectorType === 'database' && <DbSinkConfig
+        // A pipeline the assistant built has no saved connection type; the write modes depend on it.
+        params={{ ...params, _connection_type: connType || connections.find((c) => c.id === params.connection_id)?.type }}
+        nodeId={nodeId} onChange={onChange} columns={columns} sourceTypes={sourceTypes} mappingOnly={mappingOnly} hideConnection />}
       {connectorType === 's3' && <S3SinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'azure_blob' && <AzureBlobConfig params={params} nodeId={nodeId} onChange={onChange} isSink={true} />}
       {connectorType === 'gcs' && <GcsConfig params={params} nodeId={nodeId} onChange={onChange} isSink={true} />}
@@ -12172,7 +12242,9 @@ function GenericDestinationConfig({ params, nodeId, onChange, columns = [], sour
       {connectorType === 'webhook' && <WebhookSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'email' && <EmailSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'delta' && <DeltaSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
-      {connectorType === 'warehouse' && <WarehouseSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} sourceTypes={sourceTypes} mappingOnly={mappingOnly} />}
+      {connectorType === 'warehouse' && <WarehouseSinkConfig
+        params={{ ...params, _connection_type: connType || connections.find((c) => c.id === params.connection_id)?.type }}
+        nodeId={nodeId} onChange={onChange} columns={columns} sourceTypes={sourceTypes} mappingOnly={mappingOnly} />}
       {connectorType === 'file' && <FileNodeConfig params={params} nodeId={nodeId} onChange={onChange} isSink />}
       {STREAM_CONNECTORS.has(connectorType) && (
         <StreamStepConfig system={connectorType} isSink params={params} nodeId={nodeId} onChange={onChange} />

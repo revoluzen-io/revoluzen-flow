@@ -42,16 +42,25 @@ def _step_index(workflow: Workflow | None) -> dict[str, Any]:
     return {s.id: s for s in workflow.steps}
 
 
-def _connection_key(c: Any) -> tuple[str, str, str, str]:
+def _connection_key(c: Any) -> tuple[str, str, str, str, str]:
     """Stable identity for a StepConnection — used to detect added /
     removed edges. Includes ports because a node can have multiple
-    input ports and re-wiring matters."""
+    input ports and re-wiring matters, and the condition because it decides
+    whether the next step runs."""
     return (
         getattr(c, "from_step", "") or "",
         getattr(c, "to_step", "") or "",
         getattr(c, "from_port", "") or "output",
         getattr(c, "to_port", "") or "input",
+        getattr(c, "condition", "") or "success",
     )
+
+
+def _edge_entry(k: tuple[str, str, str, str, str]) -> dict[str, str]:
+    entry = {"from_step": k[0], "to_step": k[1], "from_port": k[2], "to_port": k[3]}
+    if k[4] != "success":
+        entry["condition"] = k[4]
+    return entry
 
 
 def _diff_params(old: dict, new: dict) -> list[str]:
@@ -147,12 +156,10 @@ def compute_plan_diff(
         or len(removed_edges_raw) > _MAX_LIST
     )
     added_edges = [
-        {"from_step": k[0], "to_step": k[1], "from_port": k[2], "to_port": k[3]}
-        for k in added_edges_raw[:_MAX_LIST]
+        _edge_entry(k) for k in added_edges_raw[:_MAX_LIST]
     ]
     removed_edges = [
-        {"from_step": k[0], "to_step": k[1], "from_port": k[2], "to_port": k[3]}
-        for k in removed_edges_raw[:_MAX_LIST]
+        _edge_entry(k) for k in removed_edges_raw[:_MAX_LIST]
     ]
 
     # Saved-connection refs (the `connection_id` param on connector nodes).

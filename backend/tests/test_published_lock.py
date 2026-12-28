@@ -94,8 +94,8 @@ class TestSavingDoesNotChangeWhatIsLive:
         assert _sql_of(_store().get(wid)) == "SELECT 'draft' AS a"
 
     def test_a_writer_that_knows_nothing_of_publishing_cannot_unpublish(self, authed_client):
-        """As a Copilot change does: a fresh Workflow with the same id."""
-        wid = _make(authed_client, "Copilot", "SELECT 'live' AS a")
+        """As a Flow Assistant change does: a fresh Workflow with the same id."""
+        wid = _make(authed_client, "Flow Assistant", "SELECT 'live' AS a")
         pinned = _publish(authed_client, wid)["published_version"]
         store = _store()
         before = store.get(wid).workflow
@@ -103,7 +103,7 @@ class TestSavingDoesNotChangeWhatIsLive:
         store.save(Workflow(
             id=wid, name=before.name, workspace_id=before.workspace_id,
             steps=[Step(id="src", type=StepType.CSV_SOURCE, label="Only step")],
-        ), change_summary="Modified via Copilot")
+        ), change_summary="Modified via Flow Assistant")
 
         latest = store.get(wid)
         assert latest.workflow.status == PipelineStatus.PUBLISHED

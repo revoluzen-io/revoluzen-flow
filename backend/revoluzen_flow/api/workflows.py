@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 
+from revoluzen_flow import app_meta
 from revoluzen_flow.ir.schema import Workflow, PipelineStatus
 from revoluzen_flow.ir.spec import PipelineSpec
 from revoluzen_flow.ir.validator import validate_workflow, validate_capabilities
@@ -139,6 +140,8 @@ class WorkflowCreate(BaseModel):
     # W4 — full Workflow shape for one-shot creation.
     steps: list[dict] | None = None
     connections: list[dict] | None = None
+    # Sticky notes on the canvas (ir/schema.py CanvasArea).
+    areas: list[dict] | None = None
     # Documentation (self-documenting pipelines) — optional at create;
     # all three are also settable via PUT (the full Workflow body).
     business_purpose: str | None = None
@@ -661,6 +664,7 @@ async def create_workflow(
         parameters=parameters,
         steps=steps_in,
         connections=connections_in,
+        areas=body.areas or [],
         metadata=body.metadata or {},
         **_owner_fields(request),
     )
@@ -1814,6 +1818,15 @@ def _run_wrangler_preview(
         raise HTTPException(400, "Data Wrangler node has no upstream — connect a source first")
     predecessor_id = upstream_ids[0]
 
+    # Behind an On Failure link the step gets a row about the failure, not the
+    # rows of the step before it: preview on the example Test Node shows.
+    from revoluzen_flow.engine.link_conditions import (
+        example_failure, failure_only_steps, waits_for_failure,
+    )
+    waited = waits_for_failure(wf, node_id)
+    if waited:
+        predecessor_id = waited[0]
+
     # Slice the workflow: keep everything up to and including the predecessor,
     # drop the recipe node + everything downstream. We walk the connection
     # graph backwards from the predecessor to collect required ancestors.
@@ -1840,16 +1853,22 @@ def _run_wrangler_preview(
     sample_rows_clamped = max(1, min(int(sample_rows or 100), 1000))
     try:
         from revoluzen_flow.security.execution_codes import mint_for_run
-        result = executor.execute_workflow(
-            sliced, preview_limit=sample_rows_clamped, execution_code=mint_for_run(sliced),
-            preview_mode=True,
-        )
+        if waited:
+            result = None  # nothing upstream has to run
+        elif predecessor_id in failure_only_steps(wf):
+            # Those steps never run when nothing fails; Test Node shows them.
+            result = executor.execute_step_trace(sliced, predecessor_id, preview_limit=sample_rows_clamped)
+        else:
+            result = executor.execute_workflow(
+                sliced, preview_limit=sample_rows_clamped, execution_code=mint_for_run(sliced),
+                preview_mode=True,
+            )
     except Exception as exc:
         import logging
         logging.getLogger(__name__).exception("Upstream execution failed")
         raise HTTPException(500, "Upstream execution failed") from exc
 
-    if result.status != "success":
+    if result is not None and result.status != "success":
         # Surface the first failing upstream error to the client.
         err = next(
             (sr.error for sr in result.step_results.values() if sr.error),
@@ -1857,7 +1876,7 @@ def _run_wrangler_preview(
         )
         raise HTTPException(400, f"Upstream failure: {err}")
 
-    pred_result = result.step_results.get(predecessor_id)
+    pred_result = example_failure(wf, predecessor_id) if result is None else result.step_results.get(predecessor_id)
     if not pred_result or not pred_result.sample_data:
         raise HTTPException(400, "Predecessor produced no rows to preview")
 
@@ -3579,6 +3598,8 @@ def build_pipeline_export_payload(
         "metadata": metadata,
         "execution_settings": execution_settings,
     }
+    if wf.areas:
+        pipeline["areas"] = [a.model_dump(mode="json") for a in wf.areas]
     if include_schedules:
         try:
             from revoluzen_flow.main import app_state
@@ -3664,7 +3685,7 @@ async def export_pipeline(
     )
 
     payload = {
-        "revoluzen_flow_version": "1.0.1",
+        "revoluzen_flow_version": app_meta.VERSION,
         # Bumped 2026-05-22 — parameters/folder/schedules/alerts contract.
         "format_version": 2,
         "export_type": "pipeline",
@@ -3850,6 +3871,7 @@ async def import_pipeline(
         workspace_id=workspace_id,
         metadata=pipeline.get("metadata", {}),
         parameters=parsed_parameters,
+        areas=pipeline.get("areas") or [],
     )
 
     # Rebuild steps from exported data, applying connection remapping
@@ -4016,6 +4038,7 @@ async def clone_pipeline(
         workspace_id=workspace_id,
         steps=[s.model_copy() for s in wf.steps],
         connections=[c.model_copy() for c in wf.connections],
+        areas=[a.model_copy() for a in wf.areas],
         metadata=wf.metadata,
     )
 

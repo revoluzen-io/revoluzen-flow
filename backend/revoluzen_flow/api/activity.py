@@ -4,7 +4,7 @@ GET /api/v1/activity — activity feed for one workspace.
 Two scopes:
 
     scope=ai   What the AI did: every AI request in the trace store — the
-               Copilot's runs and the AI calls other features make (the
+               Flow Assistant's runs and the AI calls other features make (the
                Editor's drafting and SQL help, run summaries, notification
                summaries; see revoluzen_flow/ai/usage_sources.py) — with
                which feature, the model, tokens, how it ended, and totals
@@ -18,7 +18,7 @@ Two scopes:
                                     table exists — this edition sends audit
                                     events to the server log instead, see
                                     revoluzen_flow/audit.py)
-                 - agent_traces    (Copilot runs)
+                 - agent_traces    (Flow Assistant runs)
                  - executions      (pipeline runs)
 
 AI requests follow the same rule in both scopes: admins see everyone's in
@@ -81,7 +81,7 @@ def _normalize_ts(v: Any) -> datetime | None:
 
 
 def _ai_visibility(request: Request) -> tuple[str, str | None]:
-    """Whose Copilot runs the caller may see, and the user id that limits it.
+    """Whose Flow Assistant runs the caller may see, and the user id that limits it.
 
         ("workspace", None)      admins: everyone's runs in the workspace
         ("own", user id)         other signed-in people: their own runs

@@ -39,6 +39,17 @@ _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _STRING_LITERAL = re.compile(r"'[^']*'|\"[^\"]*\"")
 # An identifier immediately followed by "(" is a function, not a column.
 _FUNCTION_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+# A sort setting keeps its direction beside the name: "amount DESC NULLS LAST".
+_SORT_PARAMS = ("sort_by", "order_by")
+_SORT_DIRECTION = re.compile(r"\s+(?:asc|desc)?(?:\s*nulls\s+(?:first|last))?\s*$", re.IGNORECASE)
+# In a whole SELECT, the names of tables, of their short forms and of WITH parts
+# are not columns, and neither is a new name given with AS.
+_SELECT = re.compile(r"\bselect\b", re.IGNORECASE)
+_EXTRACT_FROM = re.compile(r"\bextract\s*\(\s*\w+\s+from\b", re.IGNORECASE)
+_TABLE = re.compile(
+    r"(?<!distinct )\b(?:from|join)\s+([A-Za-z_]\w*)(?:\s+(?:as\s+)?([A-Za-z_]\w*))?", re.IGNORECASE)
+_WITH_PART = re.compile(r"\b([A-Za-z_]\w*)\s+as\s*\(", re.IGNORECASE)
+_NEW_NAME = re.compile(r"\bas\s+([A-Za-z_]\w*)", re.IGNORECASE)
 
 # SQL and DuckDB words that are not column names. Not exhaustive, and does
 # not need to be: an unknown word only becomes an error when the caller has
@@ -46,7 +57,7 @@ _FUNCTION_CALL = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(")
 _RESERVED = frozenset("""
 and or not in is null true false between like ilike similar to escape
 case when then else end cast as try_cast if ifnull nullif coalesce
-select from where group by having order limit offset distinct all
+select from where group by having order limit offset distinct all with recursive
 join inner left right full outer cross on using union except intersect
 asc desc nulls first last over partition rows range unbounded preceding
 following current row interval date time timestamp year month day hour
@@ -72,17 +83,35 @@ def _strings_under(value: Any) -> Iterable[str]:
             yield from _strings_under(item)
 
 
+def _names_made_in_select(text: str) -> set[str]:
+    """Lower-case names a SELECT defines itself: tables, short forms, new columns."""
+    selects = len(_SELECT.findall(text))
+    if not selects:
+        return set()
+    text = _EXTRACT_FROM.sub("(", text)
+    made = {name.lower() for match in _TABLE.finditer(text) for name in match.groups() if name}
+    made |= {match.group(1).lower() for match in _WITH_PART.finditer(text)}
+    for match in _NEW_NAME.finditer(text):
+        name = match.group(1)
+        # "amount * 2 AS amount" still reads a column called amount.
+        read_before = re.search(rf"\b{name}\b", text[:match.start()], re.IGNORECASE)
+        if selects > 1 or not read_before:
+            made.add(name.lower())
+    return made
+
+
 def columns_in_expression(text: str) -> set[str]:
     """Identifiers in an expression that look like column references."""
     if not text:
         return set()
     cleaned = _STRING_LITERAL.sub(" ", text)
     functions = {m.group(1).lower() for m in _FUNCTION_CALL.finditer(cleaned)}
+    made_here = _names_made_in_select(cleaned)
     found: set[str] = set()
     for match in _IDENTIFIER.finditer(cleaned):
         word = match.group(0)
         lowered = word.lower()
-        if lowered in _RESERVED or lowered in functions:
+        if lowered in _RESERVED or lowered in functions or lowered in made_here:
             continue
         found.add(word)
     return found
@@ -105,6 +134,8 @@ def referenced_columns(params: dict[str, Any]) -> tuple[set[str], set[str]]:
         lowered = key.lower()
         if lowered in _COLUMN_PARAMS:
             for text in _strings_under(value):
+                if lowered in _SORT_PARAMS:
+                    text = _SORT_DIRECTION.sub("", text)
                 if text:
                     named.add(text)
             if isinstance(value, (list, tuple)):

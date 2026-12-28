@@ -57,7 +57,7 @@ REVOLUZEN_FLOW_DUCKDB_TEMP_DIR=/mnt/nvme/duckdb_spill
 REVOLUZEN_FLOW_MAX_UPLOAD_MB=2000
 ```
 
-`REVOLUZEN_FLOW_MAX_SOURCE_ROWS` is off by default. It truncates a source with no error, so anything it cuts is missing from the destination. Set it only if you deliberately want to bound what an install reads.
+`REVOLUZEN_FLOW_MAX_SOURCE_ROWS` is off by default. Set, it stops a run whose file source has more rows than the limit, before anything from that source is written. Rows are never cut quietly.
 
 ## The Global Resource Governor
 

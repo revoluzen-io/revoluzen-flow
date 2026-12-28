@@ -504,6 +504,22 @@ _DOC_CATALOG: list[dict] = [
         "plus_only": False,
     },
     {
+        "path": "user-guides/mainframe-and-legacy-files.md",
+        "title": "Mainframe and Older Files",
+        "audience": "All users",
+        "summary": "Read fixed-width text, EBCDIC, COBOL copybook records and PGP-encrypted files, also from a Windows file share.",
+        "admin_only": False,
+        "plus_only": False,
+    },
+    {
+        "path": "user-guides/streaming-and-change-data-capture.md",
+        "title": "Streams, Queues and Change Data Capture",
+        "audience": "All users",
+        "summary": "Read events from streams and queues, and changes from databases.",
+        "admin_only": False,
+        "plus_only": False,
+    },
+    {
         "path": "user-guides/reports.md",
         "title": "Reports",
         "audience": "All users",

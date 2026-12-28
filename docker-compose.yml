@@ -19,7 +19,7 @@
 # Revoluzen Flow on the next `docker compose pull`.
 #
 # Override via .env file:
-#   REVOLUZEN_FLOW_IMAGE_TAG=1.0.1
+#   REVOLUZEN_FLOW_IMAGE_TAG=X.Y.Z    (a released version)
 #   OLLAMA_IMAGE_TAG=0.5.7
 #
 # For Revoluzen Flow Enterprise (multi-worker, PostgreSQL, audit/RBAC) see the Plus
@@ -32,7 +32,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: revoluzen/flow:${REVOLUZEN_FLOW_IMAGE_TAG:-1.0.0}
+    image: revoluzen/flow:${REVOLUZEN_FLOW_IMAGE_TAG:-1.0.1}
     container_name: revoluzen-flow
     restart: unless-stopped
     ports:

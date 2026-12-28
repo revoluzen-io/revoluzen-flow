@@ -229,7 +229,7 @@ Transform.
    pool, Redis queue) → Plus only (line 55)
 7. **Enterprise connectors** (SAP, NetSuite, Workday, Dynamics 365,
    ServiceNow, production-grade Salesforce) → Plus only (line 44)
-8. **Cross-session chat memory** (the Copilot remembers previous
+8. **Cross-session chat memory** (Flow Assistant remembers previous
    conversations) → Plus only (line 110)
 
 **If none of these apply**, OSS Free is the right answer. It includes
@@ -503,10 +503,10 @@ schema changes gracefully). Switch to Bulk Loader for production loads.
 
 ## 23. Agent READ tools vs the Executions page
 
-**Q:** Should I ask the Copilot or check the Executions page directly?
+**Q:** Should I ask Flow Assistant or check the Executions page directly?
 
 **A:**
-- **Ask the Copilot** when you want a quick answer without leaving your
+- **Ask Flow Assistant** when you want a quick answer without leaving your
   current context. Fast-lane phrasings: `what failed today`, `running
   now`, `overview`. For analytical questions: "why did pipeline X fail",
   "which pipeline uses the most memory".
@@ -515,7 +515,7 @@ schema changes gracefully). Switch to Bulk Loader for production loads.
   into specific runs. Better for: bulk operations, comparing multiple
   runs side by side, using the Resume-from-step button.
 
-**Both use the same data source** — the Copilot's `list_executions`
+**Both use the same data source** — Flow Assistant's `list_executions`
 tool queries the same SQLite table the Executions page reads from.
 
 ---

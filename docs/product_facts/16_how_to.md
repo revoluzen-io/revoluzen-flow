@@ -2,7 +2,7 @@
 
 Each entry below is a self-contained Q&A pair. RAG retrieval scores best
 when chunk text matches the question shape, so this file is structured
-explicitly as questions the operator types into the Copilot.
+explicitly as questions the operator types into Flow Assistant.
 
 **Convention:** every answer is a numbered step list using the EXACT UI
 labels the user sees. No invented terminology. If a step doesn't exist
@@ -16,7 +16,7 @@ in the OSS Free build, it is marked **(Plus only)**.
 2. Click the **+ New Pipeline** button at the top-right of the Pipelines page.
 3. Optionally pick a starter template (27 templates ship in OSS — simple ETL, dedup, aggregation, data quality, etc.). To start blank, click **Blank pipeline**.
 4. The editor opens. The empty canvas shows a **HeroPromptCard** prompting "describe what you want to build".
-5. **Either** type a description like *"Read sales.csv, dedupe on order_id, write to Parquet"* and press Enter — the Copilot drafts a pipeline. If you left out where the data comes from or where it goes, it asks first, offering your real connections, uploaded files and managed tables, and you can create a missing connection in the chat. **Or** drag node types from the left palette onto the canvas and connect them by hand.
+5. **Either** type a description like *"Read sales.csv, dedupe on order_id, write to Parquet"* and press Enter — Flow Assistant drafts a pipeline. If you left out where the data comes from or where it goes, it asks first, offering your real connections, uploaded files and managed tables, and you can create a missing connection in the chat. **Or** drag node types from the left palette onto the canvas and connect them by hand.
 6. Configure each node by double-clicking it (opens **ConfigPanel**, docked along the bottom of the editor, with that node's params; a single click only selects the node).
 7. Save with `Ctrl+S` / `Cmd+S` or by clicking **Save** in the top toolbar. Auto-save fires 2 seconds after the last edit if **Auto-save canvas** is enabled in Settings → General → Editor Preferences (default ON).
 
@@ -208,7 +208,7 @@ To be warned before it lapses: set its **Expiry date**. Administrators get a war
 
 Pipelines reference connections by ID via the Database Source / Database Sink / Bulk Loader nodes.
 
-## How do I configure the AI Copilot?
+## How do I configure the Flow Assistant?
 
 1. **Insights → AI Provider** (or click the **Configure »** chip in the chat dock header).
 2. Choose a provider:
@@ -267,7 +267,7 @@ Making, changing and sending a report needs at least the Developer role.
 ## How do I see what failed today / recent failures?
 
 **Two paths**:
-- **Chat fast lane**: type `what failed today` in the Copilot — instant answer, no LLM round-trip.
+- **Chat fast lane**: type `what failed today` in Flow Assistant — instant answer, no LLM round-trip.
 - **UI**: Executions page → filter **Status = error** → sort by Started At desc.
 
 Each failed row shows `error_message`, `peak_memory_mb`, `cpu_seconds`, and a **Resume from step** button if the failure was mid-pipeline.
@@ -304,7 +304,7 @@ Checkpoints have a 7-day TTL by default — older runs can only be re-run from s
 4. Docker mode: open `http://127.0.0.1:8001` in a browser. Source mode (`python -m revoluzen_flow open`): your browser opens automatically. On Windows, use `py -m revoluzen_flow open` to avoid depending on the generated `revoluzen.exe` shortcut being on `PATH`.
 5. First-run wizard sets the admin password and creates the master encryption key at `~/.revoluzen-flow/secret.key`.
 
-Backend binds to `127.0.0.1` (loopback) by default — the API is **invisible to your LAN**, so coworkers / hotel WiFi / conference networks cannot reach it. If you need LAN-visible binding for on-prem multi-user installs, set `REVOLUZEN_FLOW_ALLOW_LAN=1` or pass `--host 0.0.0.0`. See [`install/security-hardening.md`](../install/security-hardening.md).
+Backend binds to `127.0.0.1` (loopback) by default — the API is **invisible to your LAN**, so coworkers / hotel WiFi / conference networks cannot reach it. If you need to reach your own install from another machine (a home server or a VM), set `REVOLUZEN_FLOW_ALLOW_LAN=1` or pass `--host 0.0.0.0`. The free edition is one account per install; shared team installs are Revoluzen Flow Enterprise. See [`install/security-hardening.md`](../install/security-hardening.md).
 
 ## How do I upgrade Revoluzen Flow?
 
@@ -366,13 +366,13 @@ Pipelines page → the project panel on the left → the folder's **⋯** menu �
 
 **Revoluzen Flow Enterprise** adds workspace-scoped sharing — every workspace member sees every pipeline; permissions follow the workspace RBAC roles (Super Admin / Workspace Admin / Data Engineer / Analyst / Viewer).
 
-## How do I see what the AI Copilot can do?
+## How do I see what the Flow Assistant can do?
 
 Type `help` or `what can you do` in the chat — instant answer, no LLM round-trip. Lists the fast-lane intents and explains when the agent will use the LLM (analytical questions: "why did X fail", "compare A and B").
 
 ## How do I cancel a slow chat response?
 
-The Copilot dock shows a **red Stop button** while a turn is in flight (replaces the Send button). Click it to abort. Any partial text already streamed in is preserved with a `_Stopped by user._` marker.
+Flow Assistant dock shows a **red Stop button** while a turn is in flight (replaces the Send button). Click it to abort. Any partial text already streamed in is preserved with a `_Stopped by user._` marker.
 
 ## How do I reindex the AI's product knowledge?
 

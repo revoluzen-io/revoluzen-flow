@@ -28,11 +28,11 @@ A frank, side-by-side comparison for teams evaluating Revoluzen Flow as a replac
 | **Alerts on failure** | Not in TOS itself — operators bolt on tSendMail or external monitoring (commercial Talend products include richer alerting) | Email / Slack / Teams / webhook out of the box |
 | **Run history + lineage** | Console log file | Queryable execution DB, per-step row counts + duration, DAG lineage view, alert emails render the actual graph |
 | **Web UI** | Desktop-only (Eclipse-based) | Browser-based, runs anywhere |
-| **Multi-user / RBAC** | Single-user | Workspaces, RBAC, deploy / rollback |
+| **Multi-user / RBAC** | Single-user | Single-user free; team workspaces, RBAC, deploy / rollback in Enterprise |
 | **Long-job restart from failure** | Start from zero | Checkpoint-aware (resumes from last successful step) |
 | **First-party connector count** | 1000+ tXxx components | 37 first-party manifests today |
 | **Framework to add new connectors** | tXxx custom component → Eclipse + Java + custom code → Maven build | OpenAPI URL OR a response you tested → reviewed connector draft, no compile step, no restart |
-| **AI-assisted authoring** | Not in TOS itself (Talend's commercial products include AI/Copilot features that are out of scope for this comparison) | OpenAPI / sample-response generators ship in the box |
+| **AI-assisted authoring** | Not in TOS itself (Talend's commercial products include AI/Flow Assistant features that are out of scope for this comparison) | OpenAPI / sample-response generators ship in the box |
 | **Cross-pipeline reliability watcher** | Not in Talend Open Studio's local-desktop scope — TOS produces per-job logs only. (Talend's commercial cloud / management console adds richer monitoring; out of scope for this TOS comparison.) | **Revoluzen Flow Steward** (OSS): duplicate-source / duplicate-pipeline detection, time-clamped severity escalation, rebound detection, dismiss-with-reason + secret-sanitizer, **Revoluzen Flow Memory Layer** (durable approved lessons), notification-bell with strict de-dup, per-workspace isolation, corrupt-journal resilience. See [steward/overview.md](steward/overview.md) |
 | **Durable team-knowledge surface** | Tribal — engineers keep runbooks in wikis or worse | **Revoluzen Flow Memory Layer**: typed lessons with propose → approve → revalidate workflow + lesson-search API today (auto-invocation on failure ships in 1.2). See [steward/memory-layer.md](steward/memory-layer.md) |
 | **Sample / starter pipelines** | One demo project | 18 working sample pipelines, runnable out of the box |

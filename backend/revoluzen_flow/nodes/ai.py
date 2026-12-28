@@ -92,7 +92,10 @@ def _embed_batch(provider: str, model: str, texts: list[str], dim: int) -> list[
     if provider == "sentence_transformers":
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
-            st_model = SentenceTransformer(model or "all-MiniLM-L6-v2")
+
+            from revoluzen_flow.connections.runtime import sentence_transformer_kwargs
+            name = model or "all-MiniLM-L6-v2"
+            st_model = SentenceTransformer(name, **sentence_transformer_kwargs(name))
             return [list(v) for v in st_model.encode(texts, normalize_embeddings=True)]
         except Exception as e:
             print(f"[embedder] sentence_transformers unavailable, falling back to hash: {e}")

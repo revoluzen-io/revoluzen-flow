@@ -183,3 +183,26 @@ def test_an_unreadable_schema_is_admitted_not_hidden(workflow_store, monkeypatch
     ))
     assert out["columns_checked"] is False
     assert "still fail on the first row" in out["message"]
+
+
+def test_a_sort_direction_is_not_part_of_the_column_name():
+    have = ["region", "sum_amount"]
+    for text in ("sum_amount DESC", "sum_amount asc", "sum_amount DESC NULLS LAST", "sum_amount"):
+        assert missing_columns({"sort_by": [text]}, have) == []
+    assert missing_columns({"sort_by": ["amount DESC"]}, have) == ["amount"]
+    assert missing_columns({"sort_by": ["Order Date DESC"]}, ["Order Date"]) == []
+
+
+def test_tables_and_new_names_in_a_select_are_not_missing_columns():
+    have = ["order_id", "amount", "order_date"]
+    for sql in (
+        "SELECT DISTINCT * FROM source_table",
+        "SELECT *, amount * 2 AS doubled FROM source_table ORDER BY doubled",
+        "SELECT s.amount FROM source_table AS s WHERE s.order_id > 1",
+        "WITH big AS (SELECT amount AS a FROM source_table) SELECT a FROM big",
+        "SELECT EXTRACT(year FROM order_date) AS y FROM source_table",
+    ):
+        assert missing_columns({"expression": sql}, have) == [], sql
+    # What really is missing is still reported.
+    assert missing_columns({"expression": "SELECT *, total * 2 AS total FROM source_table"}, have) == ["total"]
+    assert missing_columns({"expression": "SELECT EXTRACT(year FROM sold_on) AS y FROM source_table"}, have) == ["sold_on"]

@@ -6,7 +6,7 @@
     "category": "project_mgmt",
     "vendor": "Atlassian",
     "homepage": "https://www.atlassian.com/software/jira",
-    "docs_url": "https://revoluzen.io/connectors/jira",
+    "docs_url": "https://revoluzen.io/integrations",
     "oss": true
   },
   "certification": {

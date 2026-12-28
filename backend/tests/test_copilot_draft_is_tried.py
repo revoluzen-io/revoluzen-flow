@@ -1,4 +1,4 @@
-"""A Copilot draft is tried on a sample before anyone sees it.
+"""A Flow Assistant draft is tried on a sample before anyone sees it.
 
 A model can name a column that doesn't exist, even when told which do. A draft
 that can't run is worse than a slower answer, so a missing column goes back to

@@ -65,7 +65,7 @@ SaaS bill.
   `pip install -e ".[all]"`.
   Full per-database install + OS-driver instructions in
   [`docs/install/database-drivers.md`](../install/database-drivers.md).
-- **Embedded AI assistance** — Copilot chat + inline helpers (SQL,
+- **Embedded AI assistance** — Flow Assistant chat + inline helpers (SQL,
   transform, diagnose-error, post-run summary, anomaly detect).
   Local Ollama is the default; cloud LLM providers are opt-in
   bring-your-own-key, no proxying through us.

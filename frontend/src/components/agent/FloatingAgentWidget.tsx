@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import AgentChatPanel from './AgentChatPanel';
+import AssistantIcon from './AssistantIcon';
 import { useAgentChatStore } from '../../hooks/useAgentChatStore';
 
 const WIDTH_KEY = 'revoluzen_flow_copilot_width';
@@ -50,7 +51,7 @@ export default function FloatingAgentWidget() {
       let found = false;
       asides.forEach((el) => {
         const aria = el.getAttribute('aria-label') || '';
-        if (aria === 'Copilot') return;
+        if (aria === 'Flow Assistant') return;
         const r = (el as HTMLElement).getBoundingClientRect();
         if (r.width > 200 && r.height > 200 && r.right >= vw - 4 && r.bottom >= window.innerHeight - 4) {
           found = true;
@@ -89,7 +90,7 @@ export default function FloatingAgentWidget() {
   useEffect(() => {
     if (!open || resizing) return;
     const onMouseDown = (e: MouseEvent) => {
-      const aside = document.querySelector('aside[aria-label="Copilot"]');
+      const aside = document.querySelector('aside[aria-label="Flow Assistant"]');
       if (!aside) return;
       const target = e.target as Node | null;
       if (!target) return;
@@ -102,7 +103,7 @@ export default function FloatingAgentWidget() {
       // Don't collapse on clicks on the collapsed-state toggle button or
       // the page-edge tab — the toggle path closes naturally when those
       // re-open the dock; collapsing on click here would create a flicker.
-      if (targetEl?.closest?.('[aria-label="Open Copilot dock"], [aria-label="Open AI agent"]')) return;
+      if (targetEl?.closest?.('[aria-label="Open Flow Assistant dock"], [aria-label="Open AI agent"]')) return;
       setOpen(false);
     };
     document.addEventListener('mousedown', onMouseDown, /* capture */ true);
@@ -163,10 +164,8 @@ export default function FloatingAgentWidget() {
           aria-label="Open AI agent"
           className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-semibold shadow-lg bg-gradient-to-r from-indigo-500 to-purple-500 text-white hover:from-indigo-600 hover:to-purple-600 hover:shadow-xl hover:scale-105 transition-all"
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
-          </svg>
-          Copilot
+          <AssistantIcon />
+          Flow Assistant
           {turns.length > 0 && (
             <span
               className="ml-1 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-xs font-bold bg-white text-indigo-600 rounded-full"
@@ -187,7 +186,7 @@ export default function FloatingAgentWidget() {
         `}
         style={{ width: `${width}px` }}
         aria-hidden={!open}
-        aria-label="Copilot"
+        aria-label="Flow Assistant"
       >
         <div className="relative h-full flex flex-col shadow-2xl border-l border-slate-200 bg-white">
           {/* Resize handle — 6px-wide invisible strip on the left edge.
@@ -199,7 +198,7 @@ export default function FloatingAgentWidget() {
             onDoubleClick={resetWidth}
             role="separator"
             aria-orientation="vertical"
-            aria-label="Resize Copilot dock (drag, or double-click to reset)"
+            aria-label="Resize Flow Assistant dock (drag, or double-click to reset)"
             title="Drag to resize · double-click to reset"
             className={`absolute top-0 left-0 h-full w-1.5 -ml-0.5 cursor-ew-resize z-10
               ${resizing ? 'bg-indigo-400/50' : 'hover:bg-indigo-400/30'}

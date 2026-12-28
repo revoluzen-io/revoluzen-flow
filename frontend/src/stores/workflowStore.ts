@@ -11,15 +11,18 @@ import {
   MarkerType,
 } from '@xyflow/react';
 import { api } from '../api/client';
+import { answersClarifyCard, askPlanner, pendingDraftIndex, type ChatDraft } from '../ai/plannerChat';
 import { toast } from '../components/Toast';
 import { uiPrompt } from '../ui/dialog';
 import { parsePipelineIntent, parseModification, classifyIntent } from '../ai/pipelineBuilder';
 import { validateWorkflow, type ValidationIssue } from '../utils/validateWorkflow';
 import { branchPortsFor, resolveSourceHandle } from '../utils/branchPorts';
+import { LINK_STYLES, edgeToConnection, linkCondition, nextLinkCondition } from '../utils/linkCondition';
 import { navigateTo } from '../router';
 import { buildConversationPayload } from '../util/conversationSummary';
 import { allowSafeWrites } from '../ai/safeWritesSetting';
 import type { ClarificationPayload, ClarifyChoices } from '../components/agent/ClarifyCard';
+import { NOTE_SIZE, areasOf, newAreaId, type CanvasArea } from '../utils/canvasAreas';
 
 // 2026-05-19 (OSS-8 of PAGE_BY_PAGE_AUDIT.md): name-prompt loop folded
 // into the store so the standalone `utils/requireNamedWorkflow.ts` shim
@@ -246,7 +249,7 @@ export interface ChatMessage {
   content: string;
   // A pipeline the chat drafted. Nothing is saved or put on the canvas until
   // the user applies it from the card under this message.
-  draft?: { workflow: any; status: 'pending' | 'applied' | 'discarded' };
+  draft?: ChatDraft;
   // Optional trace of which tools the agent invoked to produce this
   // reply. Rendered as a small footer beneath the assistant message
   // ("Inspecting pipeline · Validating · 2 steps") so the user can
@@ -289,6 +292,8 @@ interface WorkflowState {
   /** Set/clear the per-edge table alias (SQL Transform table name) for the
    *  edge between two steps. Empty alias clears it. */
   updateEdgeAlias: (fromStepId: string, toStepId: string, alias: string) => void;
+  /** The next of On Success, On Failure and Always, for one link. */
+  cycleEdgeCondition: (edgeId: string) => void;
 
   // Workflow
   workflowId: string | null;
@@ -331,6 +336,18 @@ interface WorkflowState {
   // Pipeline-level parameters. Empty = pipeline takes no inputs.
   parameters: WorkflowParameter[];
   setParameters: (params: WorkflowParameter[]) => void;
+
+  // Sticky notes (utils/canvasAreas.ts). Saved with the pipeline, but kept
+  // apart from `nodes`: every one of those is a step.
+  areas: CanvasArea[];
+  selectedAreaId: string | null;
+  /** The note being written. */
+  namingAreaId: string | null;
+  addNote: (at: { x: number; y: number }) => void;
+  updateArea: (id: string, change: Partial<CanvasArea>) => void;
+  deleteArea: (id: string) => void;
+  selectArea: (id: string | null) => void;
+  setNamingArea: (id: string | null) => void;
 
   // Selection & Preview
   selectedNodeId: string | null;
@@ -421,8 +438,8 @@ interface WorkflowState {
   codeEditorOpen: boolean;
 
   // Undo/Redo
-  undoStack: Array<{ nodes: Node[]; edges: Edge[] }>;
-  redoStack: Array<{ nodes: Node[]; edges: Edge[] }>;
+  undoStack: Array<{ nodes: Node[]; edges: Edge[]; areas: CanvasArea[] }>;
+  redoStack: Array<{ nodes: Node[]; edges: Edge[]; areas: CanvasArea[] }>;
   pushUndoState: () => void;
   undo: () => void;
   redo: () => void;
@@ -442,6 +459,8 @@ interface WorkflowState {
   sendChat: (message: string, opts?: { deep?: boolean; choices?: ClarifyChoices }) => Promise<void>;
   applyChatDraft: (messageIndex: number) => Promise<void>;
   discardChatDraft: (messageIndex: number) => void;
+  /** The person filled in or changed a step on the plan itself. */
+  editChatDraft: (messageIndex: number, workflow: any) => void;
   useTemplate: (key: string) => Promise<void>;
   createFromIntent: (intent: string) => Promise<void>;
   updateNodeParams: (nodeId: string, params: Record<string, any>) => void;
@@ -642,8 +661,6 @@ function workflowToNodesEdges(workflow: any): { nodes: Node[]; edges: Edge[] } {
     },
   }));
 
-  const CONDITION_COLORS: Record<string, string> = { completion: '#6366f1', success: '#22c55e', failure: '#ef4444' };
-
   // 2026-06-11 (multi-output): per-source-step type+params so a saved branch
   // edge reattaches to the right output handle (and legacy `output` edges on
   // a branch node remap onto its first branch instead of dangling).
@@ -651,8 +668,8 @@ function workflowToNodesEdges(workflow: any): { nodes: Node[]; edges: Edge[] } {
   for (const s of (workflow.steps || [])) stepById[s.id] = s;
 
   const edges: Edge[] = (workflow.connections || []).map((conn: any, i: number) => {
-    const condition = conn.condition || 'completion';
-    const color = CONDITION_COLORS[condition] || '#6366f1';
+    const condition = linkCondition(conn.condition);
+    const color = LINK_STYLES[condition].color;
     const srcStep = stepById[conn.from_step];
     const sourceHandle = resolveSourceHandle(srcStep?.type, conn.from_port, srcStep?.params);
     const targetHandle = conn.to_port && conn.to_port !== 'input' ? conn.to_port : undefined;
@@ -683,7 +700,7 @@ function workflowToNodesEdges(workflow: any): { nodes: Node[]; edges: Edge[] } {
 // Exported so non-store callers (e.g. DataWranglerConfig's ephemeral
 // preview) can build the inline workflow IR without duplicating this
 // logic. Pure function — no store reads inside.
-export function nodesToWorkflow(nodes: Node[], edges: Edge[], name: string, id: string, parameters?: WorkflowParameter[]): any {
+export function nodesToWorkflow(nodes: Node[], edges: Edge[], name: string, id: string, parameters?: WorkflowParameter[], areas?: CanvasArea[]): any {
   return {
     id,
     name,
@@ -695,21 +712,18 @@ export function nodesToWorkflow(nodes: Node[], edges: Edge[], name: string, id: 
       position: { x: n.position.x, y: n.position.y },
       risk: n.data.risk || 'low',
     })),
-    connections: edges.map((e) => ({
-      from_step: e.source,
-      to_step: e.target,
-      // 2026-06-11 (multi-output): persist which branch handle the edge
-      // leaves from. Without this the executor always saw from_port='output'
-      // and branch routing never fired. Defaults keep single-output edges
-      // identical to before.
-      from_port: e.sourceHandle || 'output',
-      to_port: e.targetHandle || 'input',
-      condition: (e.data as any)?.condition || 'completion',
-      // Per-edge user alias (table name for SQL Transform). Omitted when unset.
-      ...((e.data as any)?.alias ? { alias: (e.data as any).alias } : {}),
-    })),
+    connections: edges.map(edgeToConnection),
     parameters: parameters || [],
+    // Left out, the server keeps the saved notes. An empty list removes them.
+    ...(areas ? { areas } : {}),
   };
+}
+
+/** What the canvas holds, to see later whether it changed. Where a step is
+ *  drawn does not count. */
+export function canvasKey(s: { workflowId: string | null; nodes: Node[]; edges: Edge[] }): string {
+  const { steps, connections } = nodesToWorkflow(s.nodes, s.edges, '', '');
+  return JSON.stringify([s.workflowId, steps.map(({ position: _drawn, ...step }: any) => step), connections]);
 }
 
 // ── Editor tabs ───────────────────────────────────────────────────────────
@@ -717,7 +731,7 @@ export function nodesToWorkflow(nodes: Node[], edges: Edge[], name: string, id: 
 // pipeline on screen, so every component that reads them keeps working; a
 // tab that is not on screen keeps a copy of exactly these fields.
 export const DOC_FIELDS = [
-  'nodes', 'edges', 'workflowId', 'workflowName', 'editorSurface', 'scaffoldMetadata', 'projectId', 'folderId',
+  'nodes', 'edges', 'areas', 'selectedAreaId', 'namingAreaId', 'workflowId', 'workflowName', 'editorSurface', 'scaffoldMetadata', 'projectId', 'folderId',
   'version', 'status', 'publishedVersion', 'hasUnpublishedChanges', 'parameters', 'selectedNodeId', 'stepResults', 'pinnedResults',
   'isRunning', 'stepSchemas', 'schemaVersion', 'wranglerPreview', 'validationErrors',
   'validationPanelIssues', 'isDirty', 'pastRunId', 'restoredFrom', 'codeEditorOpen', 'undoStack', 'redoStack',
@@ -749,7 +763,7 @@ function pickDoc(s: WorkflowState): EditorDoc {
 
 function blankDoc(): EditorDoc {
   return {
-    nodes: [], edges: [], workflowId: null, workflowName: 'Untitled Pipeline', editorSurface: 'pipeline', scaffoldMetadata: null,
+    nodes: [], edges: [], areas: [], selectedAreaId: null, namingAreaId: null, workflowId: null, workflowName: 'Untitled Pipeline', editorSurface: 'pipeline', scaffoldMetadata: null,
     projectId: null, folderId: null, version: 0, status: 'draft', publishedVersion: null, hasUnpublishedChanges: false,
     parameters: [], selectedNodeId: null,
     stepResults: {}, pinnedResults: {}, isRunning: false, stepSchemas: {}, schemaVersion: 0,
@@ -795,6 +809,31 @@ export function tabsOwner(): string | null {
 export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   nodes: [],
   edges: [],
+  areas: [],
+  selectedAreaId: null,
+  namingAreaId: null,
+  addNote: (at) => {
+    get().pushUndoState();
+    const note: CanvasArea = { id: newAreaId(), kind: 'note', name: '', text: '', color: 'yellow', ...NOTE_SIZE, ...at };
+    get().selectArea(note.id);
+    set((s) => ({ areas: [...s.areas, note], namingAreaId: note.id }));
+  },
+  updateArea: (id, change) =>
+    set((s) => ({ areas: s.areas.map((a) => (a.id === id ? { ...a, ...change } : a)), isDirty: true })),
+  deleteArea: (id) => {
+    get().pushUndoState();
+    set((s) => ({ areas: s.areas.filter((a) => a.id !== id), selectedAreaId: null, namingAreaId: null }));
+  },
+  selectArea: (id) => set((s) => (id === null
+    ? { selectedAreaId: null, namingAreaId: null }
+    : {
+        // One thing at a time: Delete must never take a step and a note.
+        selectedAreaId: id,
+        selectedNodeId: null,
+        nodes: s.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
+        edges: s.edges.map((e) => (e.selected ? { ...e, selected: false } : e)),
+      })),
+  setNamingArea: (id) => set({ namingAreaId: id }),
   workflowId: null,
   workflowName: 'Untitled Pipeline',
   editorSurface: 'pipeline',
@@ -887,6 +926,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       restoredFrom: null,
       nodes: [],
       edges: [],
+      areas: [],
+      selectedAreaId: null,
+      namingAreaId: null,
       workflowId: null,
       workflowName: 'Untitled Pipeline',
       editorSurface: 'pipeline',
@@ -948,8 +990,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   undoStack: [],
   redoStack: [],
   pushUndoState: () => {
-    const { nodes, edges, undoStack } = get();
-    const snapshot = { nodes: cloneSnap(nodes), edges: cloneSnap(edges) };
+    const { nodes, edges, areas, undoStack } = get();
+    const snapshot = { nodes: cloneSnap(nodes), edges: cloneSnap(edges), areas };
     // Any mutation that snapshots for undo is, by definition, a change
     // the user will want to save. Mark the workflow dirty here so every
     // write path (addNode / deleteNode / onConnect / drag-drop) flows
@@ -957,28 +999,35 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({ undoStack: [...undoStack.slice(-29), snapshot], redoStack: [], isDirty: true });
   },
   undo: () => {
-    const { undoStack, nodes, edges } = get();
+    const { undoStack, nodes, edges, areas } = get();
     if (undoStack.length === 0) return;
     const prev = undoStack[undoStack.length - 1];
     set((s) => ({
       undoStack: s.undoStack.slice(0, -1),
-      redoStack: [...s.redoStack, { nodes: cloneSnap(nodes), edges: cloneSnap(edges) }],
+      redoStack: [...s.redoStack, { nodes: cloneSnap(nodes), edges: cloneSnap(edges), areas }],
       nodes: prev.nodes,
       edges: prev.edges,
+      areas: prev.areas,
+      namingAreaId: null,
+      // The change being undone may be saved already.
+      isDirty: true,
       // The whole graph may have changed, so no schema entry can be trusted.
       stepSchemas: {},
       schemaVersion: s.schemaVersion + 1,
     }));
   },
   redo: () => {
-    const { redoStack, nodes, edges } = get();
+    const { redoStack, nodes, edges, areas } = get();
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     set((s) => ({
       redoStack: s.redoStack.slice(0, -1),
-      undoStack: [...s.undoStack, { nodes: cloneSnap(nodes), edges: cloneSnap(edges) }],
+      undoStack: [...s.undoStack, { nodes: cloneSnap(nodes), edges: cloneSnap(edges), areas }],
       nodes: next.nodes,
       edges: next.edges,
+      areas: next.areas,
+      namingAreaId: null,
+      isDirty: true,
       stepSchemas: {},
       schemaVersion: s.schemaVersion + 1,
     }));
@@ -1068,9 +1117,6 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
    *  its checkpoint; callers that already took one call this.
    */
   _connectNoUndo: (connection) => {
-    // Check if the source node is a flow-control type (conditional branches)
-    const sourceNode = get().nodes.find((n) => n.id === connection.source);
-    const isFlowNode = sourceNode && ['if_condition', 'switch_case', 'conditional_split', 'foreach_loop', 'until_loop'].includes(String((sourceNode.data as any)?.stepType ?? ''));
     set((s) => ({
       // A new edge changes what flows into its target and everything after it.
       // addEdge bypasses onEdgesChange, so its invalidation has to happen here.
@@ -1083,7 +1129,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
           ...connection,
           type: 'custom',
           animated: true,
-          data: { condition: isFlowNode ? 'success' : 'completion' },
+          data: { condition: 'success' },
           style: { stroke: '#6366f1', strokeWidth: 2 },
           markerEnd: {
             type: MarkerType.ArrowClosed,
@@ -1094,6 +1140,27 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         },
         s.edges,
       ),
+    }));
+  },
+
+  cycleEdgeCondition: (edgeId) => {
+    const edge = get().edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    get().pushUndoState(); // also marks the pipeline unsaved
+    const condition = nextLinkCondition((edge.data as any)?.condition);
+    const color = LINK_STYLES[condition].color;
+    set((s) => ({
+      edges: s.edges.map((e) => (e.id === edgeId
+        ? {
+            ...e,
+            data: { ...e.data, condition },
+            style: { ...e.style, stroke: color },
+            markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color },
+          }
+        : e)),
+      // The next step now reads other columns: rows, or the error.
+      stepSchemas: pruneSchemas(s.stepSchemas, invalidationScope([edge.target], s.edges)),
+      schemaVersion: s.schemaVersion + 1,
     }));
   },
 
@@ -1132,6 +1199,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({
       nodes,
       edges,
+      areas: areasOf(wf),
+      selectedAreaId: null,
+      namingAreaId: null,
       // null, not undefined, for a pipeline not saved yet (a template, a
       // draft): the tabs tell saved pipelines from unsaved ones by it.
       workflowId: wf.id || null,
@@ -1216,6 +1286,9 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     set({
       nodes: paintedNodes,
       edges,
+      areas: areasOf(snapshot),
+      selectedAreaId: null,
+      namingAreaId: null,
       workflowId: snapshot.id || execution.workflow_id,
       // The pipeline's real name: this field is what Save writes back.
       // EditorContextBar shows that a past run is open.
@@ -1294,7 +1367,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       // Build the IR from the current canvas — used for ephemeral runs and
       // also as the source of truth even when we route through the stored
       // endpoint (the stored version equals the canvas when !isDirty).
-      const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId || '', parameters);
+      const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId || '', parameters, get().areas);
 
       const useEphemeral = !workflowId || isDirty;
       let result: any;
@@ -1474,6 +1547,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
         workflowName,
         workflowId || 'ephemeral',
         get().parameters,
+        get().areas,
       );
 
       let result;
@@ -1535,7 +1609,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
 
     try {
       if (!published) {
-        const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId, get().parameters);
+        const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId, get().parameters, get().areas);
         await api.updateWorkflow(workflowId, wf, 'Pre-resume save', 'auto');
       }
 
@@ -1567,6 +1641,29 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
   applyChatDraft: async (messageIndex) => {
     const draft = get().chatMessages[messageIndex]?.draft;
     if (!draft || draft.status !== 'pending') return;
+    if (draft.canvas) {
+      if (canvasKey(get()) !== draft.canvas) {
+        toast.error('The pipeline changed after this draft', 'Open that pipeline, or ask for the change again.');
+        return;
+      }
+      get().pushUndoState();
+      const { nodes, edges } = workflowToNodesEdges(draft.workflow);
+      set((s) => ({
+        nodes,
+        edges,
+        selectedNodeId: null,
+        stepSchemas: {},
+        schemaVersion: s.schemaVersion + 1,
+        chatMessages: [
+          ...s.chatMessages.map((m, i) =>
+            i === messageIndex ? { ...m, draft: { ...draft, status: 'applied' as const } } : m,
+          ),
+          { role: 'assistant' as const, content: 'Done. The change is on your canvas. **Undo** takes it back.' },
+        ],
+      }));
+      toast.success('Change applied');
+      return;
+    }
     try {
       const { workflow } = await api.applyDraft(draft.workflow);
       if (!get().openInEditor({ workflow, version: 1 })) return;
@@ -1587,6 +1684,14 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     }
   },
 
+  editChatDraft: (messageIndex, workflow) => {
+    set((s) => ({
+      chatMessages: s.chatMessages.map((m, i) =>
+        i === messageIndex && m.draft?.status === 'pending' ? { ...m, draft: { ...m.draft, workflow } } : m,
+      ),
+    }));
+  },
+
   discardChatDraft: (messageIndex) => {
     set((s) => ({
       chatMessages: s.chatMessages.map((m, i) =>
@@ -1603,13 +1708,8 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const intent = classifyIntent(message);
     const deepRequested = !!opts?.deep;
 
-    // An answer to a clarify card belongs to the planner whatever it reads like:
-    // sent through intent routing, "Read from Sales DB" counts as a question and
-    // goes to the agent, which never sees the card or the answers. A real
-    // question typed while a card is showing still goes the normal way.
-    const answersCard = !!opts?.choices || (
-      !!previous?.clarification && !/^(what|how|why|when|where|who)\b|\?$/i.test(message.trim())
-    );
+    const answersCard = answersClarifyCard(previous, message, opts?.choices);
+    let addOnCanvas = false;
 
     // CREATE / MODIFY intents go to the deterministic rule-planner FIRST.
     // User-reported 2026-05-17: "Build a pipeline that reads sales.csv,
@@ -1626,30 +1726,38 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     // tool-using agent.
     if (answersCard || intent === 'create' || intent === 'modify') {
       try {
-        const payload: Array<{ role: string; content: string; choices?: ClarifyChoices }> = msgs.map(
-          (m) => ({ role: m.role, content: m.content }),
-        );
-        if (opts?.choices) payload[payload.length - 1].choices = opts.choices;
-        const response = await api.chat(payload, { preview: true });
-        // Capture the structured clarification payload when present so
-        // <ClarifyCard /> can render chips instead of the markdown fallback.
-        const clarification = (response as any).clarification;
-        set((s) => ({
-          chatMessages: [
-            ...s.chatMessages,
-            {
-              role: 'assistant',
-              content: response.reply,
-              ...(clarification && Array.isArray(clarification.questions)
-                ? { clarification }
-                : {}),
-              ...(response.workflow
-                ? { draft: { workflow: response.workflow, status: 'pending' as const } }
-                : {}),
-            },
-          ],
-        }));
-        return;
+        // A change is made to the draft being discussed, else to the canvas.
+        const changing = intent === 'modify' && !answersCard;
+        const draftAt = changing ? pendingDraftIndex(msgs) : -1;
+        const openDraft = draftAt >= 0 ? msgs[draftAt].draft : undefined;
+        const { nodes, edges, workflowName, workflowId } = get();
+        const pipeline = openDraft
+          ? openDraft.workflow
+          : changing && nodes.length > 0 ? nodesToWorkflow(nodes, edges, workflowName, workflowId || '') : undefined;
+        const canvas = openDraft ? openDraft.canvas : pipeline ? canvasKey(get()) : undefined;
+        const answer = await askPlanner(msgs, { choices: opts?.choices, pipeline });
+        // "add a join" says too little to draft. The step still goes on the
+        // canvas, empty, for the person to fill in.
+        addOnCanvas = !!answer.edit && !answer.workflow && !answer.aiPowered && !openDraft
+          && parseModification(message, nodes as any).action === 'add';
+        if (!addOnCanvas) {
+          set((s) => ({
+            chatMessages: [
+              ...s.chatMessages.map((m, i) =>
+                answer.workflow && openDraft && i === draftAt ? { ...m, draft: { ...openDraft, status: 'replaced' as const } } : m,
+              ),
+              {
+                role: 'assistant',
+                content: answer.reply,
+                ...(answer.clarification ? { clarification: answer.clarification } : {}),
+                ...(answer.workflow
+                  ? { draft: { workflow: answer.workflow, status: 'pending' as const, ...(answer.edit && canvas ? { canvas } : {}) } }
+                  : {}),
+              },
+            ],
+          }));
+          return;
+        }
       } catch {
         // Rule planner unavailable / errored — fall through to agent loop.
       }
@@ -1669,7 +1777,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     //    the full backend wall-clock (120s cloud / 300s ollama). The
     //    deterministic handlers are canvas-aware and answer most questions
     //    usefully.
-    try {
+    if (!addOnCanvas) try {
       const wfId = get().workflowId;
       const wfName = get().workflowName;
       const allNodes = get().nodes;
@@ -2017,7 +2125,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
               const edgeId = `e-${result.afterNodeId}-${newNode.id}`;
               set((s) => ({
                 edges: addEdge(
-                  { id: edgeId, source: result.afterNodeId!, target: newNode.id, sourceHandle: 'output', targetHandle: 'input', type: 'custom', data: { condition: 'completion' } },
+                  { id: edgeId, source: result.afterNodeId!, target: newNode.id, sourceHandle: 'output', targetHandle: 'input', type: 'custom', data: { condition: 'success' } },
                   s.edges,
                 ),
               }));
@@ -2108,6 +2216,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
             name: preservedName,
             steps: found.steps || [],
             connections: found.connections || [],
+            areas: found.areas || [],
           } as any);
           set((s) => ({
             chatMessages: [
@@ -2472,7 +2581,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
       if (restoredFrom != null && !opts?.allowCreate) return workflowId;
       // Update existing — always safe, never creates. The version history
       // tells a Save from an auto-save and a restore by the kind sent here.
-      const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId, get().parameters);
+      const wf = nodesToWorkflow(nodes, edges, workflowName, workflowId, get().parameters, get().areas);
       let saved: any;
       if (restoredFrom != null) {
         saved = await api.updateWorkflow(workflowId, wf, `Restored version ${restoredFrom}`, 'restored');
@@ -2528,7 +2637,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     // the server links it to its table and file, and adds a version if that
     // table already has a preparation.
     if (get().editorSurface === 'file_data_prep') {
-      const wf = nodesToWorkflow(nodes, edges, nameForCreate, '', get().parameters);
+      const wf = nodesToWorkflow(nodes, edges, nameForCreate, '', get().parameters, get().areas);
       wf.metadata = get().scaffoldMetadata || {};
       const saved = await api.saveFilePreparation(wf, projectId, folderId);
       patchDoc(saveKey, {
@@ -2554,7 +2663,7 @@ export const useWorkflowStore = create<WorkflowState>((set, get) => ({
     const result = await api.createWorkflow(nameForCreate, projectId || undefined);
     const newId = result.id || result.workflow?.id;
     if (newId) {
-      const wf = nodesToWorkflow(nodes, edges, nameForCreate, newId, get().parameters);
+      const wf = nodesToWorkflow(nodes, edges, nameForCreate, newId, get().parameters, get().areas);
       // The IR carries project_id too — keep it in sync with the
       // create call so a subsequent updateWorkflow doesn't overwrite
       // the project back to "default".
@@ -2850,7 +2959,7 @@ function isBlankOnScreen(s: WorkflowState): boolean {
   if (!tab || tab.needsLoad) return false;
   // A name typed into an empty canvas still counts as empty: a template
   // dropped on it keeps that name, as it always has.
-  return s.nodes.length === 0 && !s.workflowId && !s.pastRunId;
+  return s.nodes.length === 0 && s.areas.length === 0 && !s.workflowId && !s.pastRunId;
 }
 
 /** The tab list with the on-screen pipeline's state copied into its tab. */

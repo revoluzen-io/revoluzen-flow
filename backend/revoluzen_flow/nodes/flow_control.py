@@ -2159,8 +2159,8 @@ class CopyDataNode(BaseNode):
     #     Source   — connection + (table | query) + optional WHERE filter
     #     Sink     — connection + table + table_action + write_behavior + keys
     #     Mapping  — auto | explicit list of {source, target, type}
-    #     Settings — parallel_copies, skip_on_error, max_rows, batch_size,
-    #                pre_copy_script, log_path, enable_staging
+    #     Settings — parallel_copies, max_rows, batch_size,
+    #                pre_copy_script, enable_staging
     #
     #   Three execution shapes are supported:
     #     1. source_connection set → read from source DB, write to sink DB
@@ -2286,6 +2286,11 @@ class CopyDataNode(BaseNode):
                 continue
             if src and src in src_cols:
                 expr = f'CAST("{src}" AS {sql_type})'
+            elif src:
+                # It used to write empty values under the target name.
+                raise ValueError(
+                    f"Copy Data: the mapping reads column '{src}', but the source has no such column. "
+                    f"It has: {', '.join(rel.columns)}")
             else:
                 expr = f'CAST(NULL AS {sql_type})'
             parts.append(f'{expr} AS "{tgt}"')
@@ -2296,8 +2301,9 @@ class CopyDataNode(BaseNode):
 
     # ── Sink side ────────────────────────────────────────────────────────
     def _write_to_sink(self, ctx: ExecutionContext, rel: duckdb.DuckDBPyRelation, connection_id: str):
-        from revoluzen_flow.nodes.activities import DbSinkNode
+        from revoluzen_flow.nodes.activities import DbSinkNode, _as_column_list
         from revoluzen_flow.nodes.db_source import _get_connection_config
+        from revoluzen_flow.nodes.guardrails import check_merge_keys
 
         result = _get_connection_config(connection_id)
         if not result:
@@ -2312,9 +2318,8 @@ class CopyDataNode(BaseNode):
         write_behavior = (self.params.get("write_behavior") or "append").lower()
         pre_copy_sql = (self.params.get("pre_copy_script") or "").strip()
         post_copy_sql = (self.params.get("post_copy_script") or "").strip()
-        skip_on_error = bool(self.params.get("skip_on_error", False))
         enable_staging = bool(self.params.get("enable_staging", False))
-        key_columns = self.params.get("key_columns") or []
+        key_columns = _as_column_list(self.params.get("key_columns"))
 
         # Map (table_action × write_behavior) → unified mode used by both
         # the bulk-load runner and the legacy row-by-row writer.
@@ -2329,50 +2334,63 @@ class CopyDataNode(BaseNode):
         else:
             mode = "append"
 
-        try:
-            # 1. Pre-copy script (runs first per documented order:
-            #    table_action → pre_copy → write → post_copy).
-            if pre_copy_sql:
-                self._run_script(conn_type, config, pre_copy_sql)
+        # `skip_on_error` in older pipelines is ignored since 2026-12-23. It was
+        # called "Skip incompatible rows" but dropped the whole write when it
+        # failed, and the run still reported success.
+        if mode == "merge":
+            if not key_columns:
+                raise ValueError("Copy Data: write_behavior=upsert/merge requires Key Columns")
+            check_merge_keys(rel, key_columns, label="Copy Data")
+        if (pre_copy_sql or post_copy_sql) and conn_type not in self._SCRIPT_TYPES:
+            # Said before anything is written. The script used to be skipped, so a
+            # DELETE meant to clear the rows about to be copied left them there twice.
+            raise ValueError(f"Copy Data: a pre-copy or post-copy script can't run on a {conn_type} connection. "
+                             f"Clear it, and use an Execute SQL step instead.")
 
-            # 2. Write — try the bulk loader first when staging is on AND
-            #    the user picked merge/append/create/truncate. Fall back
-            #    to row-by-row INSERT when no plugin is registered for
-            #    this dialect (BulkLoaderNotAvailable). Any other failure
-            #    propagates — bulk-load failures are NOT silently swapped
-            #    for slow-path writes.
-            used_bulk = False
-            if enable_staging:
-                effective_batch = self._resolve_batch_size(
-                    conn_type, self.params.get("batch_size"),
+        # 1. Pre-copy script (runs first per documented order:
+        #    table_action → pre_copy → write → post_copy).
+        if pre_copy_sql:
+            self._run_script(conn_type, config, pre_copy_sql)
+
+        # 2. Write — try the bulk loader first when staging is on AND
+        #    the user picked merge/append/create/truncate. Fall back
+        #    to row-by-row INSERT when no plugin is registered for
+        #    this dialect (BulkLoaderNotAvailable). Any other failure
+        #    propagates — bulk-load failures are NOT silently swapped
+        #    for slow-path writes.
+        used_bulk = False
+        if enable_staging:
+            effective_batch = self._resolve_batch_size(
+                conn_type, self.params.get("batch_size"),
+            )
+            try:
+                self._run_bulk_load(
+                    ctx=ctx, rel=rel, conn_type=conn_type, config=config,
+                    table=table, mode=mode, primary_key=key_columns,
+                    batch_size=effective_batch,
                 )
-                try:
-                    self._run_bulk_load(
-                        ctx=ctx, rel=rel, conn_type=conn_type, config=config,
-                        table=table, mode=mode, primary_key=list(key_columns),
-                        batch_size=effective_batch,
-                    )
-                    used_bulk = True
-                except Exception as exc:  # noqa: BLE001 — narrow check below
-                    from revoluzen_flow.engine.bulk_load.types import BulkLoaderNotAvailable
-                    if not isinstance(exc, BulkLoaderNotAvailable):
-                        raise
+                used_bulk = True
+            except Exception as exc:  # noqa: BLE001 — narrow check below
+                from revoluzen_flow.engine.bulk_load.types import BulkLoaderNotAvailable
+                if not isinstance(exc, BulkLoaderNotAvailable):
+                    raise
 
-            if not used_bulk:
-                copy_sink_export = ctx.register_scoped("__copy_sink_export", rel)
-                columns = rel.columns
-                rows = ctx.conn.sql(f"SELECT * FROM {copy_sink_export}").fetchall()
-                sink_helper = DbSinkNode({"connection_id": connection_id, "table": table, "mode": mode})
-                sink_helper._write_real(conn_type, config, table, columns, rows, mode)
+        if not used_bulk:
+            copy_sink_export = ctx.register_scoped("__copy_sink_export", rel)
+            columns = rel.columns
+            from revoluzen_flow.nodes._zoned_times import fetch_rows
+            rows = fetch_rows(ctx.conn.sql(f"SELECT * FROM {copy_sink_export}"), ctx.conn)
+            sink_helper = DbSinkNode({"connection_id": connection_id, "table": table, "mode": mode})
+            # Before 2026-12-23 the keys were not passed on, so every upsert here failed,
+            # nor the types, so every column of a new table was text.
+            sink_helper._write_real(conn_type, config, table, columns, rows, mode, rel.types, merge_on=key_columns)
 
-            # 3. Post-copy script (ANALYZE, REFRESH MATERIALIZED VIEW, etc.).
-            if post_copy_sql:
-                self._run_script(conn_type, config, post_copy_sql)
+        # 3. Post-copy script (ANALYZE, REFRESH MATERIALIZED VIEW, etc.).
+        if post_copy_sql:
+            self._run_script(conn_type, config, post_copy_sql)
 
-        except Exception as e:
-            if not skip_on_error:
-                raise
-            print(f"[copy_data] write failed but skip_on_error=true: {e}")
+    # Connection types _run_script can run a script on.
+    _SCRIPT_TYPES = ("sqlite", "postgresql", "mysql", "mssql", "synapse")
 
     # Per-dialect batch-size defaults used when the user hasn't set a
     # specific value (or set 0 = "auto"). Picked from each dialect's
@@ -2420,7 +2438,9 @@ class CopyDataNode(BaseNode):
         if "." in table:
             schema_name, bare = table.split(".", 1)
         else:
-            schema_name, bare = "public", table
+            # These two find the schema themselves. SQL Server has none called
+            # public (2026-12-23).
+            schema_name, bare = "" if conn_type in ("postgresql", "mssql") else "public", table
 
         # Bulk loader's mode enum is {create, append, truncate, merge}.
         # Our `merge` covers both upsert + merge — primary_key must be set.
@@ -2479,8 +2499,19 @@ class CopyDataNode(BaseNode):
                 conn.commit()
             finally:
                 conn.close()
+        elif conn_type in ("mssql", "synapse"):
+            import pyodbc  # type: ignore
+            from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+            conn = pyodbc.connect(build_mssql_odbc_conn_str(
+                {"host": config.get("host"), "port": config.get("port") or 1433, "database": config.get("database"),
+                 "user": config.get("user") or config.get("username"), "password": config.get("password")}, pyodbc))
+            try:
+                conn.cursor().execute(sql)
+                conn.commit()
+            finally:
+                conn.close()
         else:
-            print(f"[copy_data] pre-copy script unsupported for {conn_type}, skipping")
+            raise ValueError(f"Copy Data: a script can't run on a {conn_type} connection.")
 
     # ── Param schema ─────────────────────────────────────────────────────
     @staticmethod
@@ -2506,9 +2537,7 @@ class CopyDataNode(BaseNode):
             "mappings": [],
             # Settings
             "parallel_copies": 1,
-            "skip_on_error": False,
             "max_rows": 0,
-            "log_path": "",
             "enable_staging": False,
         }
 
@@ -2565,10 +2594,7 @@ class CopyDataNode(BaseNode):
             {"name": "mappings", "type": "schema_map", "label": "Field Mappings", "tab": "Mapping"},
             # Settings tab
             {"name": "parallel_copies", "type": "number", "label": "Parallel Copies", "default": 1, "tab": "Settings"},
-            {"name": "skip_on_error", "type": "boolean", "label": "Skip Incompatible Rows", "tab": "Settings"},
             {"name": "max_rows", "type": "number", "label": "Max Rows (0 = unlimited)", "default": 0, "tab": "Settings"},
-            {"name": "log_path", "type": "text", "label": "Log Path (for skipped rows)",
-             "placeholder": "logs/copy_errors.csv", "tab": "Settings"},
             {"name": "enable_staging", "type": "boolean", "label": "Enable Staging (interim copy)", "tab": "Settings"},
         ]
 

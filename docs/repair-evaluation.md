@@ -1,6 +1,6 @@
 # Repair evaluation
 
-Can the Copilot fix a broken pipeline, and can we prove it? Each case saves a broken pipeline, runs it on the real engine, and passes the real error to the real agent loop. Whatever the agent drafts then runs on the engine against the visible data and against held-out data it never saw. The output is compared with answers computed in plain Python.
+Can Flow Assistant fix a broken pipeline, and can we prove it? Each case saves a broken pipeline, runs it on the real engine, and passes the real error to the real agent loop. Whatever the agent drafts then runs on the engine against the visible data and against held-out data it never saw. The output is compared with answers computed in plain Python.
 
 Code: `backend/revoluzen_flow/eval/repair/`. Tests: `backend/tests/test_eval_repair.py`, `backend/tests/test_copilot_repair.py`.
 
@@ -243,7 +243,7 @@ Both runs miss the default gate, on hold and integrity, for one reason. In `inst
 
 Read these as a regression floor: the fixes were made after reading how these same 16 cases failed, so a real pipeline will do worse.
 
-Not ported, because they are Enterprise only: `propose_repair`, the governed repair path, outcome memory and the autonomy setting. `test_pipeline_draft` here does not run saved golden tests, because this repo has no saved-test store or `testing/runner.py`. `detect_schema_drift` is not a Copilot tool here, so its fix does not apply.
+Not ported, because they are Enterprise only: `propose_repair`, the governed repair path, outcome memory and the autonomy setting. `test_pipeline_draft` here does not run saved golden tests, because this repo has no saved-test store or `testing/runner.py`. `detect_schema_drift` is not a Flow Assistant tool here, so its fix does not apply.
 
 ### A refused deletion
 

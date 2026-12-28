@@ -27,6 +27,7 @@ from typing import Any
 
 from fastapi import APIRouter, Request
 
+from revoluzen_flow import app_meta
 from revoluzen_flow.ai.tools import default_registry, register_initial_tools
 from revoluzen_flow.ai.tools.base import ToolContext, ToolTier
 from revoluzen_flow.ai.normalize import normalize_tool_output, SchemaError
@@ -43,7 +44,7 @@ _MCP_PROTOCOL_VERSION = "2024-11-05"
 
 _SERVER_INFO = {
     "name": "revoluzen_flow-mcp",
-    "version": "1.0.1",
+    "version": app_meta.VERSION,
     "title": "Revoluzen Flow Pipeline Agent",
     "description": (
         "Revoluzen Flow exposes its data-pipeline read tools (list_pipelines, "
@@ -283,5 +284,5 @@ def mcp_discovery() -> dict[str, Any]:
         "transport": "http+jsonrpc",
         "auth": "bearer-optional",
         "tool_tiers_exposed": [t.value for t in _allowed_tiers()],
-        "documentation": "https://docs.revoluzen.io/mcp",
+        "documentation": "https://github.com/revoluzen-io/revoluzen-flow/tree/main/docs",
     }

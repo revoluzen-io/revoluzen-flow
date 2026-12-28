@@ -1,15 +1,7 @@
 ﻿import { type EdgeProps, getSmoothStepPath, BaseEdge, EdgeLabelRenderer, useReactFlow } from '@xyflow/react';
 import { useWorkflowStore } from '../../stores/workflowStore';
 import { useEditorPreferences } from '../../hooks/useEditorPreferences';
-
-const EDGE_CONDITIONS = ['completion', 'success', 'failure'] as const;
-type EdgeCondition = (typeof EDGE_CONDITIONS)[number];
-
-const CONDITION_STYLES: Record<EdgeCondition, { color: string; bg: string; border: string; label: string }> = {
-  completion: { color: '#6366f1', bg: 'bg-indigo-50', border: 'border-indigo-200', label: 'On Completion' },
-  success: { color: '#22c55e', bg: 'bg-emerald-50', border: 'border-emerald-200', label: 'On Success' },
-  failure: { color: '#ef4444', bg: 'bg-red-50', border: 'border-red-200', label: 'On Failure' },
-};
+import { LINK_STYLES, linkCondition, nextLinkCondition } from '../../utils/linkCondition';
 
 export default function CustomEdge({
   id,
@@ -28,6 +20,7 @@ export default function CustomEdge({
 }: EdgeProps) {
   const { setEdges } = useReactFlow();
   const stepResults = useWorkflowStore((s) => s.stepResults);
+  const cycleEdgeCondition = useWorkflowStore((s) => s.cycleEdgeCondition);
   // Subscribe to graph state so the edge re-renders when the upstream
   // chain's deactivated-ness changes.
   const isBlocked = useWorkflowStore((s) => {
@@ -40,7 +33,9 @@ export default function CustomEdge({
   });
   const sourceResult = source ? stepResults[source] : null;
   const targetResult = target ? stepResults[target] : null;
-  const rowCount = sourceResult?.status === 'success' ? sourceResult.row_count : null;
+  const condition = linkCondition((data as any)?.condition);
+  // Nothing goes down an On Failure link when the step worked.
+  const rowCount = sourceResult?.status === 'success' && condition !== 'failure' ? sourceResult.row_count : null;
   // C2 — Schema-delta badge. When both endpoints have run successfully,
   // compute the column-set diff between source.columns and target.columns
   // so users see at-a-glance what changed across this edge ("+1 / −2 / ~1").
@@ -66,8 +61,7 @@ export default function CustomEdge({
     return { added, removed, retyped };
   })();
 
-  const condition = ((data as any)?.condition || 'completion') as EdgeCondition;
-  const condStyle = CONDITION_STYLES[condition] || CONDITION_STYLES.completion;
+  const condStyle = LINK_STYLES[condition];
 
   // 2026-06-02 Phase 2 — derive three live-state signals from BOTH
   // stepResults (post-completion result body) AND the source node's
@@ -119,24 +113,17 @@ export default function CustomEdge({
   const { labelDensity, showSchemaDeltas } = useEditorPreferences();
 
   // Condition pill visibility:
-  //   - Selected / blocked / failure  → always show (user intent or
-  //     genuinely alerting state).
-  //   - verbose                       → always show.
-  //   - metrics                       → show whenever non-default.
-  //   - clean (default)               → hide; stroke colour carries
-  //     the condition and the source-node Result badge carries
-  //     row counts. Pill returns on selection.
+  //   - Selected / blocked            → always show.
+  //   - On Failure / Always           → always show: they change what a
+  //     run does.
+  //   - On Success (the plain link)   → only in verbose.
   const showConditionLabel = (() => {
     if (selected || isBlocked) return true;
-    if (condition === 'failure') return true;
-    if (labelDensity === 'verbose') return true;
-    if (labelDensity === 'metrics') return condition !== 'completion';
-    return false; // clean
+    return condition !== 'success' || labelDensity === 'verbose';
   })();
 
   // Blocked edges override the condition colouring — there's no point
-  // showing "On Success" in green when no run will ever reach this
-  // edge. Use slate so it visually recedes into the canvas.
+  // showing a condition when no run will ever reach this edge. Use slate so it visually recedes into the canvas.
   const blockedStyle = { color: '#94a3b8', bg: 'bg-slate-100', border: 'border-slate-300', label: 'Blocked' };
   const effectiveStyle = isBlocked ? blockedStyle : condStyle;
 
@@ -170,16 +157,6 @@ export default function CustomEdge({
 
   const onDelete = () => {
     setEdges((edges) => edges.filter((e) => e.id !== id));
-  };
-
-  const cycleCondition = () => {
-    const idx = EDGE_CONDITIONS.indexOf(condition);
-    const next = EDGE_CONDITIONS[(idx + 1) % EDGE_CONDITIONS.length];
-    setEdges((edges) =>
-      edges.map((e) =>
-        e.id === id ? { ...e, data: { ...e.data, condition: next } } : e,
-      ),
-    );
   };
 
   return (
@@ -225,7 +202,7 @@ export default function CustomEdge({
         }}
       />
       <EdgeLabelRenderer>
-        {/* Condition label on the edge. Default "On Completion" stays quiet
+        {/* Condition label on the edge. Default "On Success" stays quiet
             unless selected so dense fan-in joins do not stack repeated pills. */}
         {showConditionLabel && (
         <div
@@ -237,11 +214,11 @@ export default function CustomEdge({
           className="nodrag nopan"
         >
           <button
-            onClick={cycleCondition}
+            onClick={() => cycleEdgeCondition(id)}
             disabled={isBlocked}
             className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md border ${effectiveStyle.bg} ${effectiveStyle.border} hover:shadow-sm transition-all ${isBlocked ? 'cursor-not-allowed' : 'cursor-pointer'}`}
             style={{ color: effectiveStyle.color }}
-            title={isBlocked ? 'Upstream is deactivated — this edge will not execute' : 'Click to change: Completion → Success → Failure'}
+            title={isBlocked ? 'Upstream is deactivated — this edge will not execute' : `${condStyle.hint} Click to change to ${LINK_STYLES[nextLinkCondition(condition)].label}.`}
           >
             {effectiveStyle.label}
           </button>

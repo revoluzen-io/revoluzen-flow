@@ -1,7 +1,7 @@
 # Where do I find…? — Revoluzen Flow navigation reference
 
 UI navigation Q&A — every entry is a self-contained "where is X" question
-with the exact path. The Copilot retrieves these chunks when asked about
+with the exact path. Flow Assistant retrieves these chunks when asked about
 locating any feature.
 
 **Convention:** primary path first, alternatives second. Keyboard
@@ -93,13 +93,13 @@ For project-scoped credentials: open the project → **Credentials** tab.
 
 **Sidebar** → **Connections** (plug icon). URL: `#connections`. Connections reference credentials by ID; pick one under **Saved credential** and the fields it holds fill themselves.
 
-## Where do I configure the AI Copilot?
+## Where do I configure the Flow Assistant?
 
 **Insights** → **AI Provider** tab. Or click the **Configure »** chip in the chat dock header.
 
 ## Where do I see what the AI has done, and what it cost?
 
-Insights → **Activity** subtab. One row per AI request: what was asked, where it came from (the Copilot, or a feature such as drafting a pipeline in the Editor, SQL help, or a run or notification summary), the model that answered, tokens, estimated cost, and the result (Answered, Failed or Blocked). The cards at the top total the last 7 days. Click a request to see its steps.
+Insights → **Activity** subtab. One row per AI request: what was asked, where it came from (Flow Assistant, or a feature such as drafting a pipeline in the Editor, SQL help, or a run or notification summary), the model that answered, tokens, estimated cost, and the result (Answered, Failed or Blocked). The cards at the top total the last 7 days. Click a request to see its steps.
 
 Pipeline runs are not on Activity: they are on the **Executions** page (Workflows → Executions).
 

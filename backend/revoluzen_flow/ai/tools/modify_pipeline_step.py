@@ -41,6 +41,7 @@ import copy
 import logging
 from typing import Any
 
+from revoluzen_flow.ai.step_params import with_ai_defaults
 from revoluzen_flow.ai.draft_guess import (
     column_guess_reason,
     references,
@@ -188,6 +189,7 @@ def _apply_op(ir: dict[str, Any], op: str, args: dict[str, Any]) -> dict[str, An
             raise ValueError("insert: 'step' (dict) is required")
         if not new_step.get("type"):
             raise ValueError("insert: step.type is required")
+        new_step = {**new_step, "params": with_ai_defaults(new_step["type"], new_step.get("params") or {})}
         new_step.setdefault("id", f"s_new_{len(steps) + 1}")
         if anchor_id:
             idx = next((i for i, s in enumerate(steps) if s.get("id") == anchor_id), None)
@@ -196,7 +198,8 @@ def _apply_op(ir: dict[str, Any], op: str, args: dict[str, Any]) -> dict[str, An
             steps.insert(idx + 1, new_step)
             # If the anchor had a downstream edge, splice the new step in.
             for c in connections:
-                if c.get("from_step") == anchor_id:
+                # An On Failure link stays: it is about the anchor failing.
+                if c.get("from_step") == anchor_id and c.get("condition") != "failure":
                     # Repoint old edge to start from new step
                     c["from_step"] = new_step["id"]
             connections.append({"from_step": anchor_id, "to_step": new_step["id"]})

@@ -5,7 +5,7 @@ Revoluzen Flow is a single-process Python application with a React frontend. Pip
 ```
 +-----------------------------------------------------------------+
 |  Frontend (React 18 + Vite + React Flow + Zustand)              |
-|  Canvas -> ConfigPanel -> PreviewPanel -> Copilot               |
+|  Canvas -> ConfigPanel -> PreviewPanel -> Flow Assistant               |
 +--------------------------+--------------------------------------+
                            | REST API + WebSocket
 +--------------------------v--------------------------------------+
@@ -89,7 +89,7 @@ Two reasons:
 1. **Simplicity.** Most data teams aren't running petabytes — they're running gigabytes nightly. A single-node engine is faster, easier to debug, and easier to reason about than a distributed cluster.
 2. **DuckDB.** DuckDB is among the fastest single-node analytical engines available. Building on it gives Revoluzen Flow credible performance at any scale below the lakehouse threshold.
 
-For team and multi-host deployments, Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/flow](https://revoluzen.io/flow) for details.
+For team and multi-host deployments, Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for details.
 
 ## The Steward layer (above execution)
 

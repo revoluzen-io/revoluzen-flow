@@ -65,6 +65,8 @@ import Toast, { toast } from './components/Toast';
 const FloatingAgentWidget = lazy(() => import('./components/agent/FloatingAgentWidget'));
 import CopyrightFooter from './components/CopyrightFooter';
 import { useWorkflowStore, describeTab, forgetSavedTabs } from './stores/workflowStore';
+import { resolveSourceHandle } from './utils/branchPorts';
+import { LINK_STYLES, edgeToConnection, linkCondition } from './utils/linkCondition';
 import { forgetViewTabs } from './stores/pipelineViewTabs';
 import EditorContextBar from './components/EditorContextBar';
 import OpenPipelineTabs from './components/editor/OpenPipelineTabs';
@@ -534,7 +536,7 @@ export default function App() {
       const mapped = PAGE_MAP[target];
       if (!mapped) {
         // Unknown destination — log but don't crash the chat.
-        console.warn('[Copilot navigate] unknown page:', target);
+        console.warn('[Flow Assistant navigate] unknown page:', target);
         return;
       }
       navigate(mapped);
@@ -824,11 +826,7 @@ export default function App() {
             params: n.data.params || {},
             position: { x: n.position.x, y: n.position.y },
           })),
-          connections: selectedEdges.map((edge) => ({
-            from_step: edge.source,
-            to_step: edge.target,
-            condition: (edge.data as any)?.condition || 'completion',
-          })),
+          connections: selectedEdges.map(edgeToConnection),
         };
         navigator.clipboard.writeText(JSON.stringify(clipboard, null, 2));
       }
@@ -887,19 +885,22 @@ export default function App() {
             // Add edges between pasted nodes
             if (data.connections?.length) {
               const { edges: currentEdges } = useWorkflowStore.getState();
-              const CONDITION_COLORS: Record<string, string> = { completion: '#6366f1', success: '#22c55e', failure: '#ef4444' };
               const newEdges = data.connections
                 .filter((c: any) => idMap[c.from_step] && idMap[c.to_step])
                 .map((c: any) => {
-                  const condition = c.condition || 'completion';
-                  const color = CONDITION_COLORS[condition] || '#6366f1';
+                  const condition = linkCondition(c.condition);
+                  const color = LINK_STYLES[condition].color;
+                  const from = data.nodes.find((n: any) => n.id === c.from_step);
+                  const sourceHandle = resolveSourceHandle(from?.type, c.from_port, from?.params);
                   return {
-                    id: `e-${idMap[c.from_step]}-${idMap[c.to_step]}`,
+                    id: `e-${idMap[c.from_step]}-${idMap[c.to_step]}${sourceHandle ? `-${sourceHandle}` : ''}`,
                     source: idMap[c.from_step],
                     target: idMap[c.to_step],
+                    ...(sourceHandle ? { sourceHandle } : {}),
+                    ...(c.to_port && c.to_port !== 'input' ? { targetHandle: c.to_port } : {}),
                     type: 'custom',
                     animated: true,
-                    data: { condition },
+                    data: { condition, ...(c.alias ? { alias: c.alias } : {}) },
                     style: { stroke: color, strokeWidth: 2 },
                     markerEnd: { type: 'arrowclosed', width: 16, height: 16, color },
                   };
@@ -1017,8 +1018,8 @@ export default function App() {
       case 'toggle_dark':
         break;
       case 'export_pipeline': {
-        const { nodes: n, edges: ed, workflowName: wn } = useWorkflowStore.getState();
-        const blob = new Blob([JSON.stringify({ name: wn, steps: n.map(nd => ({ id: nd.id, type: nd.data.stepType, label: nd.data.label, params: nd.data.params || {}, position: nd.position })), connections: ed.map(e => ({ from_step: e.source, to_step: e.target })) }, null, 2)], { type: 'application/json' });
+        const { nodes: n, edges: ed, areas, workflowName: wn } = useWorkflowStore.getState();
+        const blob = new Blob([JSON.stringify({ name: wn, steps: n.map(nd => ({ id: nd.id, type: nd.data.stepType, label: nd.data.label, params: nd.data.params || {}, position: nd.position })), connections: ed.map(edgeToConnection), ...(areas.length ? { areas } : {}) }, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a'); a.href = url; a.download = `${wn.replace(/\s+/g, '_').toLowerCase()}.revoluzen-flow.json`; a.click(); URL.revokeObjectURL(url);
         break;
@@ -1204,7 +1205,7 @@ export default function App() {
             <Toolbar tier={tier} environment={environment} />
             {/* Editor row — nodes | (canvas + preview) | chat. Chat moved
                 to the right (May 10 2026) so it aligns with the floating
-                Copilot button's bottom-right position on every
+                Flow Assistant button's bottom-right position on every
                 other page — one consistent "AI lives on the right"
                 mental model across the app. */}
             <div className={`editor-workspace flex-1 flex overflow-hidden relative min-h-0 ${environment === 'prod' ? 'pointer-events-none opacity-75' : ''}`}>
@@ -1240,13 +1241,13 @@ export default function App() {
                 </div>
                 <PreviewPanel key={editorTabKey} />
               </div>
-              {/* AI Copilot — DOCKED on the right of the editor (restored
+              {/* Flow Assistant — DOCKED on the right of the editor (restored
                   2026-06-17 per user request). The Editor keeps its own
-                  canvas-aware Copilot (guided builder + workflow-store agent);
+                  canvas-aware Flow Assistant (guided builder + workflow-store agent);
                   the floating FloatingAgentWidget is suppressed on the editor
                   route (see the mount guard below) so the canvas shows exactly
                   one AI surface. */}
-              <PanelErrorBoundary name="Copilot">
+              <PanelErrorBoundary name="Flow Assistant">
                 <ChatPanel />
               </PanelErrorBoundary>
             </div>
@@ -1299,7 +1300,7 @@ export default function App() {
           </Suspense>
         )}
       </main>
-      {/* Floating AI Agent widget — the canonical Copilot on every page
+      {/* Floating AI Agent widget — the canonical Flow Assistant on every page
           EXCEPT the Editor, which has its own docked ChatPanel (restored
           2026-06-17). Suppressing it on the editor route keeps exactly one
           AI surface on the canvas. Default ON elsewhere for every tier;

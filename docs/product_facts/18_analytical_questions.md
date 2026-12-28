@@ -1,6 +1,6 @@
 # Analytical questions about pipelines, data, schema
 
-This file teaches the Copilot how to **think about** analytical
+This file teaches Flow Assistant how to **think about** analytical
 questions and which **Revoluzen Flow-specific tools / surfaces** to use.
 Every Q&A includes the right answer path so the agent doesn't have to
 guess.
@@ -283,7 +283,7 @@ Plus exposes a knob.
 
 ---
 
-## About AI / Copilot internals
+## About AI / Flow Assistant internals
 
 ### Why is the chat slow?
 
@@ -340,7 +340,7 @@ Several common causes:
    `cpu_seconds << duration_ms`, the pipeline is I/O-bound — adding
    threads won't help.
 
-### Why is my Copilot using 100% CPU?
+### Why is my Flow Assistant using 100% CPU?
 
 Local Ollama running inference. `qwen2.5:7b` (the tool-use floor)
 saturates all available cores during generation. Consider:
@@ -348,7 +348,7 @@ saturates all available cores during generation. Consider:
   responses, but prompts leave the host.
 - A smaller model like `qwen2.5:1.5b` is sometimes proposed for trivial
   text classification, but it sits BELOW the tool-use floor — it can't
-  drive the agent loop. Use it only outside the Copilot path.
+  drive the agent loop. Use it only outside Flow Assistant path.
 - Disable AI entirely with `REVOLUZEN_FLOW_DISABLE_OLLAMA_AUTOPROBE=1`.
 
 ### How much disk does Revoluzen Flow need?

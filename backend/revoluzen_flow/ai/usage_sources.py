@@ -1,18 +1,18 @@
-"""Record the AI calls made outside the Copilot, for Insights → Activity.
+"""Record the AI calls made outside Flow Assistant, for Insights → Activity.
 
-The Copilot's own runs are saved by AgentRunner and by
+Flow Assistant's own runs are saved by AgentRunner and by
 ``api/agent.py:_record_quick_answer``. Everything else that asks a model —
 the Editor's pipeline drafting and assistant chat, the step and SQL
 helpers, run and health summaries, notification summaries, and the
-Copilot's plain-English failure explanation — is saved here, so Activity's
+Flow Assistant's plain-English failure explanation — is saved here, so Activity's
 tokens, cost and failure counts cover all AI use.
 
 Each call is one row in the trace store (``agent_traces``) with ``source``
-naming where it came from. Copilot rows leave ``source`` empty.
+naming where it came from. Flow Assistant rows leave ``source`` empty.
 
 The hub functions in ``planner/ai_client.py`` record every call they make.
 A caller that knows more than they do — what the person typed, or that the
-call is part of a Copilot request — says so with :func:`ai_call_details`
+call is part of a Flow Assistant request — says so with :func:`ai_call_details`
 around the call, rather than through new arguments, so the existing test
 doubles of those functions keep working.
 
@@ -65,7 +65,7 @@ def ai_call_details(*, source: str | None = None, intent: str | None = None) -> 
     """Tell the recorder where the next AI calls come from.
 
     ``source`` replaces the hub function's own label (for example the
-    Copilot's draft tool using the Editor's pipeline planner); ``intent``
+    Flow Assistant's draft tool using the Editor's pipeline planner); ``intent``
     is what the person typed, shown as the request on Activity instead of
     the feature's name. Both apply to every call made inside the block.
     """
@@ -83,7 +83,7 @@ def is_copilot(source: str | None) -> bool:
 def feature_label(source: str | None) -> str:
     """What a call did, in the words Activity shows."""
     if is_copilot(source):
-        return "Copilot"
+        return "Flow Assistant"
     return SOURCES.get(source or "", ("", OTHER_FEATURE))[1]
 
 
@@ -124,7 +124,7 @@ def record_ai_call(
     error: str | None = None,
     intent: str | None = None,
 ) -> None:
-    """Save one AI call made outside the Copilot. Best-effort: never raises.
+    """Save one AI call made outside Flow Assistant. Best-effort: never raises.
 
     ``success`` means the feature could use the answer; a reply that came
     back but could not be read counts as a failed call, because the

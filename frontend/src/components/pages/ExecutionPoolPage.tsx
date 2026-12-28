@@ -13,6 +13,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { navigateToSubRoute } from '../../router';
+import { openHelpDoc } from '../../lib/openHelpDoc';
 import { api } from '../../api/client';
 import TableToolbar, { useTableColumns, type TColumn, type TColumnGroup } from '../shared/TableToolbar';
 import HeroCard from '../shared/HeroCard';
@@ -1704,20 +1705,13 @@ export default function ExecutionPoolPage({
                   Read-only
                 </span>
               </div>
-              <a
-                href="https://github.com/revoluzen-io/revoluzen-flow/blob/main/docs/scaling.md#the-4-vertical-scaling-knobs"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs text-violet-600 hover:text-violet-800 font-semibold flex items-center gap-1"
-                title="Open the deployment guide section on per-env-var setup"
+              <button
+                type="button"
+                onClick={() => openHelpDoc('scaling.md')}
+                className="text-xs text-violet-600 hover:text-violet-800 font-semibold"
               >
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  <polyline points="15 3 21 3 21 9" />
-                  <line x1="10" y1="14" x2="21" y2="3" />
-                </svg>
                 How to change these
-              </a>
+              </button>
             </div>
             <p className="text-xs text-slate-500 mb-3 leading-relaxed">
               These values come from environment variables set <strong>before</strong> the backend starts.
@@ -1833,7 +1827,7 @@ export default function ExecutionPoolPage({
                   tuned VPS. To change these, set the matching
                   <code className="mx-1 font-mono bg-violet-100 px-1.5 py-0.5 rounded text-[11px]">REVOLUZEN_FLOW_*</code>
                   environment variables before starting the backend and restart
-                  — see <a href="https://github.com/revoluzen-io/revoluzen-flow/blob/main/docs/scaling.md#the-4-vertical-scaling-knobs" target="_blank" rel="noopener noreferrer" className="font-semibold underline hover:text-violet-900">scaling.md → vertical-scaling knobs</a>.
+                  — see <button type="button" onClick={() => openHelpDoc('scaling.md')} className="font-semibold underline hover:text-violet-900">the scaling guide</button>.
                 </p>
               </div>
             </div>

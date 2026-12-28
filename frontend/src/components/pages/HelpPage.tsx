@@ -38,7 +38,7 @@ const GETTING_STARTED = [
     content: [
       'Go to the **Editor** page from the navigation bar.',
       'You can start in three ways:',
-      '- **Chat**: Describe your pipeline in plain English (e.g. "Load orders.csv, filter by status, output to parquet"). If you leave out where the data comes from or where it goes, the Copilot asks first.',
+      '- **Chat**: Describe your pipeline in plain English (e.g. "Load orders.csv, filter by status, output to parquet"). If you leave out where the data comes from or where it goes, Flow Assistant asks first.',
       '- **Template**: Click "Start with a Template" and choose Simple ETL, Dedup, Aggregation, or Data Quality',
       '- **Drag & Drop**: Drag nodes from the node panel on the left onto the canvas',
       'Or import 18 ready-made sample pipelines from `samples/free-api-pipelines/` via the included `import.ps1` script.',
@@ -66,11 +66,11 @@ const GETTING_STARTED = [
       <svg {...STEP_ICON_PROPS}><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></svg>
     ),
     content: [
-      'Drag from the **output handle** (bottom) of one node to the **input handle** (top) of another.',
+      'Drag from the **output** on the right side of one node to the **input** on the left side of the next.',
       'Click the edge label to change conditions:',
-      '- **Completion** — always runs next step',
-      '- **Success** — only runs if parent step succeeds',
-      '- **Failure** — only runs if parent step fails',
+      '- **On Success**: the next step runs when this step works (every new link)',
+      '- **On Failure**: the next step runs only when this step fails, and gets one row with the error',
+      '- **Always**: the next step runs either way',
       'Click the × on an edge to delete the connection.',
     ],
   },
@@ -116,18 +116,19 @@ const GETTING_STARTED = [
   },
   {
     step: 7,
-    title: 'Use the Copilot for help',
+    title: 'Use Flow Assistant for help',
     icon: (
       <svg {...STEP_ICON_PROPS}><rect x="3" y="11" width="18" height="10" rx="2" /><circle cx="12" cy="5" r="2" /><path d="M12 7v4" /><line x1="8" y1="16" x2="8" y2="16" /><line x1="16" y1="16" x2="16" y2="16" /></svg>
     ),
     content: [
-      'The **Copilot** dock appears in the bottom-right of every page (including the Editor) by default — it is now the single Copilot across the whole app. Click to open.',
+      '**Flow Assistant** is on every page: docked at the right side of the Editor, and behind the round button in the bottom-right corner everywhere else. It is the same assistant, with the same icon, and you can ask it to build a pipeline from either.',
       'Page-aware: on Pipelines it knows your pipelines; on Executions it can diagnose failures; in the Editor it sees the selected node and can write SQL.',
       'Ask it to build a pipeline and it first asks where the data comes from and where it goes, offering your real connections, uploaded files and managed tables. If the connection you need does not exist yet, you can create it right there in the chat.',
+      'Describe several steps in one message, for example *"Load orders.csv, keep rows where amount > 100, total the amount by region, and save it as parquet"*. You get a draft that asks for whatever a step still needs, and you can change, add or remove steps on it. Or keep typing to change it: *"also sort by amount"*, *"remove the filter"*. Nothing is saved until you press the button on the draft.',
       'Type **/** in the input for slash commands: `/sql`, `/fix`, `/explain-code`, `/diagnose`, `/health`, `/cost`.',
-      'When the Copilot drafts a pipeline change, a **diff preview** shows exactly what will be added, removed, or modified before you click Confirm — keys only, never values, so credentials never leak.',
+      'When Flow Assistant drafts a pipeline change, a **diff preview** shows exactly what will be added, removed, or modified before you click Confirm — keys only, never values, so credentials never leak.',
       'Toggle **Safety mode** in Settings → General → AI Assistant to block write tools while exploring. Read-only tools and chat keep working.',
-      'Configure your provider in **Insights → AI Provider**. The Copilot works with any compatible LLM provider; pick whichever fits your budget and latency target.',
+      'Connect a model in **Insights → AI Provider**. Flow then asks it a few short questions and tells you which features it is not a good fit for. Without a model, Flow Assistant still answers common questions and builds pipelines from plainly written steps.',
     ],
   },
 ];
@@ -168,6 +169,14 @@ const HOW_TO_GUIDES = [
         ],
       },
       {
+        title: 'Check that Revoluzen Flow is working',
+        steps: [
+          'Open **Settings → About**. **Health** shows whether the database and the schedules work, and how full the memory and the disk are.',
+          'For your own monitoring, `/api/health` answers when Flow is up, and `/api/health/ready` when its database works too.',
+          'Runs that failed are on the **Executions** page.',
+        ],
+      },
+      {
         title: 'Check for updates',
         steps: [
           'Open **Help** → the **Help & Feedback** card at the top → click **Check for updates**.',
@@ -181,6 +190,19 @@ const HOW_TO_GUIDES = [
     category: 'Building Pipelines',
     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" /></svg>,
     guides: [
+      {
+        title: 'Build and change a pipeline by typing',
+        steps: [
+          'Open **Flow Assistant** on any page and write the steps in one message: *"Load orders.csv, remove duplicates, keep rows where amount > 100, total the amount by region, and save it as sales.parquet"*.',
+          'If you did not say where the data comes from or goes, Flow Assistant asks on a card, with your own connections, files and managed tables to choose from.',
+          'Check the **draft**. A step marked in orange needs something from you, for example which rows to keep or which column to sort by. Fill it in there; the columns that reach the step are offered.',
+          'Click **Edit** on any step to change it, **+ Add a step here** to add one, or **×** to remove one. **Apply to canvas** is ready when every step has its inputs. To leave some for later, click **Finish it on the canvas**.',
+          'Ask for changes in the same chat: *"also sort by amount"*, *"change the filter to amount > 500"*, *"remove the last step"*.',
+          'In the Editor, **Apply** puts the draft on the canvas, and **Undo** takes it back. On other pages, the button on the draft saves it as a new pipeline.',
+          'Run a **Sample** first and look at the rows. A draft is a starting point, so check conditions, column names and joins before you schedule it.',
+          'Without a connected model, Flow reads common steps by fixed rules: load, filter, remove duplicates, sort, rename, limit, change type, add a column, total and save. For joins, longer logic or looser wording, connect a model in **Insights → AI Provider**.',
+        ],
+      },
       {
         title: 'Use the Guided Builder',
         steps: [
@@ -213,14 +235,14 @@ const HOW_TO_GUIDES = [
         steps: [
           'Drag an **If Condition** node onto the canvas',
           'Set the condition expression (e.g. `row_count > 0`)',
-          'Connect two downstream paths using **Success** and **Failure** edge conditions',
-          'Click the edge label to toggle between Completion / Success / Failure',
+          'Connect the next steps to its **True** and **False** outputs',
+          'Click the label on a link to run the next step On Success, On Failure or Always',
         ],
       },
       {
-        title: 'Review Copilot Changes with Diff Preview',
+        title: 'Review Flow Assistant Changes with Diff Preview',
         steps: [
-          'Ask the Copilot to draft or modify a pipeline (e.g. "add a Filter step after the CSV source").',
+          'Ask Flow Assistant to draft or modify a pipeline (e.g. "add a Filter step after the CSV source").',
           'When the draft is ready, a **Confirmation card** appears in the chat with a **Change preview** section.',
           'Headline counts show at a glance: `+2 steps`, `~1 modified`, `+3 edges` (or `New pipeline — 5 steps, 4 connections`).',
           'Click **Show details** to expand the per-step list. Each line shows the kind (+, −, ~), step name, type, and (for modifies) which parameter keys changed.',
@@ -237,6 +259,15 @@ const HOW_TO_GUIDES = [
           'Click **Save** to keep your changes as a draft. The Pipelines list marks it **Draft changes**, and nothing changes for anything that runs on its own.',
           'Click **Publish changes** to test the draft on a sample and put it live, or **Discard draft** to go back to what is live. A discarded draft stays in Versions.',
           'A published pipeline cannot be archived or deleted until it is unpublished. Neither can a connection, credential, managed table, uploaded file, saved connector or pipeline that it uses.',
+        ],
+      },
+      {
+        title: 'Mark areas and add notes on the canvas',
+        steps: [
+          'Select some steps and click **Add area** in the canvas toolbar, then type a name such as Sources, Bronze or Gold. With nothing selected, drag a box on the canvas.',
+          'Click **Add Sticky Note** and type. Double-click a note to change it.',
+          'Click an area or a note to choose a colour or remove it.',
+          'Both are saved with the pipeline and never change how it runs.',
         ],
       },
       {
@@ -266,6 +297,16 @@ const HOW_TO_GUIDES = [
           'If the username and password are already saved, pick them under **Saved credential**. The fields it holds fill themselves, so you only type the rest',
           'Click **Test Connection** to verify, then save',
           'Use this connection in Database Source or Database Sink nodes',
+        ],
+      },
+      {
+        title: 'Read other SQL Servers through a linked server',
+        steps: [
+          'If Flow can reach a server itself, make a connection to it. Use a linked server only when one SQL Server can reach the others and Flow cannot.',
+          'Make one connection, to the server that has the links.',
+          'In the **Source**, write the full name in the query: `SELECT * FROM [FIN-SQL-02].Finance.dbo.Timesheet`.',
+          'For large tables use `OPENQUERY`, so that the other server filters the rows first.',
+          'The table list shows only the connected database. Ask the database administrator for a view or a synonym over the linked table.',
         ],
       },
       {
@@ -416,9 +457,9 @@ const HOW_TO_GUIDES = [
         ],
       },
       {
-        title: 'Ask the Copilot about your security posture',
+        title: 'Ask Flow Assistant about your security posture',
         steps: [
-          'The Copilot can read this exact baseline via its `get_security_posture` tool, so "is my install secure?", "why is master key permissions failing?" or "what does Not checked mean?" are answered from **this** install rather than from general knowledge.',
+          'Flow Assistant can read this exact baseline via its `get_security_posture` tool, so "is my install secure?", "why is master key permissions failing?" or "what does Not checked mean?" are answered from **this** install rather than from general knowledge.',
           'It sees the same scope lines you do, so it will tell you what a check did not cover instead of rounding a pass up to a guarantee.',
           'It cannot apply fixes. Use the **Fix this** button or run the command yourself.',
         ],
@@ -512,6 +553,17 @@ const HOW_TO_GUIDES = [
     category: 'Scheduling & Alerts',
     icon: <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></svg>,
     guides: [
+      {
+        title: 'Start a pipeline when a file arrives, or after another pipeline',
+        steps: [
+          'On the **Pipelines** page, click the pipeline\'s schedule.',
+          '**A file arriving**: choose where the files arrive (this computer, SFTP, a Windows file share, S3, Google Cloud Storage or Azure Blob), the folder and the file names, such as `orders_*.csv`.',
+          'Each new file starts one run. Choose the parameter that receives the path, and use it in the **Source**, for example `${param.file_path}`.',
+          '**Check the folder now** shows the files it finds before you save.',
+          '**Another pipeline finishing**: choose the pipeline, and whether to run when it succeeds, fails or finishes either way. Runs that somebody starts by hand do not count.',
+          'Full guide: **Documentation > Pipelines**, section 7.',
+        ],
+      },
       {
         title: 'Schedule a Pipeline to Run Automatically',
         steps: [
@@ -620,7 +672,7 @@ const HOW_TO_GUIDES = [
           '```\ncurl -X POST http://localhost:8001/api/execute/workflow/abc123def456 \\\n  -H "X-Workspace-Id: default" \\\n  -H "Authorization: Bearer YOUR_TOKEN"\n```',
           '**curl example** (with parameters):',
           '```\ncurl -X POST "http://localhost:8001/api/execute/workflow/abc123def456?safety_mode=live" \\\n  -H "Content-Type: application/json" \\\n  -H "X-Workspace-Id: default" \\\n  -H "Authorization: Bearer YOUR_TOKEN" \\\n  -d \'{ "parameter_values": { "dataset": "orders_2026_04", "batch_size": 5000, "run_date": "2026-04-30" } }\'\n```',
-          'Query-string options: `?full_run=true` (skip dev sample cap), `?environment=prod` (target env), `?safety_mode=sample|dry_run|validate_only|live` (Copilot pre-run banner equivalent).',
+          'Query-string options: `?full_run=true` (skip dev sample cap), `?environment=prod` (target env), `?safety_mode=sample|dry_run|validate_only|live` (Flow Assistant pre-run banner equivalent).',
           'Response includes: `step_results`, `status`, `error_intelligence`, and `metadata.peak_memory_mb` / `metadata.cpu_seconds` from the resource sampler.',
           'An unknown parameter, a missing required parameter or a value of the wrong type (e.g. `"abc"` for an `int` parameter) stops the run before any step starts. The response has `status` set to `error` and a `parameter_resolution` step naming the offending parameter.',
         ],
@@ -656,7 +708,8 @@ const HOW_TO_GUIDES = [
           '**OpenRouter** — paste your `sk-or-…` key; the model id is namespaced like `openai/gpt-4o-mini`, `anthropic/claude-sonnet-4`, `meta-llama/llama-3.1-70b-instruct`. One key gets you 100+ models with ~5% markup. Useful when you want flexibility without managing per-provider accounts.',
           '**Ollama** — only practical if you have a GPU. CPU-only laptops take 30-120 s per turn for the 8 B tool-capable models needed by the agent. Set `REVOLUZEN_FLOW_DISABLE_OLLAMA_AUTOPROBE=1` if you don\'t want Revoluzen Flow silently re-attaching to a running Ollama background service.',
           'The **Provider price comparison** card at the bottom of the AI Provider tab updates from OpenRouter\'s public pricing feed (1 h cache, hardcoded fallback when offline) and badges the cheapest low-latency option as Recommended.',
-          'Switching providers is instant — no restart needed. The agent header in the Copilot dock updates on the next turn.',
+          '**The model is checked when you connect it.** After **Test connection** or **Save**, Flow asks the model five short questions: write a small pipeline, look something up, say when a file is missing, ignore an instruction hidden in data, and find a fact in a long log. The result names the features it is not a good fit for, why, and what to choose instead. You can still use the model. A cloud provider may charge for these questions.',
+          'Switching providers is instant — no restart needed. The agent header in Flow Assistant dock updates on the next turn.',
         ],
       },
       {
@@ -673,20 +726,20 @@ const HOW_TO_GUIDES = [
       {
         title: 'See what the AI did and what it cost',
         steps: [
-          'Open **Insights → Activity**. Each row is one AI request: when it was made, what was asked, where it came from (the Copilot, or a feature such as drafting a pipeline in the Editor, suggesting SQL or summarising a run), the model that answered, the tokens it used, the estimated cost, and the result (**Answered**, **Failed** or **Blocked**).',
+          'Open **Insights → Activity**. Each row is one AI request: when it was made, what was asked, where it came from (Flow Assistant, or a feature such as drafting a pipeline in the Editor, suggesting SQL or summarising a run), the model that answered, the tokens it used, the estimated cost, and the result (**Answered**, **Failed** or **Blocked**).',
           'The four cards at the top cover the last 7 days: AI requests, tokens, estimated cost, and failed AI calls (model errors and time-outs). Click a row to see its steps and, for a failure, why it failed.',
           'The cost uses the per-model rates in **Settings → General → AI Pricing**; a local Ollama model costs nothing. **Export CSV** saves the rows you are looking at, for example for finance.',
           'Pipeline runs are not listed here: they are on **Workflows → Executions**. Connection tests on the AI Provider page are not counted.',
         ],
       },
       {
-        title: 'Make the Copilot answer from your own pipeline history (RAG)',
+        title: 'Make Flow Assistant answer from your own pipeline history (RAG)',
         steps: [
-          'Revoluzen Flow ships with a **retrieval layer** that augments Copilot answers with workspace-scoped context: failed executions from the last 30 days, your pipeline definitions, the connector catalog, and product docs.',
+          'Revoluzen Flow ships with a **retrieval layer** that augments Flow Assistant answers with workspace-scoped context: failed executions from the last 30 days, your pipeline definitions, the connector catalog, and product docs.',
           'It runs by default. The agent calls the `recall_history` tool whenever you ask open-ended questions like *"what failed last week"*, *"what does pipeline X do"*, or *"which connector should I use for Snowflake"*.',
           'Embeddings run **locally** via Ollama using `nomic-embed-text` (a small 768-dim model). Pull it once: `ollama pull nomic-embed-text`. Cloud-LLM users still benefit — only the embedding step is local; retrieved chunks get sent in the prompt to whichever provider is configured.',
           'The corpus is rebuilt **daily at 03:00 UTC** in the background. To force a refresh, restart Revoluzen Flow or hit the reindex endpoint.',
-          'Override the embedding model via `REVOLUZEN_FLOW_EMBEDDING_MODEL=<name>`. Disable retrieval entirely with `REVOLUZEN_FLOW_DISABLE_RAG=1` if you want the Copilot to answer purely from live tool calls.',
+          'Override the embedding model via `REVOLUZEN_FLOW_EMBEDDING_MODEL=<name>`. Disable retrieval entirely with `REVOLUZEN_FLOW_DISABLE_RAG=1` if you want Flow Assistant to answer purely from live tool calls.',
           'All retrieval is workspace-scoped — chunks from one workspace never leak into another.',
         ],
       },
@@ -872,9 +925,9 @@ const HOW_TO_GUIDES = [
         title: 'Use Safety Mode While Exploring',
         steps: [
           'Open **Settings → General → AI Assistant** and turn on **Safety mode**.',
-          'The Copilot now blocks every write tool (create pipeline, modify step, draft alert) even if your role permits writes.',
+          'Flow Assistant now blocks every write tool (create pipeline, modify step, draft alert) even if your role permits writes.',
           'Read-only tools and chat still work — ask questions, browse, get explanations, request drafts.',
-          'When safety mode is on, every Copilot request sends an `X-RevoluzenFlow-AI-Safety: 1` header so the backend enforces the block regardless of UI state.',
+          'When safety mode is on, every Flow Assistant request sends an `X-RevoluzenFlow-AI-Safety: 1` header so the backend enforces the block regardless of UI state.',
           'For a stricter, operator-level lockdown that disables LLMs entirely (only deterministic fast-lane tools answer), set `REVOLUZEN_FLOW_TOOL_ONLY_MODE=1` on the server and restart. The Settings page shows a banner when this is active.',
         ],
       },
@@ -910,13 +963,12 @@ const HOW_TO_GUIDES = [
         ],
       },
       {
-        title: 'What gets detected today (and what doesn\'t — be honest)',
+        title: 'What gets detected today, and what does not',
         steps: [
           '**Active today:** duplicate sources + duplicate pipelines (Archeologist); schema drift; automatic volume-anomaly (baseline-variance) plus threshold quality checks (null-rate / freshness / row-count / partition); node-level empty output; **node cardinality — join explosion, join collapse, dedupe over-removal, filter-dropped-all** (run-fed, with tunable ratio/floor on the Coverage tab); **row-count integrity** (1:1 steps that silently drop/duplicate rows); **unused managed table** (state); warehouse-waste (cost); governance (env-crossing / unapproved-destination / PII-leak); connector health (auth-failure / unreachable / rate-limit / credential-near-expiry); user-defined rules for any pattern; resolve-with-fix-note creates PROPOSED lessons.',
           '**Every detector is tunable.** On the **Coverage** tab you can turn any detector off, override its severity, and (for the cardinality detectors) edit its thresholds — so Coverage becomes *your* policy, not a fixed list. Disabled detectors never escalate or notify.',
-          '**How the run-fed detectors get their data — be precise:** schema-drift, cost (warehouse-waste), PII, node-cardinality and row-count signals are captured automatically from **full (non-sandbox) pipeline runs** — every real run records per-node row counts, cost events, a per-source schema snapshot, and PII findings to Steward. They do **not** populate from dev sample previews or sandbox runs, so a brand-new workspace shows nothing under these until pipelines have actually run for real. Duplicate / governance / connector-health / unused-table detection works immediately from your saved definitions and Test clicks.',
-          '**Contract-only today** (enum + storage + UI handle them, detector deferred): pipeline-level SLA-breach / partial-output / retry-storm; node-level cast-failure; credential-sprawl (governance); cost-drift / cost-recommendation (cost); failure RCA with Memory Layer auto-recall (ships with Incident Analyst in 1.2).',
-          'We say the contract is "ready" but be clear: adding the detector for a contract-only kind is real engineering work — schema-drift took 2 weeks, connector-health took a week. The contract just means future detectors slot in without reshaping storage, UI, notification de-dup, or Memory Layer.',
+          '**How the detectors that need runs get their data:** schema-drift, cost (warehouse-waste), PII, node-cardinality and row-count signals are captured automatically from **full (non-sandbox) pipeline runs** — every real run records per-node row counts, cost events, a per-source schema snapshot, and PII findings to Steward. They do **not** populate from dev sample previews or sandbox runs, so a brand-new workspace shows nothing under these until pipelines have actually run for real. Duplicate / governance / connector-health / unused-table detection works immediately from your saved definitions and Test clicks.',
+          '**Not detected yet:** pipeline-level SLA-breach / partial-output / retry-storm; node-level cast-failure; credential-sprawl (governance); cost-drift / cost-recommendation (cost).',
           'Want a check that isn\'t built in? Add your own from the **Rules** tab (a small form — pipeline name contains, or has a node of a given type), or drop a YAML file into `<data_dir>/steward/<workspace>/rules/`. Either way the rules engine emits findings at any level with the same alert-fatigue guarantees as built-in detectors. SQL / expression rules are a Plus feature. See the "Make Coverage your policy" guide below.',
         ],
       },
@@ -927,7 +979,7 @@ const HOW_TO_GUIDES = [
           '**Persistent occurrence counter**: the Steward tracks the number of *distinct scans* a signature has appeared in (not the per-scan workflow count). A finding seen in 5 separate scans without resolution is treated very differently from one seen in 1 scan with 5 workflows.',
           '**Severity escalation**: when persistent occurrences cross the **Escalate after N occurrences** threshold (default 5, configurable in Settings), the next scan bumps severity one step (P3 → P2 → P1). What you keep ignoring gets louder, not quieter.',
           '**Rebound detection**: if you marked a finding resolved and the same signature later re-appears (someone re-introduced the duplicate), the new finding is annotated with `(rebounded)` and the body shows when it was previously resolved.',
-          '**Dismiss-with-reason**: when you dismiss a finding, the Steward asks for an optional reason (e.g. "DR replication — intentional"). The reason is recorded in memory so the future **Curator** sub-agent (1.4) can mine the patterns of why findings get dismissed and refine the detectors.',
+          '**Dismiss-with-reason**: when you dismiss a finding, the Steward asks for an optional reason (e.g. "DR replication — intentional"). The reason is kept in the Memory tab, so you can see later why it was dismissed.',
         ],
       },
       {
@@ -1005,16 +1057,6 @@ const HOW_TO_GUIDES = [
           '**Corrupt-journal resilience.** A bad line in `memory.jsonl` is skipped silently — every aggregator (`stats / persistent_occurrences / audit_trail`) returns useful data from the remaining valid events. Steward must never crash the scan path on its own state.',
         ],
       },
-      {
-        title: 'Future sub-agents (roadmap)',
-        steps: [
-          '**Autopsy (1.2)**: failure root-cause analysis with memory of past incidents. When a pipeline fails, Autopsy checks whether it has failed the same way before and proposes the fix that worked last time.',
-          '**Foreseer (1.3)**: volume + schema-drift anomaly detection. Flags when a daily pipeline that normally moves ~10k rows suddenly moves 200, or when a source\'s column shape changes silently.',
-          '**Curator (1.4)**: distills recurring guidance from your memory journal into an `REVOLUZEN_RUNBOOK.md` — your personal "things I keep getting reminded of" reference.',
-          '**Optimizer (2.0)**: cost + performance recommendations from cross-execution analysis.',
-          'Each new sub-agent obeys the same hard rules: read-only, out-of-band, deterministic core + LLM-narration shell, explicit provenance, OSS-first. See `docs/steward/overview.md` for the full architecture.',
-        ],
-      },
     ],
   },
 ];
@@ -1067,7 +1109,7 @@ const SHORTCUTS: Array<{
     { keys: ['Right-click'], desc: 'Context menu (Execute, Open Settings, Rename, Duplicate, Delete)' },
   ]},
   { category: 'Edge', items: [
-    { keys: ['Click label'], desc: 'Cycle condition: Completion → Success → Failure' },
+    { keys: ['Click label'], desc: 'Change when the next step runs: On Success → On Failure → Always' },
     { keys: ['Click ×'], desc: 'Delete edge connection' },
   ]},
 ];
@@ -1712,13 +1754,15 @@ export default function HelpPage({
                     <div className="space-y-1.5">
                       {item.content.map((line, i) => {
                         // Simple markdown-like bold rendering
-                        const parts = line.split(/(\*\*.*?\*\*)/g);
+                        const parts = line.split(/(\*\*.*?\*\*|`[^`]+`)/g);
                         return (
                           <p key={i} className={`text-xs leading-relaxed ${line.startsWith('-') ? 'text-slate-500 pl-3' : 'text-slate-600'}`}>
                             {parts.map((part, j) =>
                               part.startsWith('**') && part.endsWith('**')
                                 ? <strong key={j} className="text-slate-700 font-semibold">{part.slice(2, -2)}</strong>
-                                : <span key={j}>{part}</span>
+                                : part.length > 2 && part.startsWith('`') && part.endsWith('`')
+                                  ? <code key={j} className="font-mono text-[11px] text-slate-700 bg-slate-100 rounded px-1 py-0.5">{part.slice(1, -1)}</code>
+                                  : <span key={j}>{part}</span>
                             )}
                           </p>
                         );
@@ -1771,7 +1815,7 @@ export default function HelpPage({
                           <div className="px-4 pb-4 border-t border-slate-100">
                             <ol className="space-y-2 mt-3">
                               {guide.steps.map((step, i) => {
-                                const parts = step.split(/(\*\*.*?\*\*)/g);
+                                const parts = step.split(/(\*\*.*?\*\*|`[^`]+`)/g);
                                 const isSubItem = step.startsWith('-');
                                 return (
                                   <li key={i} className={`flex gap-2.5 ${isSubItem ? 'pl-6' : ''}`}>
@@ -1787,7 +1831,9 @@ export default function HelpPage({
                                       {parts.map((part, j) =>
                                         part.startsWith('**') && part.endsWith('**')
                                           ? <strong key={j} className="text-slate-700 font-semibold">{part.slice(2, -2)}</strong>
-                                          : <span key={j}>{part}</span>
+                                          : part.length > 2 && part.startsWith('`') && part.endsWith('`')
+                                            ? <code key={j} className="font-mono text-[11px] text-slate-700 bg-slate-100 rounded px-1 py-0.5">{part.slice(1, -1)}</code>
+                                            : <span key={j}>{part}</span>
                                       )}
                                     </span>
                                   </li>

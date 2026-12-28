@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { api } from '../../api/client';
+import { ENTERPRISE_URL } from '../../lib/productLinks';
 import { canonicalRole } from '../../auth/permissions';
 import { navigateWithQuery } from '../../router';
 import TierChip from '../shared/TierChip';
@@ -1746,7 +1747,7 @@ export default function DashboardPage({ onNavigate, userName, environment = 'dev
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
                 </div>
                 <div className="text-sm font-bold text-slate-800">Build a pipeline</div>
-                <div className="text-xs text-slate-500 mt-0.5">Drag nodes onto the canvas — or ask the Copilot in plain English.</div>
+                <div className="text-xs text-slate-500 mt-0.5">Drag nodes onto the canvas — or ask Flow Assistant in plain English.</div>
               </button>
               <button onClick={() => onNavigate('storage')} className="text-left bg-white border border-slate-200 rounded-lg p-4 hover:border-blue-400 hover:shadow-sm transition-all">
                 <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center mb-2">
@@ -2459,7 +2460,7 @@ export default function DashboardPage({ onNavigate, userName, environment = 'dev
                 The OSS you're using today stays free forever.
               </p>
               <a
-                href="https://revoluzen.io/flow"
+                href={ENTERPRISE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 rounded-lg shadow-sm transition-colors"

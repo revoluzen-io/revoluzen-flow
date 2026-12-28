@@ -61,6 +61,7 @@ session with:
 
 ```powershell
 $env:REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE = '1'
+$env:REVOLUZEN_FLOW_HTTP_ALLOW_PRIVATE = '1'   # pipeline 23 posts to the local API
 .\start.ps1
 ```
 

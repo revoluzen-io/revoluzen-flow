@@ -1,6 +1,6 @@
 """Draft-connector store — the inert "proposed connector" lifecycle.
 
-The AI Copilot can DRAFT a connector (from an OpenAPI spec/URL or from sample
+The Flow Assistant can DRAFT a connector (from an OpenAPI spec/URL or from sample
 API responses) but it must never silently create a live connector. A draft is
 **inert**: it holds a generated manifest but does nothing until a human with
 admin rank explicitly approves it — mirroring the Steward Memory-Layer
@@ -48,7 +48,7 @@ def _safe_filename(draft_id: str) -> str:
 class DraftStatus(str, Enum):
     """Lifecycle of a drafted connector.
 
-    PROPOSED  — the Copilot generated it; inert, not usable, not in the picker.
+    PROPOSED  — Flow Assistant generated it; inert, not usable, not in the picker.
     APPROVED  — a human admin accepted it. If the draft is *runnable* it was
                 activated as a live Beta connector at approval time.
     REJECTED  — an admin declined it. Kept on disk for audit.
@@ -60,7 +60,7 @@ class DraftStatus(str, Enum):
 
 
 class DraftConnector(BaseModel):
-    """A connector the Copilot drafted, awaiting human review."""
+    """A connector Flow Assistant drafted, awaiting human review."""
 
     id: str = Field(default_factory=lambda: "conn-draft-" + uuid.uuid4().hex[:10])
     workspace_id: str = "default"

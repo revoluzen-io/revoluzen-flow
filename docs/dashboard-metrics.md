@@ -205,14 +205,14 @@ The page shows what the AI did: one row per AI request, with what was asked, whe
 
 - **Window**: the last 7 days.
 - **Source**: the trace store (`agent_traces`). Every request that asked a model is there:
-  - **The Copilot:** full agent runs, its one-call answers (the single-shot and hybrid lanes), and the model calls made inside a Copilot answer (drafting a pipeline, explaining a failed run). Answers the Copilot gives without a model (the fast lane) cost nothing and are not listed.
+  - **Flow Assistant:** full agent runs, its one-call answers (the single-shot and hybrid lanes), and the model calls made inside a Flow Assistant answer (drafting a pipeline, explaining a failed run). Answers Flow Assistant gives without a model (the fast lane) cost nothing and are not listed.
   - **Other features:** the Editor's pipeline drafting, its correction pass and its assistant chat; the step and SQL helpers (suggest the next step, fill in settings, help with a step, explain a step's error, explain a transform, suggest SQL, explain selected SQL, fix a SQL error); run summaries, the workspace health summary and the explanation of a failed connection test; and notification summaries, which no person asks for. Each row's `source` says which; the list of sources and their names is `backend/revoluzen_flow/ai/usage_sources.py`.
   - **Not listed:** the AI Provider page's connection tests, which only check that a key works.
 - **Cards vs table**: the four cards use the endpoint's `summary`, which totals every request in the window. The table shows the newest 200; when there are more, its header says "latest 200 of N".
 
 ### AI requests
 
-- **Formula**: `summary.requests` — the number of requests in the window. When other features made some, the footer splits them using `summary.by_source`: "N Copilot · M other features".
+- **Formula**: `summary.requests` — the number of requests in the window. When other features made some, the footer splits them using `summary.by_source`: "N Flow Assistant · M other features".
 
 ### Tokens (Input · Output · Total)
 

@@ -425,6 +425,11 @@ def load_reference(reference: str):
 
 @router.post('/reference')
 async def import_reference(req: ReferenceRequest):
+    from revoluzen_flow.connections.runtime import AIR_GAPPED_STATUS, air_gap_blocks
+    if air_gap_blocks('API Explorer reference spec download (raw.githubusercontent.com)'):
+        # The curated specs live on public hosts; a pasted spec or a spec URL
+        # the user types still works.
+        raise HTTPException(403, f'Reference specs are {AIR_GAPPED_STATUS}. Paste the spec or import it from a file instead.')
     try:
         return await anyio.to_thread.run_sync(load_reference, req.reference)
     except HTTPException:

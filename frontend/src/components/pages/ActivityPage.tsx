@@ -261,7 +261,7 @@ export default function ActivityPage({ embedded = false }: { embedded?: boolean 
             value={totals.requests.toLocaleString()}
             footer={
               split.other > 0
-                ? `${split.copilot.toLocaleString()} Copilot · ${split.other.toLocaleString()} other features`
+                ? `${split.copilot.toLocaleString()} Flow Assistant · ${split.other.toLocaleString()} other features`
                 : `Last ${WINDOW_DAYS} days`
             }
           />
@@ -375,7 +375,7 @@ export default function ActivityPage({ embedded = false }: { embedded?: boolean 
         {!loading && !error && filtered.length === 0 && (
           <div className={`rounded-lg border p-6 text-center text-sm ${dark ? 'bg-[#111827] border-white/[0.08] text-slate-400' : 'bg-white border-slate-200 text-slate-500'}`}>
             {requests.length === 0
-              ? `No AI requests in the last ${WINDOW_DAYS} days. When you ask the Copilot or use another AI feature, such as drafting a pipeline in the Editor, each request shows up here, with the model, tokens and estimated cost.`
+              ? `No AI requests in the last ${WINDOW_DAYS} days. When you ask Flow Assistant or use another AI feature, such as drafting a pipeline in the Editor, each request shows up here, with the model, tokens and estimated cost.`
               : 'No requests match these filters.'}
           </div>
         )}
@@ -608,7 +608,7 @@ export default function ActivityPage({ embedded = false }: { embedded?: boolean 
             <div>
               <h1 className={`text-xl font-bold ${dark ? 'text-slate-100' : 'text-slate-800'}`}>AI activity</h1>
               <p className={`text-xs mt-1 max-w-2xl ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
-                Every AI request, from the Copilot or another AI feature: which model answered, the tokens it used, the estimated cost, and any that failed.
+                Every AI request, from Flow Assistant or another AI feature: which model answered, the tokens it used, the estimated cost, and any that failed.
               </p>
             </div>
             <button

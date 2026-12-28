@@ -41,11 +41,11 @@ export default function CopilotRolesCard({ dark = false }: { dark?: boolean }) {
     try {
       const r = await api.put<{ roles: RoleRow[] }>('/api/v1/ai/roles', { [role.key]: !role.enabled });
       setRoles(r.roles);
-      setMsg({ kind: 'ok', text: `${role.label} is now ${role.enabled ? 'off' : 'on'} for the Copilot in this workspace.` });
+      setMsg({ kind: 'ok', text: `${role.label} is now ${role.enabled ? 'off' : 'on'} for Flow Assistant in this workspace.` });
     } catch (e: any) {
       setMsg({
         kind: 'err',
-        text: /403|forbidden|admin/i.test(e?.message || '') ? 'Only an admin can change the Copilot roles.' : (e?.message || 'Save failed'),
+        text: /403|forbidden|admin/i.test(e?.message || '') ? 'Only an admin can change Flow Assistant roles.' : (e?.message || 'Save failed'),
       });
     } finally {
       setSaving(null);
@@ -57,10 +57,10 @@ export default function CopilotRolesCard({ dark = false }: { dark?: boolean }) {
 
   return (
     <div className={`rounded-xl border shadow-sm p-5 mt-6 ${cardCls}`} data-testid="copilot-roles">
-      <h3 className={`text-base font-bold ${dark ? 'text-white' : 'text-slate-800'}`}>Copilot roles</h3>
+      <h3 className={`text-base font-bold ${dark ? 'text-white' : 'text-slate-800'}`}>Flow Assistant roles</h3>
       <p className={`${helpCls} mt-1 max-w-xl`}>
-        What the Copilot may do in this workspace. A role that is off takes its tools away from the Copilot here, and
-        it says so when asked. The Copilot never does more than the person asking is allowed to do.
+        What Flow Assistant may do in this workspace. A role that is off takes its tools away from Flow Assistant here, and
+        it says so when asked. Flow Assistant never does more than the person asking is allowed to do.
       </p>
       <ul className="mt-3 space-y-2">
         {roles.map((role) => (

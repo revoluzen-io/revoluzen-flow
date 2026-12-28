@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useWorkflowStore } from '../stores/workflowStore';
 import { api } from '../api/client';
 import { toast } from './Toast';
+import { edgeToConnection } from '../utils/linkCondition';
 
 const SCHEDULE_PRESETS = [
   { label: 'Every hour', cron: '0 * * * *' },
@@ -247,10 +248,8 @@ export default function SaveDialog({ open, onClose }: SaveDialogProps) {
           position: { x: n.position.x, y: n.position.y },
           risk: n.data.risk || 'low',
         })),
-        connections: edges.map((e) => ({
-          from_step: e.source,
-          to_step: e.target,
-        })),
+        connections: edges.map(edgeToConnection),
+        areas: useWorkflowStore.getState().areas,
       };
       // 2026-05-22: do NOT send status. Server-owned via A1. If the
       // SaveDialog still has a status dropdown (B2 removes it), it

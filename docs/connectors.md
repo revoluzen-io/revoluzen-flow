@@ -175,6 +175,6 @@ Run `python -m revoluzen_flow.connections.cli list` to see live depth scores per
 
 ## Need an enterprise connector?
 
-Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/flow](https://revoluzen.io/flow) for details.
+Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for details.
 
 For external sinks (email/webhook/api/Kafka/Slack), see [`idempotency.md`](idempotency.md) for the per-row dedup key story.

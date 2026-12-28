@@ -20,7 +20,9 @@ The rules:
   with no restart.
 * From the package index pip is set up to use (``PIP_INDEX_URL`` and pip's
   other settings work, for a company mirror), or from wheel files an admin
-  uploads, for a machine without internet access.
+  uploads, for a machine without internet access. With
+  ``REVOLUZEN_FLOW_AIR_GAPPED=1`` and no ``PIP_INDEX_URL``, only uploaded
+  wheels install (pip then runs with ``--no-index``).
 * The admin must accept the vendor's licence, which the screen shows.
 * ``REVOLUZEN_FLOW_ADDON_INSTALLS=off`` turns installing off; the screen then
   only shows what is installed.
@@ -46,6 +48,7 @@ from pathlib import Path
 from typing import Any
 
 from revoluzen_flow.connections.addons import ADDONS
+from revoluzen_flow.connections.runtime import AIR_GAPPED_STATUS, air_gap_blocks, is_air_gapped
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +199,8 @@ def status(data_dir: str | os.PathLike) -> dict[str, Any]:
     running = next((p for p, j in _jobs.items() if j.get("state") == "running"), None)
     return {
         "installs_allowed": installs_allowed(),
+        # False when air-gapped with no company mirror: only uploaded wheels install.
+        "index_installs_allowed": not (is_air_gapped() and _index_is_public()),
         "pip_available": pip_available(),
         "folder": str(folder),
         "folder_active": _active_folder == folder,
@@ -207,6 +212,15 @@ def status(data_dir: str | os.PathLike) -> dict[str, Any]:
 
 class AddonError(ValueError):
     """A request the installer refuses, with a sentence for the screen."""
+
+
+def _index_is_public() -> bool:
+    """True unless the operator pointed pip at their own mirror.
+
+    An air-gapped site with an internal package mirror (``PIP_INDEX_URL``)
+    configured it on purpose, so installs from it stay allowed.
+    """
+    return not os.environ.get("PIP_INDEX_URL", "").strip()
 
 
 def save_wheel(data_dir: str | os.PathLike, package: str, filename: str, data: bytes) -> str:
@@ -244,6 +258,12 @@ def start_install(data_dir: str | os.PathLike, package: str, *, accepted: bool,
     wheels = wheels_folder(data_dir, package)
     if from_uploads and not any(wheels.glob("*.whl")):
         raise AddonError("Upload the driver's wheel files first.")
+    if not from_uploads and _index_is_public() and air_gap_blocks("driver add-on install from pypi.org"):
+        raise AddonError(
+            f"This server runs air-gapped ({AIR_GAPPED_STATUS}), so drivers are not "
+            "downloaded from pypi.org. Upload the driver's wheel files instead, or set "
+            "PIP_INDEX_URL to your company's package mirror."
+        )
     with _lock:
         if any(j.get("state") == "running" for j in _jobs.values()):
             raise AddonError("Another add-on is being installed. Try again when it has finished.")

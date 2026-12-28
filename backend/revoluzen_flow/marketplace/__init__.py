@@ -123,6 +123,10 @@ class MarketplaceStore:
                     conn["from_port"] = c.from_port
                 if c.to_port != "input":
                     conn["to_port"] = c.to_port
+                if c.condition != "success":
+                    conn["condition"] = c.condition
+                if c.alias:
+                    conn["alias"] = c.alias
                 export_connections.append(conn)
 
         return self.publish(

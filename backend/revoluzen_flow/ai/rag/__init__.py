@@ -1,5 +1,5 @@
 """
-RAG (Retrieval-Augmented Generation) layer for the Revoluzen Flow Copilot.
+RAG (Retrieval-Augmented Generation) layer for the Flow Assistant.
 
 Augments the agent's answers with workspace-scoped retrieval over:
   - execution logs (failures in last 30d)

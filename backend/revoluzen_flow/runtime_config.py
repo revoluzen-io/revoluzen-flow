@@ -165,9 +165,9 @@ DUCKDB_PRESERVE_ORDER: bool = os.environ.get(
 # pre-execution check so the user knows they're pushing limits.
 MAX_UPLOAD_MB: int = _int("REVOLUZEN_FLOW_MAX_UPLOAD_MB", 500)
 
-# Max rows a single source node may emit. Off by default: it truncates with no
-# error, so a larger source would write partial data to its destination. Set it
-# only to deliberately bound what an install will read.
+# Max rows a file source may read. 0 (the default) = no limit. Set, a source with
+# more rows fails the run (nodes/guardrails.py); until 2026-12-23 it was cut there
+# with the run still reported as a success.
 MAX_SOURCE_ROWS: int = _int("REVOLUZEN_FLOW_MAX_SOURCE_ROWS", 0)
 
 # Sample mode: when > 0, source nodes in a DEV run that writes nothing limit to

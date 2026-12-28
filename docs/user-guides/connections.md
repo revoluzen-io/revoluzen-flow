@@ -166,7 +166,7 @@ A connection made before version history existed has none until it is next chang
 
 ## 10. Revoluzen Flow Enterprise: team-oriented governance for connections
 
-Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance on top of OSS connections — see [revoluzen.io/flow](https://revoluzen.io/flow).
+Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance on top of OSS connections — see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise).
 
 ---
 

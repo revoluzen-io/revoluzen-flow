@@ -44,7 +44,7 @@ OSS is intended for the solo developer; multi-user controls are Revoluzen Flow E
 | Stored credentials + AI provider API keys (Free + Plus) | Fernet (AES-128-CBC + HMAC-SHA256) | `backend/revoluzen_flow/security/encryptor.py` |
 | Master key file | 32-byte symmetric, chmod 600, fail-closed on POSIX | `~/.revoluzen-flow/secret.key` (override via `REVOLUZEN_FLOW_MASTER_KEY_FILE`) |
 | TLS in transit | Operator's reverse proxy (nginx / Caddy) | Outside Revoluzen Flow — Revoluzen Flow listens on plain HTTP and expects to sit behind a TLS terminator. |
-| External vault (Plus only) | HashiCorp Vault / AWS Secrets Manager / Azure Key Vault / GCP Secret Manager | Revoluzen Flow Enterprise feature — see revoluzen.io/flow |
+| External vault (Plus only) | HashiCorp Vault / AWS Secrets Manager / Azure Key Vault / GCP Secret Manager | Revoluzen Flow Enterprise feature — see revoluzen.io/products/flow-enterprise |
 | Workflow content hash | SHA-256 over canonical JSON | `workflow_versions.content_hash` |
 | Tamper-detection | Re-hash on rollback; mismatch = HTTP 409 Conflict | Schema v15. |
 
@@ -86,7 +86,7 @@ We are deliberate about scope. Revoluzen Flow does not currently provide:
   decisions made by the operator.
 - Distributed crash-resilient queue coordination — single-node only in
   OSS. Revoluzen Flow Enterprise is a paid extension that adds queue-side coordination
-  for team deployments (see revoluzen.io/flow).
+  for team deployments (see revoluzen.io/products/flow-enterprise).
 - Any guarantee about cloud LLM providers' privacy practices when an
   operator opts in to one. That is the vendor's contract with the
   operator, not Revoluzen Flow's.

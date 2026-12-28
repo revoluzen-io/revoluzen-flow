@@ -213,8 +213,15 @@ class PreValidator:
         try:
             # Topological order
             order = self._topological_sort(workflow)
+            # These read a row about a failure, not the columns of the step
+            # before them, so there is nothing here to check them against.
+            from revoluzen_flow.engine.link_conditions import failure_only_steps
+            after_failure = failure_only_steps(workflow)
 
             for step in order:
+                if step.id in after_failure and step.type not in _SOURCE_TYPES:
+                    schemas[step.id] = []
+                    continue
                 step_inputs = input_map.get(step.id, [])
 
                 if step.type in _SOURCE_TYPES:
@@ -282,6 +289,9 @@ class PreValidator:
         checks: list[ValidationCheck] = []
         for step in workflow.steps:
             required = _REQUIRED_PARAMS.get(step.type, [])
+            mode = str(step.params.get("source_mode") or "").strip().lower()
+            if step.type == StepType.DB_SOURCE and mode in ("table", "procedure"):
+                required = [mode]  # it reads that instead of a query
             for param_name in required:
                 val = step.params.get(param_name)
                 if val is None or val == "" or val == []:

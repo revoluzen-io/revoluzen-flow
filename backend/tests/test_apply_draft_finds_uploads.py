@@ -1,7 +1,7 @@
 """A draft that names an uploaded file by its plain name must run.
 
 Storage keeps uploads under a stamped name (tickets-20261103-071815.csv). The
-Copilot, like a person, says "tickets.csv", so the applied pipeline failed with
+Flow Assistant, like a person, says "tickets.csv", so the applied pipeline failed with
 "no files found" although the file was on the Storage page.
 """
 from revoluzen_flow.api.planner import _point_at_uploaded_files

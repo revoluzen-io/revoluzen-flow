@@ -1,4 +1,4 @@
-"""What the Copilot reads from a tool: whole rows, and failures that are failures."""
+"""What Flow Assistant reads from a tool: whole rows, and failures that are failures."""
 
 from __future__ import annotations
 

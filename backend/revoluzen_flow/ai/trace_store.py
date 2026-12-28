@@ -147,7 +147,7 @@ class TraceStore:
     ) -> None:
         """Persist one AgentRunResult. Best-effort — never raises.
 
-        ``source`` stays None for a Copilot run; an AI call from another
+        ``source`` stays None for a Flow Assistant run; an AI call from another
         feature names that feature (see revoluzen_flow.ai.usage_sources).
 
         Caller (AgentRunner) doesn't await this beyond the normal SQLite
@@ -342,7 +342,7 @@ class TraceStore:
         unattributed_only: bool = False,
         limit: int = 200,
     ) -> list[dict]:
-        """Copilot runs in one workspace and time window, newest first.
+        """Flow Assistant runs in one workspace and time window, newest first.
 
         Each row carries the indexed columns plus ``failure_reason``: for a
         run that did not succeed, the reason recorded on its first failed
@@ -389,7 +389,7 @@ class TraceStore:
 
         ``by_model`` splits the tokens per provider and model so a caller
         can price them with per-model rates; ``by_source`` counts requests
-        per feature, with the Copilot's under ``"copilot"``.
+        per feature, with Flow Assistant's under ``"copilot"``.
         """
         totals: dict[str, Any] = {
             "requests": 0, "tokens_in": 0, "tokens_out": 0,

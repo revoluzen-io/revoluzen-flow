@@ -1,5 +1,5 @@
 """
-Revoluzen Flow v1.0.1 — Complete End-to-End Test Suite
+Revoluzen Flow — Complete End-to-End Test Suite
 
 Tests every feature area across the full API surface:
   1. Health & System
@@ -172,9 +172,17 @@ class TestHealthAndSystem:
         assert "product" in data
         assert "mode" in data
 
-    def test_health_version_is_1_0_1(self, client):
+    def test_health_version_matches_pyproject(self, client):
+        # pyproject.toml is the only place the version is written; a literal
+        # here broke on every bump.
+        import tomllib
+        from pathlib import Path
+
+        pyproject = Path(__file__).resolve().parents[2] / "pyproject.toml"
+        with open(pyproject, "rb") as fh:
+            want = tomllib.load(fh)["project"]["version"]
         r = client.get("/api/health")
-        assert r.json()["version"] == "1.0.1"
+        assert r.json()["version"] == want
 
     def test_health_readiness_endpoint(self, client):
         # /api/health/ready is the READINESS probe — returns the rich shape

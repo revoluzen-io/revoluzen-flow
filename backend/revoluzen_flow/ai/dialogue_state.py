@@ -1,5 +1,5 @@
 """
-Dialogue state — Layer 2 of the Revoluzen Flow Copilot context model.
+Dialogue state — Layer 2 of the Flow Assistant context model.
 
 Picks up where Layer 1 (page context, fresh per turn) ends. Tracks the
 *case file* that grows across turns of one conversation: which entity

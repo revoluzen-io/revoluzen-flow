@@ -102,10 +102,10 @@ def test_registry_register_initial_loads_all_tools():
     draft_pipeline_from_intent), +1 HIGH_IMPACT_WRITE (apply_pipeline_draft).
     Distribution: 21 READ + 4 SAFE_WRITE + 1 HIGH_IMPACT_WRITE = 26.
     (2026-06-16 — +list_steward_findings READ tool.)
-    (2026-10-26 — +get_security_posture READ tool, so the Copilot can
+    (2026-10-26 — +get_security_posture READ tool, so Flow Assistant can
     answer Security & Diagnostics questions from the real install rather
     than from the model's general knowledge.)
-    (2026-11-03 — +test_pipeline_draft READ tool, so the Copilot can run
+    (2026-11-03 — +test_pipeline_draft READ tool, so Flow Assistant can run
     its own draft and find the next fault instead of stopping at the first.)
     (2026-11-11 — +get_pipeline_spec READ tool: the intent spec and its
     contract verdict, so a repair keeps the pipeline's acceptance criteria.)
@@ -364,13 +364,13 @@ def test_initial_tools_count():
     See `docs/product_facts/10_ai_copilot.md` for the per-tier breakdown.
 
     Last bumped 2026-10-26: +get_security_posture (READ — the Security &
-    Diagnostics baseline. Without it the Copilot could not see that page
+    Diagnostics baseline. Without it Flow Assistant could not see that page
     at all, and the system prompt's "never refuse without trying the
     obvious tool" pushed it to answer security questions from general
     knowledge instead of from this install).
     Earlier 2026-07-21: +draft_connector_from_openapi,
     +draft_connector_from_samples, +test_connection (SAFE_WRITE — agentic
-    connector authoring: the Copilot drafts a connector, a human approves to
+    connector authoring: Flow Assistant drafts a connector, a human approves to
     activate; no secrets pass through the LLM).
     Earlier 2026-06-16: +list_steward_findings (read-only Steward
     advisories — duplicate sources, governance, connector health, user rules).

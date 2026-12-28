@@ -14,6 +14,8 @@ import PublishPolicyCard from '../settings/PublishPolicyCard';
 import AutoRecoverPolicyCard from '../settings/AutoRecoverPolicyCard';
 import CopilotRolesCard from '../settings/CopilotRolesCard';
 import GitCopyCard from '../settings/GitCopyCard';
+import HealthCard from '../settings/HealthCard';
+import { openHelpDoc } from '../../lib/openHelpDoc';
 import AddonsSettings from '../settings/AddonsSettings';
 
 import { APP_VERSION } from '../../appMeta';
@@ -778,16 +780,7 @@ export default function SettingsPage({ environment = 'dev', tier = 'free' }: { e
   // breadcrumb that DocsReference picks up + navigates to Help → Documentation
   // tab. Beats <a href="/docs/X.md"> which 404s (docs are served via
   // /api/reports/docs/content, not as static files).
-  const openDoc = (path: string) => {
-    try {
-      sessionStorage.setItem('revoluzen_flow_help_initial_tab', 'reference');
-      sessionStorage.setItem('revoluzen_flow_docs_jump_to', path);
-    } catch {
-      // sessionStorage disabled — navigation still works, just lands
-      // on the default doc instead of the requested one.
-    }
-    navigateTo('help');
-  };
+  const openDoc = openHelpDoc;
 
   // Default run-safety mode (May 3 2026). Stored in localStorage; the
   // PreRunBanner reads it on mount as the initial value of the toggle.
@@ -1168,7 +1161,7 @@ export default function SettingsPage({ environment = 'dev', tier = 'free' }: { e
                   </div>
                   {aiToolOnlyMode && (
                     <div className={`mt-2 px-3 py-2 rounded-lg text-xs border ${dark ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
-                      <strong>Tool-only mode is active.</strong> Copilot is running on deterministic tools only (no LLM) because <code>REVOLUZEN_FLOW_TOOL_ONLY_MODE=1</code> is set. Unset the env var and restart to enable open-ended questions.
+                      <strong>Tool-only mode is active.</strong> Flow Assistant is running on deterministic tools only (no LLM) because <code>REVOLUZEN_FLOW_TOOL_ONLY_MODE=1</code> is set. Unset the env var and restart to enable open-ended questions.
                     </div>
                   )}
                 </div>
@@ -1345,7 +1338,7 @@ export default function SettingsPage({ environment = 'dev', tier = 'free' }: { e
                   <AiPricingSection dark={dark} />
                 </div>
 
-                {/* ── Copilot roles: Discover / Build / Test / Operate, switched per workspace (admin) ── */}
+                {/* ── Flow Assistant roles: Discover / Build / Test / Operate, switched per workspace (admin) ── */}
                 <CopilotRolesCard dark={dark} />
 
                 {/* A pointer, not a second copy of the form. AI config
@@ -2217,49 +2210,14 @@ export default function SettingsPage({ environment = 'dev', tier = 'free' }: { e
                     <img src="/revoluzen-flow-logo-mark.png" alt="Revoluzen Flow" className="w-full h-full object-cover" />
                   </div>
                   <h2 className={`text-xl font-bold ${dark ? 'text-slate-100' : 'text-slate-800'}`}>{isPlus ? 'Revoluzen Flow Enterprise' : 'Revoluzen Flow'}</h2>
-                  {/* 2026-06-02 — tagline rewritten to match readme.md
-                      lead ("Single-binary, local-first data pipeline
-                      engine"). Previous "AI-Native Data Pipeline Builder"
-                      contradicted the reliability-first v1.0 positioning
-                      and led with a moat (AI) that competitors will close
-                      within 12 months; lead with the durable one. */}
-                  <p className="text-sm text-slate-500 mt-1">Single-binary, local-first data pipeline engine</p>
+                  <p className="text-sm text-slate-500 mt-1">Data pipelines on your own computer</p>
                   <p className="text-xs text-slate-500 mt-0.5">Version {APP_VERSION}</p>
 
-                  {/* 2026-06-02 — stat tiles replaced with HONEST,
-                      verifiable numbers:
-                        - 45 node types: MODULES in modulesPanelData.ts (40) + the backend
-                          types HIDDEN_TYPES does not hide (5)
-                        - 76 connectors: picker count (86 CONNECTION_TYPES - 10 roadmap;
-                          Windows File Share and ODBC database added 2026-11-11)
-                        - 27 templates: frontend/src/templates/catalog.ts header
-                        - Apache 2.0: pyproject.toml + LICENSE
-                      Previous 80+ / 15+ / 15+ / 20+ were inflated PR
-                      numbers that don't match any source-of-truth. */}
-                  <div className="mt-6 grid grid-cols-4 gap-3 text-center">
-                    <div className={`rounded-lg p-3 ${dark ? 'bg-white/[0.04]' : 'bg-slate-50'}`}>
-                      <div className="text-lg font-bold text-pipe-600">45</div>
-                      <div className="text-xs text-slate-500 uppercase font-medium">Node Types</div>
-                    </div>
-                    <div className={`rounded-lg p-3 ${dark ? 'bg-white/[0.04]' : 'bg-slate-50'}`}>
-                      <div className="text-lg font-bold text-pipe-600">68</div>
-                      <div className="text-xs text-slate-500 uppercase font-medium">Connectors</div>
-                    </div>
-                    <div className={`rounded-lg p-3 ${dark ? 'bg-white/[0.04]' : 'bg-slate-50'}`}>
-                      <div className="text-lg font-bold text-pipe-600">27</div>
-                      <div className="text-xs text-slate-500 uppercase font-medium">Templates</div>
-                    </div>
-                    <div className={`rounded-lg p-3 ${dark ? 'bg-white/[0.04]' : 'bg-slate-50'}`}>
-                      <div className="text-lg font-bold text-pipe-600">Apache</div>
-                      <div className="text-xs text-slate-500 uppercase font-medium">License 2.0</div>
-                    </div>
-                  </div>
+                  <p className={`mt-4 text-xs ${dark ? 'text-slate-400' : 'text-slate-600'}`}>Open source, Apache License 2.0. By Revoluzen.</p>
+                </div>
 
-                  <div className="mt-6 text-xs text-slate-500">
-                    <p>DuckDB-powered. Scheduler, alerts, run history built in.</p>
-                    <p className="mt-1">Built with React, React Flow, DuckDB, and FastAPI.</p>
-                    <p className="mt-3 text-slate-300">by Revoluzen</p>
-                  </div>
+                <div className="mt-6">
+                  <HealthCard dark={dark} />
                 </div>
 
                 {/* 2026-06-18 — Running-as-an-app pointer. Surfaces the
@@ -2294,7 +2252,7 @@ python -m revoluzen_flow uninstall-service           # remove (data preserved)`}
                     {[
                       ['Product', isPlus ? 'Revoluzen Flow Enterprise (Subscription)' : 'Revoluzen Flow (Open Source)'],
                       ['Version', APP_VERSION],
-                      ['Frontend', 'React 18 · Vite · Tailwind CSS · React Flow'],
+                      ['Frontend', 'React 19 · Vite · Tailwind CSS · React Flow'],
                       ['Backend', 'Python · FastAPI · SQLite · DuckDB'],
                       ['License', isPlus ? 'HMAC-signed, locally hosted' : 'Apache 2.0'],
                       ['Secrets', 'Encrypted at rest'],
@@ -2383,7 +2341,7 @@ function ProductKnowledgeReindexCard({ dark }: { dark: boolean }) {
       />
       <div className={`rounded-lg border shadow-sm p-4 ${dark ? 'bg-[#111827] border-white/[0.08]' : 'bg-white border-slate-200'}`}>
         <div className={`text-[12px] mb-3 ${dark ? 'text-slate-400' : 'text-slate-600'}`}>
-          The Copilot retrieves curated facts from <code className="font-mono text-xs">docs/product_facts/*.md</code> on every chat turn (Layer 2 of the chat knowledge architecture). Edit a fact file, then click <strong>Reindex</strong> to apply without restarting the backend. Idempotent.
+          Flow Assistant retrieves curated facts from <code className="font-mono text-xs">docs/product_facts/*.md</code> on every chat turn (Layer 2 of the chat knowledge architecture). Edit a fact file, then click <strong>Reindex</strong> to apply without restarting the backend. Idempotent.
         </div>
 
         <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-xs ${dark ? 'text-slate-300' : 'text-slate-700'}`}>

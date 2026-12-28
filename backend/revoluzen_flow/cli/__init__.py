@@ -9,7 +9,6 @@ Commands:
   revoluzen_flow logs <id>      View execution logs
   revoluzen_flow export <id>    Export pipeline as JSON
   revoluzen_flow import <file>  Import pipeline from JSON
-  revoluzen_flow deploy <id>    Deploy pipeline to production
   revoluzen_flow health         Check server health
   revoluzen_flow doctor         Diagnose local runtime/port/service health (--repair)
   revoluzen_flow version        Show version info
@@ -58,6 +57,17 @@ def _api_request(method: str, path: str, data: dict | None = None, token: str | 
         print(f"Connection failed: {e.reason}", file=sys.stderr)
         print(f"Is Revoluzen Flow running at {_get_base_url()}?", file=sys.stderr)
         sys.exit(1)
+
+
+def _ask(method: str, path: str, data: dict | None = None) -> Any:
+    """One request, signed in when the server asks for it. Exit code 1 if it fails."""
+    from revoluzen_flow.cli.server_call import ask
+    return ask(_get_base_url(), method, path, data)
+
+
+def _in_path(value: str) -> str:
+    from urllib.parse import quote
+    return quote(value, safe="")
 
 
 def _format_time(ts: float | str | None) -> str:
@@ -347,32 +357,14 @@ def cmd_stop(args):
 
 
 def cmd_run(args):
-    """Execute a pipeline."""
-    print(f"Executing pipeline: {args.pipeline_id}...")
-    result = _api_request("POST", f"/api/execution/run/{args.pipeline_id}")
-    exec_id = result.get("execution_id", result.get("id", "unknown"))
-    print(f"Execution started: {exec_id}")
-    print(f"Status: {result.get('status', 'submitted')}")
-
-    if args.wait:
-        print("Waiting for completion...")
-        while True:
-            time.sleep(2)
-            status = _api_request("GET", f"/api/monitor/executions?limit=1")
-            if status and isinstance(status, list):
-                latest = status[0] if status else {}
-                s = latest.get("status", "unknown")
-                if s in ("success", "failed", "error"):
-                    print(f"Finished: {s}")
-                    if s != "success":
-                        sys.exit(1)
-                    break
-                print(f"  ... {s} ({latest.get('steps_completed', 0)}/{latest.get('steps_total', 0)} steps)")
+    """Run a pipeline and wait for its end."""
+    from revoluzen_flow.cli.server_call import run_pipeline
+    sys.exit(run_pipeline(_get_base_url(), args.pipeline_id, sample=args.sample))
 
 
 def cmd_list(args):
     """List all pipelines."""
-    workflows = _api_request("GET", "/api/workflows")
+    workflows = _ask("GET", "/api/workflows/")
     if not workflows:
         print("No pipelines found.")
         return
@@ -387,7 +379,7 @@ def cmd_list(args):
 
 def cmd_status(args):
     """Check execution status."""
-    execs = _api_request("GET", f"/api/executions/?workflow_id={args.pipeline_id}&limit=5")
+    execs = _ask("GET", f"/api/monitor/executions?workflow_id={_in_path(args.pipeline_id)}&limit=5")
     if not execs:
         print("No executions found.")
         return
@@ -402,29 +394,27 @@ def cmd_status(args):
 
 
 def cmd_logs(args):
-    """View execution logs."""
-    logs = _api_request("GET", f"/api/logs/{args.execution_id}")
-    if isinstance(logs, dict):
-        steps = logs.get("steps", [])
-        for step in steps:
-            status = step.get("status", "?")
-            icon = {"success": "✓", "error": "✗", "running": "⟳", "skipped": "○"}.get(status, "?")
-            print(f"  {icon} [{step.get('step_type', '?')}] {step.get('step_label', step.get('step_id', '?'))} — {status}")
-            if step.get("error"):
-                print(f"    Error: {step['error']}")
-            if step.get("duration_ms"):
-                print(f"    Duration: {step['duration_ms']}ms")
-    elif isinstance(logs, list):
-        for entry in logs:
-            print(f"  [{entry.get('level', 'INFO')}] {entry.get('message', '')}")
+    """View one run, step by step."""
+    run = _ask("GET", f"/api/monitor/executions/{_in_path(args.execution_id)}")
+    print(f"{run.get('workflow_name') or run.get('workflow_id')}: {run.get('status')}")
+    for step in run.get("step_logs") or []:
+        status = step.get("status", "?")
+        icon = {"success": "✓", "error": "✗", "running": "⟳", "skipped": "○"}.get(status, "?")
+        print(f"  {icon} [{step.get('step_type') or '?'}] {step.get('step_name') or step.get('step_id')} — {status}")
+        if step.get("error_message"):
+            print(f"    Error: {step['error_message']}")
+        if step.get("duration_ms"):
+            print(f"    Duration: {step['duration_ms']:.0f} ms, {step.get('rows_processed') or 0} rows")
+    if run.get("error_message"):
+        print(f"Error: {run['error_message']}")
 
 
 def cmd_export(args):
     """Export pipeline as JSON."""
-    result = _api_request("POST", f"/api/templates/export/{args.pipeline_id}")
+    result = _ask("POST", f"/api/templates/export/{_in_path(args.pipeline_id)}")
     output = json.dumps(result, indent=2)
     if args.output:
-        with open(args.output, "w") as f:
+        with open(args.output, "w", encoding="utf-8") as f:
             f.write(output)
         print(f"Exported to {args.output}")
     else:
@@ -433,25 +423,23 @@ def cmd_export(args):
 
 def cmd_import(args):
     """Import pipeline from JSON file."""
-    with open(args.file, "r") as f:
-        data = json.load(f)
+    try:
+        with open(args.file, "r", encoding="utf-8-sig") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError("it does not hold a pipeline")
+    except (OSError, ValueError) as exc:
+        print(f"Cannot read {args.file}: {exc}", file=sys.stderr)
+        sys.exit(1)
     name = args.name or data.get("name", os.path.splitext(os.path.basename(args.file))[0])
-    result = _api_request("POST", "/api/templates/import", {
+    result = _ask("POST", "/api/templates/import", {
         "name": name,
         "description": data.get("description", ""),
         "steps": data.get("steps", []),
         "connections": data.get("connections", []),
+        "areas": data.get("areas") or [],
     })
     print(f"Imported: {result.get('id', 'unknown')} (v{result.get('version', 1)})")
-
-
-def cmd_deploy(args):
-    """Deploy pipeline to production."""
-    result = _api_request("POST", f"/api/workflows/{args.pipeline_id}/deploy", {
-        "environment": "prod",
-    })
-    print(f"Deployed: {args.pipeline_id}")
-    print(f"Status: {result.get('status', 'deployed')}")
 
 
 def cmd_health(args):
@@ -470,7 +458,8 @@ def cmd_health(args):
 
 def cmd_version(args):
     """Show version info."""
-    print("Revoluzen Flow v1.0.1")
+    from revoluzen_flow.app_meta import VERSION
+    print(f"Revoluzen Flow v{VERSION}")
     print("AI-native, human-governed data pipeline builder")
     print(f"Python {sys.version.split()[0]}")
 
@@ -1335,7 +1324,8 @@ def main():
     # run
     p_run = subparsers.add_parser("run", help="Execute a pipeline")
     p_run.add_argument("pipeline_id", help="Pipeline ID to execute")
-    p_run.add_argument("--wait", "-w", action="store_true", help="Wait for completion")
+    p_run.add_argument("--wait", "-w", action="store_true", help="Not needed: run always waits for the end")
+    p_run.add_argument("--sample", action="store_true", help="Read a few rows and write nothing")
 
     # list
     subparsers.add_parser("list", aliases=["ls"], help="List all pipelines")
@@ -1357,10 +1347,6 @@ def main():
     p_import = subparsers.add_parser("import", help="Import pipeline from JSON")
     p_import.add_argument("file", help="JSON file to import")
     p_import.add_argument("--name", help="Override pipeline name")
-
-    # deploy
-    p_deploy = subparsers.add_parser("deploy", help="Deploy pipeline to production")
-    p_deploy.add_argument("pipeline_id", help="Pipeline ID to deploy")
 
     # health
     subparsers.add_parser("health", help="Check server health")
@@ -1544,7 +1530,6 @@ def main():
         "logs": cmd_logs,
         "export": cmd_export,
         "import": cmd_import,
-        "deploy": cmd_deploy,
         "health": cmd_health,
         "version": cmd_version,
         "selftest": cmd_selftest,
@@ -1560,6 +1545,10 @@ def main():
         "service-status": cmd_service_status,
         "verify-connector": cmd_verify_connector,
     }
+
+    for stream in (sys.stdout, sys.stderr):  # a Windows log file may not hold every letter or sign
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     if args.command in commands:
         commands[args.command](args)

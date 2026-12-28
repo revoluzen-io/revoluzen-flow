@@ -407,7 +407,7 @@ def open_step_params(params: Any) -> Any:
     same object when there is nothing to change.
 
     A placeholder still in a secret setting (a route that does not restore
-    kept secrets, such as a Copilot draft) becomes empty, so the dots can
+    kept secrets, such as a Flow Assistant draft) becomes empty, so the dots can
     never be sent to another system as if they were the password.
     """
     encrypted = _holds_ciphertext(params)

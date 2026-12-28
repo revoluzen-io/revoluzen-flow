@@ -1,6 +1,6 @@
-"""Copilot roles: what the Copilot may do in a workspace (2026-11-11).
+"""Flow Assistant roles: what Flow Assistant may do in a workspace (2026-11-11).
 
-The Copilot's tools fall into four roles, each switched on or off per
+Flow Assistant's tools fall into four roles, each switched on or off per
 workspace by an admin:
 
 * **Discover**: read what is here: connections, catalog, pipelines,
@@ -12,13 +12,13 @@ workspace by an admin:
   incidents, health, findings; start and stop runs.
 
 A few general tools (help, the workspace overview, history recall, the
-user's own role) are always on: without them the Copilot cannot even say
+user's own role) are always on: without them Flow Assistant cannot even say
 what it is not allowed to do. Everything is on by default; switching a role
-off takes its tools out of the Copilot's hands in that workspace, and the
-Copilot is told which roles are off so it says so instead of guessing.
+off takes its tools out of Flow Assistant's hands in that workspace, and the
+Flow Assistant is told which roles are off so it says so instead of guessing.
 
-Roles narrow what the Copilot may do; they never widen what the person may
-do. A user's own rank still applies to everything the Copilot does for them.
+Roles narrow what Flow Assistant may do; they never widen what the person may
+do. A user's own rank still applies to everything Flow Assistant does for them.
 Stored in the ``workspace_settings`` row (key ``ai_roles``), next to the AI
 pricing (ai/cost_rates.py).
 """
@@ -111,7 +111,7 @@ def load_roles(workspace_id: str, db: Any = None) -> dict[str, bool]:
         _ensure_table(db)
         saved = (_read_blob(db, workspace_id or "default") or {}).get(_SETTINGS_KEY)
     except Exception:  # noqa: BLE001 — unreadable settings leave the Copilot as it was
-        logger.warning("could not read Copilot roles for %s", workspace_id, exc_info=True)
+        logger.warning("could not read Flow Assistant roles for %s", workspace_id, exc_info=True)
         return roles
     if isinstance(saved, dict):
         for r in ROLES:
@@ -165,8 +165,8 @@ def refusal(action: str, workspace_id: str, db: Any = None) -> str | None:
         return None
     label = ROLE_INFO[role]["label"]
     return (
-        f"I can't do that here: the Copilot's {label} role is switched off in this workspace. "
-        "An admin can switch it on in Settings, under Copilot roles."
+        f"I can't do that here: Flow Assistant's {label} role is switched off in this workspace. "
+        "An admin can switch it on in Settings, under Flow Assistant roles."
     )
 
 
@@ -180,7 +180,7 @@ def prompt_note(workspace_id: str, db: Any = None) -> str:
         "COPILOT ROLES SWITCHED OFF IN THIS WORKSPACE (an admin's choice). You have no tools for:\n"
         + "\n".join(lines)
         + "\nIf asked for any of this, say that this role is switched off here and that an admin can "
-          "switch it on in Settings, under Copilot roles. Do not describe it as done or attempt it another way."
+          "switch it on in Settings, under Flow Assistant roles. Do not describe it as done or attempt it another way."
     )
 
 

@@ -49,7 +49,7 @@ WAL mode is enforced for concurrent reads + 1 writer. `synchronous=NORMAL` for t
 
 ## Revoluzen Flow Enterprise adds
 
-Revoluzen Flow Enterprise is a paid extension that adds multi-worker horizontal scaling (queue-based coordinator + worker model), richer Pool-page operator dashboards, and optional Postgres persistence for the metadata store on top of OSS. See [revoluzen.io/flow](https://revoluzen.io/flow).
+Revoluzen Flow Enterprise is a paid extension that adds multi-worker horizontal scaling (queue-based coordinator + worker model), richer Pool-page operator dashboards, and optional Postgres persistence for the metadata store on top of OSS. See [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise).
 
 ## Scaling decision guide
 

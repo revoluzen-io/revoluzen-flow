@@ -51,9 +51,9 @@ The send-rules table below is normative. New tools must extend this table before
 
 ### Opt-in web access (default OFF)
 
-The Copilot has **no web access by default** — Revoluzen Flow is local-first. The
+Flow Assistant has **no web access by default** — Revoluzen Flow is local-first. The
 `web_fetch` and `web_search` tools are registered only when an admin turns web
-access on — either via **Settings → AI Provider → "Copilot web access"** (a
+access on — either via **Settings → AI Provider → "Flow Assistant web access"** (a
 live toggle, no restart) or the `REVOLUZEN_FLOW_AI_WEB_ACCESS=1` env var; until then the
 LLM never sees them. `web_fetch` is
 SSRF-hardened (private/loopback/metadata hosts blocked unless

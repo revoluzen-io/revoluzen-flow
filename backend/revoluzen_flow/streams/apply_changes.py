@@ -6,13 +6,15 @@ Database destination's "Apply changes" mode makes the target table match:
 
 * only the last change of each key counts, in the order the changes were made
   (``_seq``, else ``_lsn``, else ``_position``, else the order of the rows);
-* an insert, update or snapshot row replaces the key's row (delete, then
-  insert, as Merge does, so it needs no unique index and means the same on
-  every database);
-* a delete removes the key's row;
+* an insert, update or snapshot row is written as Merge writes it, so it needs
+  no unique index and means the same on every database. Table columns that the
+  change rows do not have keep their values;
+* a delete removes the key's row. A row inserted after its delete starts fresh:
+  it takes nothing from the deleted one;
 * a truncate empties the table; only changes after it count;
 * columns PostgreSQL did not send because their large value did not change
-  (``_unchanged``) are left as they are in the table;
+  (``_unchanged``) are taken from an earlier change of the same row in the same
+  batch when there is one, else left as they are in the table;
 * the change columns themselves (``_op``, ``_table``, ``_seq`` ...) are not
   written to the table.
 
@@ -37,6 +39,20 @@ _TRUNCATE = {"truncate", "t"}
 
 def data_columns(columns: list[str]) -> list[str]:
     return [c for c in columns if c not in CHANGE_COLUMNS]
+
+
+def _with_earlier_values(row: tuple, earlier: tuple, index: dict[str, int], unchanged_at: int) -> tuple:
+    """``row`` with the values it did not send taken from the row's earlier change."""
+    unsent = [c for c in str(row[unchanged_at] or "").split(",") if c]
+    if not unsent:
+        return row
+    still_unsent = set(str(earlier[unchanged_at] or "").split(","))
+    out = list(row)
+    for column in unsent:
+        if column in index and column not in still_unsent:
+            out[index[column]] = earlier[index[column]]
+    out[unchanged_at] = ",".join(c for c in unsent if c in still_unsent)
+    return tuple(out)
 
 
 def apply_changes(
@@ -85,9 +101,19 @@ def apply_changes(
     if unknown:
         raise ValueError(f"DB Sink: Apply changes does not know the change kind(s) {unknown}.")
 
+    unchanged_at = index.get("_unchanged")
     final: dict[tuple, tuple[str, tuple]] = {}
+    was_deleted: set[tuple] = set()
     for op, row in ops:
-        final[tuple(row[index[k]] for k in keys)] = (op, row)
+        key = tuple(row[index[k]] for k in keys)
+        if op in _DELETE:
+            was_deleted.add(key)
+        earlier = final.get(key)
+        if unchanged_at is not None and op not in _DELETE and earlier and earlier[0] not in _DELETE:
+            row = _with_earlier_values(row, earlier[1], index, unchanged_at)
+        final[key] = (op, row)
+
+    from revoluzen_flow.nodes.activities import _has_other_columns, _update_or_insert
 
     data = data_columns(columns)
     ensure_table(data)
@@ -95,37 +121,39 @@ def apply_changes(
         cur.execute(f"DELETE FROM {qtable}")
     where = " AND ".join(f"{quote(k)} = {placeholder}" for k in keys)
 
-    unchanged_at = index.get("_unchanged")
-    replace: list[tuple] = []          # keys whose row is deleted (then maybe re-inserted)
-    plain: list[tuple] = []            # whole rows to insert
-    partial: list[tuple[tuple, list[str], tuple]] = []  # (key, columns sent, values)
+    # A whole row is updated in place only when the table has more columns.
+    in_place = bool(final) and _has_other_columns(cur, qtable, data)
+    remove: list[tuple] = []           # keys whose row goes, also when it is inserted again
+    whole: list[tuple] = []            # rows with a value for every column of the input
+    partial: dict[tuple, list[tuple]] = {}  # columns sent -> rows
     for key, (op, row) in final.items():
-        skip = {
-            name for name in str(row[unchanged_at] or "").split(",") if name
-        } if unchanged_at is not None and op not in _DELETE else set()
-        if skip:
-            kept = [c for c in data if c not in skip]
-            partial.append((key, kept, tuple(row[index[c]] for c in kept)))
+        if op in _DELETE:
+            remove.append(key)
             continue
-        replace.append(key)
-        if op not in _DELETE:
-            plain.append(tuple(row[index[c]] for c in data))
-    if replace:
-        cur.executemany(f"DELETE FROM {qtable} WHERE {where}", replace)
-    if plain:
+        skip = set(str(row[unchanged_at] or "").split(",")) - {"", *keys} if unchanged_at is not None else set()
+        if skip:
+            kept = tuple(c for c in data if c not in skip)
+            partial.setdefault(kept, []).append(tuple(row[index[c]] for c in kept))
+            continue
+        if key in was_deleted or not in_place:
+            remove.append(key)
+        whole.append(tuple(row[index[c]] for c in data))
+    if remove:
+        cur.executemany(f"DELETE FROM {qtable} WHERE {where}", remove)
+    if whole and in_place:
+        _update_or_insert(cur, quote, qtable, data, whole, keys, placeholder)
+    elif whole:
         names = ", ".join(quote(c) for c in data)
         cur.executemany(
-            f"INSERT INTO {qtable} ({names}) VALUES ({', '.join([placeholder] * len(data))})", plain,
+            f"INSERT INTO {qtable} ({names}) VALUES ({', '.join([placeholder] * len(data))})", whole,
         )
     # Rows PostgreSQL sent without some large values: update the row in place
     # so those values stay as the table holds them. Such a change is always an
     # update of a row that existed; if the table lacks it, it is inserted with
-    # what was sent.
-    for key, kept, values in partial:
-        sets = ", ".join(f"{quote(c)} = {placeholder}" for c in kept)
-        cur.execute(f"UPDATE {qtable} SET {sets} WHERE {where}", tuple(values) + tuple(key))
-        if getattr(cur, "rowcount", 1) == 0:
-            names = ", ".join(quote(c) for c in kept)
-            cur.execute(f"INSERT INTO {qtable} ({names}) VALUES ({', '.join([placeholder] * len(kept))})", values)
+    # what was sent. Whether it is there is looked up: MySQL reports 0 updated
+    # rows when the values were already the same, and the row was then inserted
+    # a second time (2026-12-25).
+    for kept, sent in partial.items():
+        _update_or_insert(cur, quote, qtable, list(kept), sent, keys, placeholder)
     return {"deleted": sum(1 for op, _r in final.values() if op in _DELETE),
-            "written": len(plain) + len(partial), "emptied": emptied}
+            "written": len(whole) + sum(map(len, partial.values())), "emptied": emptied}

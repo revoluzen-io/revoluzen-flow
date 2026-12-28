@@ -7,9 +7,13 @@ Three concerns this module exists to solve:
      opts in to disabling verification for that specific connection.
 
   2. Air-gapped mode — when `REVOLUZEN_FLOW_AIR_GAPPED=1`, every outbound
-     fallback path (telemetry, license check, OpenRouter price feed,
-     etc.) short-circuits silently. The UI surfaces a badge so
-     operators know they're running offline-safe.
+     call the product makes on its own initiative (telemetry, update
+     check, OpenRouter price/model feed, Ollama model pulls, HuggingFace
+     and DuckDB extension downloads, driver installs from PyPI, …)
+     short-circuits through `air_gap_blocks()` with one log line. Calls
+     to what the user configured (connections, AI providers) still go
+     out. The UI surfaces a badge so operators know they're running
+     offline-safe.
 
   3. Reachability preflight — a small synchronous probe the engine
      can call before kicking off a long-running run, so unreachable
@@ -22,10 +26,13 @@ pulling in extra deps.
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 from dataclasses import dataclass
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 
 # ── TLS verification ────────────────────────────────────────────────
@@ -68,6 +75,94 @@ def is_air_gapped() -> bool:
     whole point of the deployment.
     """
     return _bool_env("REVOLUZEN_FLOW_AIR_GAPPED", default=False)
+
+
+#: The status string API responses carry when a call was skipped because
+#: of air-gapped mode. Stable: the UI and the docs both refer to it.
+AIR_GAPPED_STATUS = "disabled: air-gapped"
+
+_air_gap_logged: set[str] = set()
+
+
+class AirGappedError(RuntimeError):
+    """An outbound call was refused because air-gapped mode is on."""
+
+    def __init__(self, what: str) -> None:
+        super().__init__(
+            f"{what} is {AIR_GAPPED_STATUS} (REVOLUZEN_FLOW_AIR_GAPPED is set). "
+            "See docs/install/security-hardening.md for the offline-install steps."
+        )
+        self.what = what
+
+
+def air_gap_blocks(what: str) -> bool:
+    """True when air-gapped mode suppresses the outbound call ``what``.
+
+    Call it right before the network call and skip the call when it
+    returns True. Logs one INFO line per kind of call (then DEBUG) so the
+    operator can see what was suppressed without the log filling up with
+    every skipped telemetry event.
+
+    The full list of call sites is in docs/install/security-hardening.md;
+    keep the two in step.
+    """
+    if not is_air_gapped():
+        return False
+    if what in _air_gap_logged:
+        logger.debug("air-gapped: skipped %s", what)
+    else:
+        _air_gap_logged.add(what)
+        logger.info("air-gapped: skipped %s (REVOLUZEN_FLOW_AIR_GAPPED is set)", what)
+    return True
+
+
+def sentence_transformer_kwargs(model: str) -> dict:
+    """Extra kwargs for ``SentenceTransformer(model, **kwargs)``.
+
+    Air-gapped: load only from the local HuggingFace cache (or a local
+    path), never from the Hub. A model that was not pre-downloaded then
+    fails fast with a "not found locally" error instead of hanging on a
+    download.
+    """
+    if not air_gap_blocks(f"HuggingFace Hub download of {model!r}"):
+        return {}
+    # Belt and braces for code paths inside transformers / huggingface_hub
+    # that ignore local_files_only. setdefault so an operator's own value wins.
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+    return {"local_files_only": True}
+
+
+def ensure_duckdb_extension(conn, ext: str) -> None:
+    """LOAD a DuckDB extension, INSTALLing it first only when allowed.
+
+    ``INSTALL`` downloads from extensions.duckdb.org. Air-gapped, only a
+    pre-installed extension (the Docker image ships them) can be loaded;
+    anything else raises :class:`AirGappedError`.
+    """
+    try:
+        conn.execute(f"LOAD {ext}")
+        return
+    except Exception:  # noqa: BLE001 — not installed; maybe install below
+        pass
+    if air_gap_blocks(f"DuckDB extension download ({ext})"):
+        raise AirGappedError(f"Downloading the DuckDB '{ext}' extension")
+    conn.execute(f"INSTALL {ext}")
+    conn.execute(f"LOAD {ext}")
+
+
+def disable_duckdb_autoinstall(conn) -> None:
+    """Air-gapped: stop DuckDB auto-downloading extensions on first use.
+
+    DuckDB fetches known extensions (httpfs, json, …) on demand by
+    default. Already-installed ones still autoload.
+    """
+    if not is_air_gapped():
+        return
+    try:
+        conn.execute("SET autoinstall_known_extensions=false")
+    except Exception as exc:  # noqa: BLE001 — DuckDB version drift
+        logger.warning("air-gapped: could not turn off DuckDB extension autoinstall (%s)", exc)
 
 
 # ── Reachability preflight ──────────────────────────────────────────

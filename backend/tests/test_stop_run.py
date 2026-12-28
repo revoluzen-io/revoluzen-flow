@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import threading
 import time
+from types import SimpleNamespace
 
-from revoluzen_flow.engine.cancellation import cancel_run, get_token, stopped_by_text
+import pytest
+
+from revoluzen_flow.engine.cancellation import cancel_run, clear_token, get_token, stopped_by_text
 from revoluzen_flow.engine.executor import WorkflowExecutor
 from revoluzen_flow.engine.worker_pool import QueuedJob, WorkerPool
 from revoluzen_flow.ir.schema import Step, StepConnection, StepErrorType, StepType, Workflow
 from revoluzen_flow.nodes.control_extras import ExecuteSqlTaskNode
+from revoluzen_flow.nodes.db_source import DbSourceNode
 from tests.conftest_fixtures_v2 import (  # noqa: F401
     data_dir, db_fixture, app_v2, client, admin_token, authed_client,
 )
@@ -266,3 +270,76 @@ def test_the_stop_endpoint_stops_the_pipelines_run(authed_client):
         "while “Slow query” was running." in message
         or "before “Slow query” started" in message
     ), message
+
+
+# ── A Stop that lands just before a query starts ─────────────────────
+
+
+def _late_query(monkeypatch, seconds=1.5):
+    """The step works in Python for a while and only then starts its query, so
+    a Stop in between finds no query to interrupt."""
+    real = ExecuteSqlTaskNode.execute
+
+    def execute(self, ctx):
+        time.sleep(seconds)
+        return real(self, ctx)
+
+    monkeypatch.setattr(ExecuteSqlTaskNode, "execute", execute)
+
+
+def test_stop_just_before_the_query_starts_still_stops_it(tmp_path, monkeypatch):
+    _late_query(monkeypatch)
+    run_id = "stop-probe-early"
+    thread, box = _run_in_background(_workflow(_step("slow"), _step("after")), tmp_path, run_id)
+    _stop_after(0.3, run_id)
+    thread.join(timeout=12)
+
+    assert not thread.is_alive(), "the Stop was lost and the query ran on"
+    result = box["result"]
+    assert result.status == "cancelled"
+    assert result.step_results["slow"].error_type == StepErrorType.CANCELLED
+    assert "after" not in result.step_results
+
+
+def test_stop_while_connecting_to_postgres_stops_the_query(monkeypatch):
+    psycopg2 = pytest.importorskip("psycopg2")
+    run_id = "stop-probe-postgres"
+
+    class Conn:
+        """Like a real connection: cancel() does nothing between queries."""
+        autocommit = True
+        description = None
+
+        def __init__(self):
+            self.running, self.cancelled = threading.Event(), threading.Event()
+
+        def cursor(self, *args, **kwargs):
+            return self
+
+        def execute(self, *args):
+            self.running.set()
+            if self.cancelled.wait(8):
+                raise RuntimeError("canceling statement due to user request")
+
+        def fetchall(self):
+            return []
+
+        def cancel(self):
+            if self.running.is_set():
+                self.cancelled.set()
+
+        def close(self):
+            pass
+
+    def connect(**_kwargs):
+        cancel_run(run_id, "Stopped", create=True)
+        return Conn()
+
+    monkeypatch.setattr(psycopg2, "connect", connect)
+    ctx = SimpleNamespace(app_state={}, run_id=run_id)
+    try:
+        with pytest.raises(RuntimeError, match="user request"):
+            DbSourceNode._query_postgresql(
+                None, "h", 5432, "d", "u", "p", "", "SELECT 1", ctx=ctx)
+    finally:
+        clear_token(run_id)

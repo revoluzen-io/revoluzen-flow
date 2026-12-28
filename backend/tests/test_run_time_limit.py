@@ -84,6 +84,21 @@ def test_the_shorter_of_the_two_limits_wins(tmp_path):
     assert result.step_results["slow"].error_type == StepErrorType.TIMEOUT
 
 
+def test_a_limit_reached_just_before_the_query_starts_still_stops_it(tmp_path, monkeypatch):
+    """Interrupting DuckDB does nothing between two queries, so one interrupt
+    at that moment was lost and the query ran to its end."""
+    real = ExecuteSqlTaskNode.execute
+
+    def late(self, ctx):
+        time.sleep(2.0)
+        return real(self, ctx)
+
+    monkeypatch.setattr(ExecuteSqlTaskNode, "execute", late)
+    result, took = _run(_workflow(_sql_step("slow")), tmp_path, time_limit_seconds=1)
+    assert took < 15
+    assert result.stopped_by_time_limit is True
+    assert result.step_results["slow"].error_type == StepErrorType.TIMEOUT
+
 def test_a_step_that_cannot_be_interrupted_stops_the_run_before_the_next(tmp_path, monkeypatch):
     """Plain Python (an HTTP call, a sleep) can't be interrupted, so the run
     stops when it returns, and the next step never starts."""

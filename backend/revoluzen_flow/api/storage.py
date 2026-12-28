@@ -1830,6 +1830,7 @@ async def save_file_preparation(
                 steps=steps,
                 connections=draft.get("connections") or [],
                 parameters=draft.get("parameters") or [],
+                areas=draft["areas"] if "areas" in draft else current.workflow.areas,
             )
         except Exception as exc:  # noqa: BLE001
             raise HTTPException(400, f"Could not read this preparation: {exc}")
@@ -1837,6 +1838,7 @@ async def save_file_preparation(
             "steps": canvas.steps,
             "connections": canvas.connections,
             "parameters": canvas.parameters,
+            "areas": canvas.areas,
             "metadata": {**(current.workflow.metadata or {}), **metadata},
         })
         unchanged = compute_workflow_hash(updated) == compute_workflow_hash(current.workflow)
@@ -1874,6 +1876,7 @@ async def save_file_preparation(
             parameters=draft.get("parameters") or None,
             steps=steps,
             connections=draft.get("connections") or None,
+            areas=draft.get("areas") or None,
             metadata=metadata,
         ),
         request,

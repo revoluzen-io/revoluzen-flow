@@ -144,7 +144,7 @@ Version:        $VERSION
 Release:        $RELEASE%{?dist}
 Summary:        Revoluzen Flow — local-first data pipeline studio
 License:        Apache-2.0
-URL:            https://revoluzen.io/flow
+URL:            https://revoluzen.io/products/flow
 BuildArch:      $ARCH
 AutoReqProv:    no
 Requires:       glibc, libstdc++

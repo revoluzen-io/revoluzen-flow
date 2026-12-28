@@ -1,7 +1,7 @@
-"""Admin API for the Copilot's web-access toggle.
+"""Admin API for Flow Assistant's web-access toggle.
 
 Reads/writes the web-access block of ``admin_settings`` so an operator can turn
-the Copilot's web tools (``web_fetch`` / ``web_search``) on or off from
+Flow Assistant's web tools (``web_fetch`` / ``web_search``) on or off from
 Settings -> AI, and set a search provider + key, without touching env vars or
 restarting. The agent re-registers tools per request, so changes are live.
 
@@ -70,7 +70,7 @@ async def get_web_access() -> dict[str, Any]:
 
 @router.put("", dependencies=[Depends(require_min_rank("admin"))])
 async def set_web_access(body: WebAccessUpdate) -> dict[str, Any]:
-    """Update the web-access config in admin_settings. Live on next Copilot turn."""
+    """Update the web-access config in admin_settings. Live on next Flow Assistant turn."""
     db = _get_db()
     if db is None:
         raise HTTPException(503, "settings store not initialized")

@@ -4,7 +4,7 @@ Revoluzen Flow is a self-hosted, single-tenant data workflow platform for teams 
 
 ## The three pillars
 
-**Determinism.** The pipeline kernel is deterministic code. Every step (filter, transform, aggregate, sink) runs the same way on the same input every time. The AI Copilot suggests; the system enforces. Every action passes through RBAC, policy, schema validation, and idempotency checks before it touches data.
+**Determinism.** The pipeline kernel is deterministic code. Every step (filter, transform, aggregate, sink) runs the same way on the same input every time. The Flow Assistant suggests; the system enforces. Every action passes through RBAC, policy, schema validation, and idempotency checks before it touches data.
 
 **Auditability.** Every run is traced and replayable. Each execution captures status, duration, rows processed, peak memory, CPU seconds, parameter values, and a SHA-256 snapshot of the IR that ran. An auditor can replay any pipeline 6 months later from the snapshot.
 
@@ -16,11 +16,11 @@ The OSS Free edition targets a single developer running pipelines on their lapto
 
 ## What problem does Revoluzen Flow solve?
 
-Most data tools force a tradeoff between AI assistance and data sovereignty. Revoluzen Flow keeps both: the AI Copilot helps you build pipelines but never moves your data anywhere by default. The execution engine is fully deterministic — no LLM in the data path, ever.
+Most data tools force a tradeoff between AI assistance and data sovereignty. Revoluzen Flow keeps both: the Flow Assistant helps you build pipelines but never moves your data anywhere by default. The execution engine is fully deterministic — no LLM in the data path, ever.
 
 ## Two editions in one binary
 
-The OSS Free edition is Apache 2.0 licensed and includes the full execution engine, 45 node types (including Microsoft Graph Source, Managed Table Source, and Managed Table Sink added 2026-05-22 / 23), and the AI Copilot. Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance — see [revoluzen.io/flow](https://revoluzen.io/flow).
+The OSS Free edition is Apache 2.0 licensed and includes the full execution engine, 45 node types (including Microsoft Graph Source, Managed Table Source, and Managed Table Sink added 2026-05-22 / 23), and the Flow Assistant. Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance — see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise).
 
 The Plus features physically exist in the codebase but are gated by a license check. Operators upgrade by entering a license key; no separate install required.
 

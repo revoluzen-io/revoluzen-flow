@@ -1,4 +1,5 @@
 ﻿import { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import type { CanvasArea } from '../utils/canvasAreas';
 import { useWorkflowStore } from '../stores/workflowStore';
 import { api } from '../api/client';
 import { toast } from './Toast';
@@ -20,6 +21,7 @@ import { useDarkMode } from '../hooks/useDarkMode';
 import TierChip from './shared/TierChip';
 import HubTabs, { WORKFLOWS_TABS } from './HubTabs';
 import { APP_VERSION } from '../appMeta';
+import { edgeToConnection } from '../utils/linkCondition';
 
 export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?: string; environment?: 'dev' | 'prod' }) {
   const dark = useDarkMode();
@@ -100,6 +102,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
     pipelineName: string;
     steps: any[];
     connections: any[];
+    areas?: CanvasArea[];
     existingNames: string[];
   }>({ open: false, pipelineName: '', steps: [], connections: [], existingNames: [] });
   // validation errors are now stored in the workflow store and displayed on nodes
@@ -174,6 +177,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
 
     // Unsaved-draft path (or backend-export-failed fallback). Mark
     // scope clearly so /import can recognise it isn't a full export.
+    const { areas } = useWorkflowStore.getState();
     const pipeline = {
       revoluzen_flow_version: APP_VERSION,
       format_version: 2,
@@ -189,11 +193,8 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
           params: n.data.params || {},
           position: { x: n.position.x, y: n.position.y },
         })),
-        connections: edges.map((e) => ({
-          from_step: e.source,
-          to_step: e.target,
-          condition: (e.data as any)?.condition || 'completion',
-        })),
+        connections: edges.map(edgeToConnection),
+        ...(areas.length ? { areas } : {}),
       },
     };
     const blob = new Blob([JSON.stringify(pipeline, null, 2)], { type: 'application/json' });
@@ -361,6 +362,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
             name,
             steps: remappedSteps,
             connections,
+            areas: pipeline?.areas,
             parameters,
             metadata: pipeline?.metadata || {},
           },
@@ -509,11 +511,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
       params: (n.data as any)?.params || {},
       position: n.position || { x: 0, y: 0 },
     }));
-    const connections = edges.map((e: any) => ({
-      from_step: e.source,
-      to_step: e.target,
-      ...(e.data?.condition ? { condition: e.data.condition } : {}),
-    }));
+    const connections = edges.map(edgeToConnection);
     let existingNames: string[] = [];
     try {
       const list = await api.listUserTemplates();
@@ -526,6 +524,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
       pipelineName: workflowName || 'My template',
       steps,
       connections,
+      areas: useWorkflowStore.getState().areas,
       existingNames,
     });
   };
@@ -843,10 +842,12 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
             <button
               onClick={() => {
                 if (navigator.clipboard) {
+                  const { areas } = useWorkflowStore.getState();
                   const pipeline = JSON.stringify({
                     name: workflowName, version,
                     steps: nodes.map((n) => ({ id: n.id, type: n.data.stepType, label: n.data.label, params: n.data.params || {}, position: n.position })),
-                    connections: edges.map((e) => ({ from_step: e.source, to_step: e.target, condition: (e.data as any)?.condition || 'completion' })),
+                    connections: edges.map(edgeToConnection),
+                    ...(areas.length ? { areas } : {}),
                   });
                   navigator.clipboard.writeText(pipeline);
                   toast.info('Copied to clipboard');
@@ -1220,6 +1221,7 @@ export default function Toolbar({ tier = 'free', environment = 'dev' }: { tier?:
         pipelineName={saveTplState.pipelineName}
         steps={saveTplState.steps}
         connections={saveTplState.connections}
+        areas={saveTplState.areas}
         existingNames={saveTplState.existingNames}
         onClose={() => setSaveTplState((s) => ({ ...s, open: false }))}
         onSaved={() => { /* gallery refreshes on next visit */ }}

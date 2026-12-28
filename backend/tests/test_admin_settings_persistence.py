@@ -8,7 +8,7 @@ same-request read-back saw it (read-your-own-writes), which made it *look*
 like it worked, but the change was invisible to other worker threads and was
 rolled back on process restart.
 
-The Copilot web-access toggle was the reported symptom: ``PUT
+Flow Assistant web-access toggle was the reported symptom: ``PUT
 /api/ai/web-access {provider:''}`` returned the new value from ``_current()``,
 yet after a uvicorn restart the DB still held the old provider — and because
 ``register_initial_tools()`` reads ``web_access_enabled()`` per request, the

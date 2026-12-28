@@ -139,6 +139,25 @@ The canvas is where you assemble the pipeline.
 - Click and drag from the **output port** (right side / bottom of a node) to the **input port** (left side / top of the next node).
 - Edges show the column count at their midpoint once the upstream node has sample data.
 - You cannot connect a node to itself or create cycles. The validator refuses.
+- Select a link and click its label to choose when the next step runs:
+
+| Label | When the next step runs | What it gets |
+|---|---|---|
+| **On Success** (every new link) | The step before it worked | Its rows |
+| **On Failure** | The step before it failed | One row about the failure: `step`, `step_id`, `error`, `error_type`, `pipeline`, `run_id`, `failed_at` |
+| **Always** | Either way | The rows, or the row about the failure |
+
+A run with a failed step still ends as **failed**, so alerts go out. After the failure, only the steps on an On Failure or
+Always path run. A destination behind an Always link is skipped when the step before it failed, so an error message never
+replaces your data. To keep a log of errors, connect a destination with an On Failure link.
+
+**Test Node** shows an example of the error row for a step behind an On Failure link, because nothing has failed.
+
+### Sticky notes
+
+Click **Add Sticky Note** in the canvas toolbar and type. Drag the note to move it, use its corners to change its size, and double-click it to change the text. Click it to choose a colour or remove it.
+
+Notes are saved with the pipeline and stay through versions, copies, templates, export and import. A run never reads them. **Auto-Layout** keeps a note beside the step closest to it.
 
 ### 4.3 The ghost node (AI-assisted)
 
@@ -526,7 +545,7 @@ Versions are **immutable**: a name is the only thing that can change on one, and
 
 Publishing makes one version **live**. From then until the next publish, schedules, endpoints, backfills and pipelines that run this one as a step all use exactly that version.
 
-- **Saving does not change what is live.** In the Editor, **Save** on a published pipeline makes a draft beside it, and the Pipelines list marks it **Draft changes**. The same goes for any other change, such as one made by the Copilot.
+- **Saving does not change what is live.** In the Editor, **Save** on a published pipeline makes a draft beside it, and the Pipelines list marks it **Draft changes**. The same goes for any other change, such as one made by Flow Assistant.
 - **Run** in the Editor, Test Node and Sample use what is on the canvas. **Run** on the Pipelines page uses what is live.
 - **Publish changes** tests the draft on a sample and puts it live. **Discard draft** goes back to what is live, and the draft stays in Versions.
 - Renaming a pipeline, moving it, editing its README or switching it off changes no step, so none of those make a draft.
@@ -612,7 +631,7 @@ Revoluzen Flow Enterprise adds production governance on top of the OSS lifecycle
 | **Activate/Deactivate** | In PROD, a request goes to an approver. In DEV, and on the free edition, a row's ⋯ menu switches it directly: while paused, schedules are skipped and endpoints answer 423, and it can still be run by hand |
 | **Audit log** | Every approval, deploy, rollback, activate event is persisted with retention controls |
 
-[Learn more about Revoluzen Flow Enterprise →](https://revoluzen.io/flow#revoluzen-flow-plus)
+[Learn more about Revoluzen Flow Enterprise →](https://revoluzen.io/products/flow-enterprise)
 
 ---
 

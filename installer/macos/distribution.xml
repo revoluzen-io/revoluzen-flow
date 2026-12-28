@@ -36,5 +36,8 @@
     <pkg-ref id="com.revoluzen.flow"/>
   </choice>
 
-  <pkg-ref id="com.revoluzen.flow" version="1.0.0" onConclusion="none">RevoluzenFlow-component.pkg</pkg-ref>
+  <!-- No version attribute: it is optional, productbuild takes it from the
+       component pkg (build.sh passes pyproject.toml's version to pkgbuild),
+       and a literal here sat at 1.0.0 after the app moved on. -->
+  <pkg-ref id="com.revoluzen.flow" onConclusion="none">RevoluzenFlow-component.pkg</pkg-ref>
 </installer-gui-script>

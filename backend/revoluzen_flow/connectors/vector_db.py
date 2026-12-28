@@ -56,7 +56,9 @@ def _embed_texts(texts: list[str], provider: str, model: str, api_key: str) -> l
             from sentence_transformers import SentenceTransformer
         except ImportError as e:
             raise RuntimeError("sentence-transformers missing. pip install sentence-transformers") from e
-        m = SentenceTransformer(model or "all-MiniLM-L6-v2")
+        from revoluzen_flow.connections.runtime import sentence_transformer_kwargs
+        name = model or "all-MiniLM-L6-v2"
+        m = SentenceTransformer(name, **sentence_transformer_kwargs(name))
         return m.encode(texts).tolist()
     raise RuntimeError(f"Unknown embedding provider '{provider}'")
 

@@ -158,7 +158,7 @@ function Detail({ id, onChanged }: { id: string; onChanged: () => void }) {
           onClick={() => askCopilot(`Why is the pipeline "${inc.workflow_name}" failing? Read incident ${inc.id}, tell me what changed since it last worked, and suggest a fix.`)}
           className="px-3 py-1.5 text-sm font-semibold text-white bg-violet-600 hover:bg-violet-700 rounded-lg"
         >
-          Ask the Copilot
+          Ask Flow Assistant
         </button>
         <a href={`#editor/${inc.workflow_id}`} className="px-3 py-1.5 text-sm font-semibold text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50">Open pipeline</a>
         {inc.status === 'open' && (

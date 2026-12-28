@@ -24,7 +24,7 @@ This module reads the catalog and, for each template:
   * runs the pipeline through the same validators the Save and Run paths use,
     where the only thing allowed to be missing is the connection the user picks;
   * checks the wiring: named output ports, parameters a step refers to,
-    the Copilot's mirror of the catalog.
+    Flow Assistant's mirror of the catalog.
 
 ``test_template_steps_run.py`` runs the pipelines on small data.
 ``test_template_data_quality_steps.py`` does the same for Data Quality rules,

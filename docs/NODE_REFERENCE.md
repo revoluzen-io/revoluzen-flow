@@ -132,7 +132,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 **Output.** Whatever the delegated `*_SINK` returns. By convention sinks pass-through (return the same relation) so downstream nodes can chain; the real effect is the write.
 **Variables & parameters.** As Source — `connector_type` resolvable but usually static; substantive fields on the delegated node. Does not read/write `$vars`.
-**Fails when.** `connector_type` empty / not in `DEST_MAP` → `ValueError`. Delegated-node errors propagate.
+**Fails when.** `connector_type` empty / not in `DEST_MAP` → `ValueError`. A database write mode the connection does not have: Snowflake, Redshift and Oracle offer `append` and `truncate`; BigQuery, Databricks and ClickHouse offer `append`. Pre-SQL or Post-SQL with more than one statement. Delegated-node errors propagate.
 
 ### Copy Data — `copy_data`
 **Purpose.** A self-contained Copy Activity: read from a source DB and write to a sink DB (with column mapping, retries, scripts, bulk loading) in one node. Direct analogue of ADF's **Copy activity**.
@@ -158,14 +158,12 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 | mapping_mode | select (`auto`,`explicit`) | No | `auto` | Pass-through vs apply `mappings`. |
 | mappings | schema_map | No | `[]` | `{source,target,type}` → `CAST("source" AS type) AS "target"`. |
 | parallel_copies | number | No | `1` | Declared parallelism. |
-| skip_on_error | boolean | No | `false` | Swallow + log write exceptions. |
 | max_rows | number | No | `0` | Cap copied rows; 0 = unlimited. |
-| log_path | text | No | `""` | Path for skipped-row logging. |
 | enable_staging | boolean | No | `false` | Enables the bulk-loader path. |
 
 **Output.** Returns the relation it wrote (or the input in pass-through mode). Side effects: rows written to the sink; optional pre/post SQL on the sink connection.
 **Variables & parameters.** All text/sql fields resolved for `${param.x}` / `{{ }}` before execute. Does not read/write `$vars`.
-**Fails when.** kind=query but `source_query` empty; kind=table but `source_table` empty; a connection id not found; no source connection AND no upstream input; `sink_table` empty when writing; upsert/merge on the bulk path with no `key_columns`; a non-`BulkLoaderNotAvailable` bulk failure. Write errors propagate unless `skip_on_error`.
+**Fails when.** kind=query but `source_query` empty; kind=table but `source_table` empty; a connection id not found; no source connection AND no upstream input; `sink_table` empty when writing; upsert/merge with no `key_columns`, or with empty or repeated keys; a mapping that reads a column the source does not have; a pre- or post-copy script on a connection that can't run one; any write error. `skip_on_error` in older pipelines is ignored.
 
 ### Managed Table Source — `local_table_source`
 **Purpose.** Reads a managed workspace Parquet table addressed by `schema.name` (not a raw path) — Revoluzen Flow's internal datastore reader.
@@ -351,7 +349,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 ### Reconcile — `reconcile`
 **Purpose.** Compare the data with the system of record before it is written: the row count, the totals of chosen columns, and the keys on each side. A pipeline can keep every row rule and still be wrong the way the business means it (2,480 orders against the ERP's 2,500); this catches that inside the run, so a mismatch stops the write instead of being found at month end.
-**Design.** The reference is a second wired input (`reference: input`; `reference_step` pins which input, else the second) or one read-only `SELECT`/`WITH` statement against a saved connection (`reference: query`, run through `_run_connection_sql`; a statement with `;` or any other verb is refused before it reaches the connection). Query rows are loaded into a temp table, whole-number columns as `BIGINT`, other numbers as `DOUBLE`, the rest as text; with no rows, the compared columns are created empty so "0 rows in the reference" is a finding. Checks: `COUNT(*)` on both sides; `SUM(col)` for each of `sum_columns`; for `key_columns`, `SELECT DISTINCT keys ... EXCEPT ...` both ways (keys the reference has that the data lacks, and the reverse), compared as written when both sides are whole numbers, as numbers when both are numeric, else as text. Row count and totals pass within `tolerance_pct` of the reference; totals involving floating-point numbers get a 1e-9 relative allowance, because a parallel sum of the same numbers can differ in the last digits. Key checks are exact. A mismatch raises (`on_mismatch: fail`) with counts and totals only, never row values (run errors reach the Copilot, which works from names only), or logs and carries on (`warn`).
+**Design.** The reference is a second wired input (`reference: input`; `reference_step` pins which input, else the second) or one read-only `SELECT`/`WITH` statement against a saved connection (`reference: query`, run through `_run_connection_sql`; a statement with `;` or any other verb is refused before it reaches the connection). Query rows are loaded into a temp table, whole-number columns as `BIGINT`, other numbers as `DOUBLE`, the rest as text; with no rows, the compared columns are created empty so "0 rows in the reference" is a finding. Checks: `COUNT(*)` on both sides; `SUM(col)` for each of `sum_columns`; for `key_columns`, `SELECT DISTINCT keys ... EXCEPT ...` both ways (keys the reference has that the data lacks, and the reverse), compared as written when both sides are whole numbers, as numbers when both are numeric, else as text. Row count and totals pass within `tolerance_pct` of the reference; totals involving floating-point numbers get a 1e-9 relative allowance, because a parallel sum of the same numbers can differ in the last digits. Key checks are exact. A mismatch raises (`on_mismatch: fail`) with counts and totals only, never row values (run errors reach Flow Assistant, which works from names only), or logs and carries on (`warn`).
 **Inputs.** One or two: the data, and the reference when it is not a query.
 **Input fields.**
 
@@ -443,7 +441,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 **Purpose.** Combine two datasets by matching key column(s), with full enterprise join-type support. ADF Join / n8n Merge (by-key).
 **Design.** Registers the two inputs as views `__join_left` / `__join_right`. The ON clause follows `key_mode`: `same_key` → `__join_left."k" = __join_right."k"` AND-joined; `mapped_keys` → one `__join_left."left" <op> __join_right."right"` per `key_pairs`; `custom` → `custom_on` verbatim. `FULL` → `FULL OUTER`; `SEMI`/`ANTI` → `WHERE [NOT] EXISTS`. Projection: explicit `select_left`/`select_right` if set; otherwise `_default_projection()` keeps all left columns, collapses `same_key` keys to a single `COALESCE(left,right) AS k` (survives RIGHT/FULL null-left rows), and suffixes any clashing right column with `dup_column_suffix`. `left_input_id` pins the left side (else index 0).
 **Inputs.** Exactly 2 (raises if fewer); left/right by `left_input_id`.
-**Suggest keys.** The config's **Suggest keys** button (and the Copilot's `suggest_join_keys` tool) samples both inputs the way Test Node runs them, in preview with nothing written, and ranks column pairs by the values they share, their names (`customer_id` against `id` on a step named `customers`), types and uniqueness, with the join's shape (many-to-one, many-to-many). A same-name pair applies as `same_key`; a pair whose names differ applies as `mapped_keys` with one key pair. Only names and percentages come back, never sampled values (`intelligence/join_discovery.py`, `POST /api/execute/workflow/ephemeral/step/{step_id}/join-keys`).
+**Suggest keys.** The config's **Suggest keys** button (and Flow Assistant's `suggest_join_keys` tool) samples both inputs the way Test Node runs them, in preview with nothing written, and ranks column pairs by the values they share, their names (`customer_id` against `id` on a step named `customers`), types and uniqueness, with the join's shape (many-to-one, many-to-many). A same-name pair applies as `same_key`; a pair whose names differ applies as `mapped_keys` with one key pair. Only names and percentages come back, never sampled values (`intelligence/join_discovery.py`, `POST /api/execute/workflow/ephemeral/step/{step_id}/join-keys`).
 **Input fields.**
 
 | Field | Type | Required | Default | What it does |
@@ -687,7 +685,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 ### Lookup (Activity) — `lookup_activity`
 **Purpose.** The orchestration-layer Lookup (ADF "Lookup activity"): read reference row(s) into a named variable for control flow (watermarks, config lookups, row-count gates). Distinct from the Combine **Lookup** transformation. *(Note: an ADF-exact connection+query mode is planned — today it reads its wired upstream relation.)*
-**Design.** Requires one input. Builds `SELECT * FROM {view} [WHERE {filter}] [ORDER BY {order_by}] LIMIT {1 if first_row_only else max_rows}`, materializes into a per-step temp table (stable, preserves types). Writes `ctx.vars[output_var] = {firstRow, rows, count, isEmpty}` and also returns the rows.
+**Design.** Requires one input. Builds `SELECT * FROM {view} [WHERE {filter}] [ORDER BY {order_by}]`, keeps one row or up to `max_rows`, materializes into a per-step temp table (stable, preserves types). Writes `ctx.vars[output_var] = {firstRow, rows, count, isEmpty}` and also returns the rows.
 **Inputs.** Exactly one — the reference dataset.
 **Input fields.**
 
@@ -697,7 +695,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 | `first_row_only` | boolean | No | `True` | Capture a single row (`LIMIT 1`) vs up to `max_rows`. |
 | `order_by` | text | No | `""` | Which row wins for first-row-only (e.g. `updated_at DESC`). |
 | `filter` | expression | No | `""` | Optional WHERE over the reference data. |
-| `max_rows` | number | No | `5000` | Cap on rows captured into `.rows`. |
+| `max_rows` | number | No | `5000` | The most rows `.rows` may hold. A full run that finds more fails; a sample keeps this many. |
 | `on_empty` | select (`fail`,`empty`) | No | `fail` | Stop on 0 rows vs continue with `firstRow={}`. |
 
 **Output.** Returns the looked-up rows; **writes** `$vars.<output_var>` = `{firstRow, rows, count, isEmpty}`.
@@ -882,14 +880,14 @@ These nodes perform side effects (HTTP, email/Slack, file ops, SQL, deletes) or 
 
 ### Execute SQL — `execute_sql_task`
 **Purpose.** Run an arbitrary SQL statement (DDL/DML/blocks) against a real DB connection or the in-memory DuckDB engine. ADF Stored Procedure/Script / n8n DB execute.
-**Design.** Empty SQL raises. Optionally renders `{column}` from the **first upstream row**, escaping single quotes (`'`→`''`) — this is string substitution, not parameter binding (review SQL using `{col}` for identifiers). No connection → in-memory DuckDB (`full` → `ctx.conn.sql(sql)`; else `{"affected":-1,"status":"ok"}`). With a connection (Postgres/psycopg2, MySQL/pymysql, SQLite/sqlite3), `full` returns the result set; else `{"affected": rowcount, "status":"ok"}`.
+**Design.** Empty SQL raises. Optionally renders `{column}` from the **first upstream row**, escaped by the connected database's own rules. Text needs quotes around the placeholder (`'{col}'`); without quotes only a number, a list of numbers, or a plain table or column name is taken, and anything else stops the step. No connection → in-memory DuckDB (`full` → `ctx.conn.sql(sql)`; else `{"affected":-1,"status":"ok"}`). With a connection (Postgres/psycopg2, MySQL/pymysql, SQLite/sqlite3), `full` returns the result set; else `{"affected": rowcount, "status":"ok"}`.
 **Inputs.** 0 or 1 (the first row fills `{column}` placeholders).
 **Input fields.**
 
 | Field | Type | Required | Default | What it does |
 |---|---|---|---|---|
 | connection_id | connection | No | "" | Target connection; empty = in-memory DuckDB. |
-| sql | code (sql) | Yes | "" | Statement; `{column}` placeholders from the first row (single-quote-escaped). |
+| sql | code (sql) | Yes | "" | Statement; `{column}` placeholders from the first row; put quotes around one that holds text. |
 | return_mode | select (rowcount/full) | No | rowcount | Affected-row summary vs result set. |
 | timeout | number | No | 60 | Connection/statement timeout. |
 
@@ -974,7 +972,7 @@ Surfaced while documenting from code, then triaged 2026-06-15 (each claim re-ver
 - ✅ **Slack / Teams** — now runs the SSRF `check_url` guard (raises on loopback/private/metadata hosts), matching HTTP Request.
 - ✅ **Switch / Conditional Split (+ retired `switch_case`)** — user-supplied labels/case values are now SQL-escaped (`'`→`''`, identifiers `"`→`""`). (Conditions stay raw SQL by design — author-only, never row data.)
 - ⚠️ **Code / Script** is explicitly **not a sandbox** — runs in-process via `exec`; `pd`/`np` still expose host I/O; a timed-out script keeps running on an un-killed daemon thread. Disable with `REVOLUZEN_FLOW_DISABLE_CODE_SCRIPT=1`. (Open — real sandbox is a separate Plus item.)
-- ⚠️ **Execute SQL** uses single-quote-escaped `{column}` substitution, not true parameter binding (documented caveat; author-only SQL).
+- ⚠️ **Execute SQL** puts `{column}` values into the SQL text, escaped or refused by where they stand; it is not true parameter binding.
 
 **Declared-but-unused params:**
 - ✅ **Execute Pipeline** — `wait_for_completion` removed (it always runs synchronously).

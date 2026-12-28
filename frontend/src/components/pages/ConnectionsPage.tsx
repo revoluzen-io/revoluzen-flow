@@ -1,5 +1,6 @@
 ﻿import { useState, useEffect } from 'react';
 import { api } from '../../api/client';
+import { openHelpDoc } from '../../lib/openHelpDoc';
 import { takeApiConnection } from '../../utils/apiExplorerDraft';
 import { toast } from '../Toast';
 import ReadOnlyBanner from '../../auth/ReadOnlyBanner';
@@ -579,6 +580,14 @@ export const CONNECTION_FIELDS: Record<string, ConnField[]> = {
     { key: 'username', label: 'Username', type: 'text', placeholder: 'admin', required: true },
     { key: 'password', label: 'Password', type: 'password', placeholder: '', required: true },
     { key: 'ssl', label: 'Use SSL', type: 'checkbox', placeholder: '', defaultValue: 'true' },
+    // For Copy Data with staging, and merge: the rows go through an S3 bucket
+    // (backend engine/bulk_load/dialects/redshift.py).
+    { key: 'staging_bucket', label: 'S3 Staging Bucket', type: 'text', placeholder: 'my-staging-bucket', hint: 'Only for merge, and for Copy Data with staging. It must be in the same AWS region as the cluster.' },
+    { key: 'staging_prefix', label: 'S3 Staging Folder', type: 'text', placeholder: 'revoluzen_flow_bulk/' },
+    { key: 'iam_role_arn', label: 'IAM Role ARN', type: 'text', placeholder: 'arn:aws:iam::123456789012:role/redshift-load', hint: 'Needed with a staging bucket. Redshift reads the bucket with this role, so attach the role to the cluster.' },
+    { key: 'region', label: 'AWS Region', type: 'text', placeholder: 'us-east-1', hint: 'The region of the staging bucket.' },
+    { key: 'aws_access_key_id', label: 'AWS Access Key ID', type: 'text', placeholder: 'AKIA...', hint: 'Flow uses this key to put files in the bucket. Empty: the AWS sign-in of the computer Flow runs on.' },
+    { key: 'aws_secret_access_key', label: 'AWS Secret Access Key', type: 'password', placeholder: '' },
   ],
   databricks: [
     { key: 'host', label: 'Workspace URL', type: 'text', placeholder: 'adb-1234567890.1.azuredatabricks.net', required: true, hint: 'Without https:// prefix' },
@@ -2300,13 +2309,12 @@ export default function ConnectionsPage({ projectId, projectName: activeProjectN
               ] : undefined}
               hint={(
                 <>
-                  Postgres · MySQL · S3 · HTTP API · CSV / Parquet on disk · and 30+ more.{' '}
-                  Don't see yours? <a
-                    href="https://github.com/revoluzen-io/revoluzen-flow/blob/main/docs/extend/build-a-connector.md"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                  Databases, warehouses, cloud storage, business applications and any HTTP API.{' '}
+                  Don't see yours? <button
+                    type="button"
+                    onClick={() => openHelpDoc('extend/build-a-connector.md')}
                     className="text-indigo-600 hover:underline"
-                  >Build it in 30 min</a>.
+                  >How to build a connector</button>.
                 </>
               )}
             />
@@ -3575,7 +3583,7 @@ export default function ConnectionsPage({ projectId, projectName: activeProjectN
                         <div className="text-sm font-bold text-slate-800">Identity & Tags</div>
                         <div className="text-xs text-slate-500">Name it, then save. Testing first is recommended, not required.</div>
                       </div>
-                      {!testedReady && <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-1" title="You can save without testing \u2014 the connection is listed as Untested until a test passes.">Untested</span>}
+                      {!testedReady && <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-1" title="You can save without testing — the connection is listed as Untested until a test passes.">Untested</span>}
                     </div>
                     <div>
                       <label className="text-sm font-semibold text-slate-700 block mb-1.5">Connection Name *</label>

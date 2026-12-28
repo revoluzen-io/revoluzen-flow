@@ -61,15 +61,17 @@ class _CloudStorageBase(BaseNode):
             return
         # LOAD first: under the SQL sandbox (security/sql_sandbox.py) the
         # extension is preloaded before the connection is locked, and INSTALL
-        # is refused afterwards. Only install when it is genuinely missing.
+        # is refused afterwards. Only install when it is genuinely missing,
+        # and never when air-gapped (INSTALL downloads from duckdb.org).
+        from revoluzen_flow.connections.runtime import AirGappedError, ensure_duckdb_extension
         try:
-            conn.execute(f"LOAD {ext}")
-            return
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            conn.execute(f"INSTALL {ext}")
-            conn.execute(f"LOAD {ext}")
+            ensure_duckdb_extension(conn, ext)
+        except AirGappedError as exc:
+            raise RuntimeError(
+                f"{self.display_name}: the DuckDB '{ext}' extension is not installed. "
+                f"{exc} Use the Docker image, which ships it, or copy the "
+                f"extension into ~/.duckdb/extensions on this machine."
+            ) from exc
         except Exception as exc:
             raise RuntimeError(
                 f"{self.display_name}: cannot load DuckDB '{ext}' extension. "

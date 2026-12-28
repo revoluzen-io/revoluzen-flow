@@ -72,6 +72,15 @@ async def update_check() -> dict:
     """
     import httpx
 
+    from revoluzen_flow.connections.runtime import AIR_GAPPED_STATUS, air_gap_blocks
+
+    if air_gap_blocks("update check (api.github.com)"):
+        # Same shape as the offline answer, so the banner stays silent and
+        # Help & Feedback shows "Couldn't check for updates (offline)".
+        return {"checked": False, "offline": True, "air_gapped": True,
+                "reason": AIR_GAPPED_STATUS, "current": app_meta.VERSION,
+                "releases_url": app_meta.releases_url()}
+
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
             resp = await client.get(

@@ -126,10 +126,10 @@ export default function HeroPromptCard() {
               <path d="M21 16h-4" />
               <path d="M11 3H9" />
             </svg>
-            <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">Copilot builder</span>
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">Flow Assistant builder</span>
           </div>
           <h2 className="text-2xl font-bold text-slate-800 mb-1">Describe your pipeline</h2>
-          <p className="text-sm text-slate-500">Tell Revoluzen Flow what you want in plain English. The Copilot drafts it; you review and apply.</p>
+          <p className="text-sm text-slate-500">Tell Revoluzen Flow what you want in plain English. Flow Assistant drafts it; you review and apply.</p>
         </div>
 
         {/* Prompt textarea — `overflow-hidden` keeps the rounded corners
@@ -259,7 +259,7 @@ export default function HeroPromptCard() {
 
         {/* Footer hint */}
         <div className="mt-5 text-center text-xs text-slate-500">
-          Drafts are previewed before anything is saved · the Copilot never modifies your canvas without confirmation
+          Drafts are previewed before anything is saved · Flow Assistant never modifies your canvas without confirmation
         </div>
       </div>
     </div>

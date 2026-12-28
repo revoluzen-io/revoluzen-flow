@@ -1,4 +1,4 @@
-"""Copilot roles: Discover, Build, Test and Operate, switched per workspace."""
+"""Flow Assistant roles: Discover, Build, Test and Operate, switched per workspace."""
 
 from __future__ import annotations
 

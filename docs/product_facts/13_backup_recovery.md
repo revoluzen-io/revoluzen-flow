@@ -11,8 +11,17 @@ Per `edition-matrix.md` line 73, backup capabilities split as follows.
 **Where to find it:** Settings → Backup → "Create backup now". Pick destination (local filesystem, S3, Azure, GCS). Authentication via the regular Credentials page (S3 needs an `s3` credential type, etc.).
 
 **What gets backed up:**
-- The SQLite database (`revoluzen_flow.db`) — pipelines, projects, schedules, alerts, connections, credentials (encrypted ciphertext), endpoints and API keys from the Triggers page (a key is stored only as a hash), executions, audit log, RAG index
-- The `data/` directory — Parquet checkpoints, eval results, staging files
+- The SQLite database (`revoluzen_flow.db`) — pipelines, projects, schedules, alerts, connections, credentials (encrypted ciphertext), endpoints and API keys from the Triggers page (a key is stored only as a hash), executions, audit log, RAG index. "Create backup now" (`POST /api/backup/create`) copies this database only.
+- The `data/` directory — Parquet checkpoints, eval results, staging files. Only the CLI command `revoluzen backup` includes it, as a `.tar.gz` alongside a consistent copy of the database.
+
+**What a restore from the backup list does** (`POST /api/backup/restore`, admin only):
+- It runs as one transaction. If any row cannot be written, everything is rolled back, the live data is unchanged, and the API answers 409.
+- Every table that exists in both the backup and this install is emptied and refilled from the backup, including tables that were empty in the backup.
+- Tables added by a later version, which the backup does not have, are left alone. Tables or columns from the backup that this version does not have are skipped and listed in the response.
+- The schema version stays at this install's version. A backup made by a newer version is refused; upgrade first.
+- Uploads, outputs and other files in `data/` are not touched. To roll those back too, use `revoluzen restore` with a CLI tarball.
+- Restart Revoluzen Flow afterwards so services that loaded data at startup pick up the restored data.
+- Use "Preview" first: it lists each table in the backup with its row count and the backup's schema version.
 
 **What does NOT get backed up automatically:**
 - The master encryption key (`~/.revoluzen-flow/secret.key`) — backup separately

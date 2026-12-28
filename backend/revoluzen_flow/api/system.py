@@ -118,7 +118,7 @@ async def _check_ollama() -> dict[str, Any]:
             "status": "missing",
             "detail": f"Not reachable at {base} — install + run Ollama or pick a cloud provider",
             "required": False,
-            "blocks": ["AI Copilot in local-only mode"],
+            "blocks": ["Flow Assistant in local-only mode"],
         }
 
 

@@ -8,6 +8,7 @@ repair path can change are here. Each line was checked against the node's code.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from typing import Any
 
 STEP_PARAMS: dict[str, str] = {
     "join": (
@@ -26,8 +27,20 @@ STEP_PARAMS: dict[str, str] = {
     ),
     "deduplicate": "key is the list of columns that identify a row.",
     "derived_column": "columns is a list of {\"name\", \"expression\"}, where expression is SQL over the input columns.",
-    "rename": "mappings is an object of {\"old_name\": \"new_name\"}. Only the columns listed are kept, so list every column to keep.",
+    "rename": (
+        "mappings is an object of {\"old_name\": \"new_name\"}. keep_unmapped true keeps the columns that are "
+        "not in mappings. Without it they are dropped."
+    ),
 }
+
+
+def with_ai_defaults(kind: str, params: dict[str, Any]) -> dict[str, Any]:
+    """Settings for a step AI adds. A Rename a person saved drops the columns
+    it does not list, and nobody sees that happen in a draft, so a Rename from
+    AI keeps them unless it says otherwise."""
+    if kind == "rename":
+        return {"keep_unmapped": True, **params}
+    return params
 
 
 def guide_for(kinds: Iterable[str]) -> dict[str, str]:

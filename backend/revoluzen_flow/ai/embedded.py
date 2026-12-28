@@ -408,7 +408,7 @@ def _fill_rename(col_names):
         # No dirty names — just show an example
         mappings[col_names[0]] = col_names[0]
     return {
-        "params": {"mappings": mappings},
+        "params": {"mappings": mappings, "keep_unmapped": True},
         "explanation": "Standardize column names to lowercase_snake_case" if mappings else "No column renames needed"
     }
 
@@ -542,8 +542,8 @@ def _fill_conditional_split(numeric_cols, string_cols, nullable_cols):
 
 def _fill_db_sink(col_names):
     return {
-        "params": {"table_name": "target_table", "write_mode": "append", "connection_string": ""},
-        "explanation": "Write to database table — configure connection string and table name"
+        "params": {"connection_id": "", "table": "target_table", "mode": "append"},
+        "explanation": "Write to database table — pick a connection and table name"
     }
 
 

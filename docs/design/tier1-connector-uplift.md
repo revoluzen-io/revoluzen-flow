@@ -27,7 +27,7 @@ Each connector takes ~5-6 hours of focused work to move from depth-2 to depth-5:
 3. **Fixtures** (~1 hr) — record 5 fixture types: happy_path, empty, auth_error, rate_limit, schema_drift
 4. **Tests** (~1 hr) — pytest module that exercises all 5 fixtures offline
 5. **Validation pass** (~30 min) — run F0.1 validator + measure depth_score (must be 5)
-6. **Docs** (~30 min) — connector page on revoluzen.io/connectors/<type>
+6. **Docs** (~30 min) — connector entry on revoluzen.io/integrations
 
 ## Sequencing
 

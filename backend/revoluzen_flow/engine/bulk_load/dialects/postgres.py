@@ -64,6 +64,78 @@ def _qualified_table(schema_name: str, table: str) -> str:
     return f"{_quote_ident(schema_name)}.{_quote_ident(table)}"
 
 
+#: How NULL is written in the CSV sent to COPY.
+_NULL = "__revoluzen_flow_null__"
+
+
+def _col_defs(columns: list[str], types: list[str]) -> str:
+    """Column definitions of the table that 'create' makes, with the types of
+    the step's input. All of them were text before 2026-12-23."""
+    from revoluzen_flow.nodes.activities import DbSinkNode
+
+    return ", ".join(f"{_quote_ident(c)} {DbSinkNode._map_type(t, 'postgresql')}" for c, t in zip(columns, types))
+
+
+def _make_if_missing(cur, target_qual: str, columns: list[str], types: list[str], key: list[str]) -> None:
+    """Make the target table if it does not exist, as a write without staging
+    does (2026-12-23). A merge needs a unique index on its key, so there the key
+    becomes the primary key. An existing table is only looked up: PostgreSQL
+    refuses even CREATE TABLE IF NOT EXISTS to a user who may only write to it."""
+    from revoluzen_flow.nodes.activities import _make_missing_postgresql_table
+
+    primary = f", PRIMARY KEY ({', '.join(_quote_ident(k) for k in key)})" if key else ""
+    _make_missing_postgresql_table(cur, target_qual, _col_defs(columns, types) + primary)
+
+
+def _stage_col_defs(cur, target_qual: str, columns: list[str], types: list[str]) -> str:
+    """Column definitions of a merge's staging table.
+
+    Every column was text before 2026-12-23, and PostgreSQL does not move text
+    on into a number or date column, so such a merge always failed. A column
+    now has the type of the step's input. One that comes as text gets the type
+    it has in the target, so that COPY reads the text just as it does when it
+    loads the target itself.
+    """
+    from revoluzen_flow.nodes.activities import DbSinkNode
+
+    mapped = [DbSinkNode._map_type(t, "postgresql") for t in types]
+    if "TEXT" in mapped:
+        cur.execute("SELECT attname, format_type(atttypid, atttypmod) FROM pg_attribute "
+                    "WHERE attrelid = %s::regclass AND attnum > 0 AND NOT attisdropped", (target_qual,))
+        held = dict(cur.fetchall())
+        mapped = [held.get(c, m) if m == "TEXT" else m for c, m in zip(columns, mapped)]
+    return ", ".join(f"{_quote_ident(c)} {m}" for c, m in zip(columns, mapped))
+
+
+def _update_rows_that_are_there(cur, target_qual: str, columns: list[str], staging: str, key: list[str]) -> str:
+    """For a merge whose input lacks some of the table's columns: update the
+    rows that are there, and return the staging table with the rows to insert.
+
+    INSERT ... ON CONFLICT checks NOT NULL on the row it would insert before it
+    looks for the one that is there, so a required column that is not in the
+    input refused every row (2026-12-25)."""
+    fitted = f"{staging}_fitted"
+    cols = ", ".join(_quote_ident(c) for c in columns)
+    keys = ", ".join(_quote_ident(k) for k in key)
+    # The keys are compared in the table's own types, changed as an INSERT
+    # changes them: a number does not compare with text, and 1.499 is 1.50 in a
+    # column with two decimals.
+    cur.execute(f"CREATE TEMP TABLE {fitted} ON COMMIT DROP AS SELECT {cols} FROM {target_qual} WITH NO DATA")
+    cur.execute(f"INSERT INTO {fitted} ({cols}) SELECT {cols} FROM {staging}")
+    filled = " AND ".join(f"{_quote_ident(k)} IS NOT NULL" for k in key)
+    cur.execute(f"SELECT 1 FROM {fitted} WHERE {filled} GROUP BY {keys} HAVING count(*) > 1 LIMIT 1")
+    if cur.fetchone():
+        # ON CONFLICT refuses this too. UPDATE would pick one of the rows.
+        raise ValueError(f"PostgreSQL merge: the keys {key} are not unique in this input, compared as {target_qual} "
+                         "holds them. Remove the duplicates before the write.")
+    match = " AND ".join(f"t.{_quote_ident(k)} = s.{_quote_ident(k)}" for k in key)
+    sets = ", ".join(f"{_quote_ident(c)} = s.{_quote_ident(c)}" for c in columns if c not in key)
+    if sets:
+        cur.execute(f"UPDATE {target_qual} AS t SET {sets} FROM {fitted} AS s WHERE {match}")
+    cur.execute(f"DELETE FROM {fitted} AS s USING {target_qual} AS t WHERE {match}")
+    return fitted
+
+
 class PostgresBulkLoader:
     """psycopg2/psycopg COPY FROM STDIN bulk loader.
 
@@ -71,7 +143,8 @@ class PostgresBulkLoader:
       1. Load all rows into a per-call temp table (`pg_temp.<staging>`)
          via COPY FROM STDIN.
       2. INSERT … SELECT … ON CONFLICT DO UPDATE from the temp table
-         to the target.
+         to the target. When the input lacks some of the table's columns,
+         the rows that are there are updated first.
       3. (No DROP needed — pg_temp is auto-cleaned on session close.)
 
     For 'create' / 'append' / 'truncate' modes, the COPY targets the
@@ -105,6 +178,20 @@ class PostgresBulkLoader:
             connect_timeout=int(config.get("connect_timeout", 10)),
         )
 
+    @staticmethod
+    def _target(conn, request: BulkLoadRequest) -> str:
+        """The target table. A name without a schema belongs in the connection's
+        own schema, where a write without staging puts it. Only a table that is
+        in public and not there is used in public, as earlier versions did."""
+        target = _qualified_table(request.schema_name or "public", request.table)
+        own = str(request.config.get("schema") or "").split(",")[0].strip().strip('"')
+        if request.schema_name or "." in request.table or not own:
+            return target
+        cur = conn.cursor()
+        in_own = _qualified_table(own, request.table)
+        cur.execute("SELECT to_regclass(%s) IS NULL AND to_regclass(%s) IS NOT NULL", (in_own, target))
+        return target if cur.fetchone()[0] else in_own
+
     # ── Row materialisation ──────────────────────────────────────────
 
     def _materialize_rows(
@@ -121,8 +208,8 @@ class PostgresBulkLoader:
         # DuckDBPyRelation supports `.fetchall()` to materialize rows. For very
         # large tables this is bounded by the pipeline's memory budget; the
         # planned chunked-staging path (for >1M rows) lives in a follow-up.
-        rows = rel.fetchall()
-        return columns, rows
+        from revoluzen_flow.nodes._zoned_times import fetch_rows
+        return columns, fetch_rows(rel, request.duckdb_conn)
 
     # ── COPY helper ──────────────────────────────────────────────────
 
@@ -136,15 +223,23 @@ class PostgresBulkLoader:
         """Stream `rows` into `target_qual` via COPY FROM STDIN (CSV format)."""
         if not rows:
             return
-        # Build CSV in memory. csv.writer handles quoting + None→empty
-        # via setting quoting=csv.QUOTE_MINIMAL and translating None→''.
+        # Build CSV in memory. NULL has a marker of its own: written as an empty
+        # field, it made every empty text NULL as well (2026-12-23). In a column
+        # that holds no text, such as a number, empty text still becomes NULL.
+        blank = {i for row in rows for i, v in enumerate(row) if v == ""}
+        if blank:
+            cur.execute("SELECT a.attname FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid "
+                        "WHERE a.attrelid = %s::regclass AND a.attnum > 0 AND t.typcategory = 'S'", (target_qual,))
+            holds_text = {name for (name,) in cur.fetchall()}
+            blank = {i for i in blank if columns[i] not in holds_text}
         buf = io.StringIO()
         writer = csv.writer(buf, quoting=csv.QUOTE_MINIMAL, lineterminator="\n")
         for row in rows:
-            writer.writerow(["" if v is None else v for v in row])
+            writer.writerow([_NULL if v is None or (i in blank and v == "") else "\\x" + bytes(v).hex()
+                             if isinstance(v, (bytes, bytearray)) else v for i, v in enumerate(row)])
         buf.seek(0)
         col_list = ", ".join(_quote_ident(c) for c in columns)
-        sql = f"COPY {target_qual} ({col_list}) FROM STDIN WITH (FORMAT CSV, NULL '')"
+        sql = f"COPY {target_qual} ({col_list}) FROM STDIN WITH (FORMAT CSV, NULL '{_NULL}')"
 
         # psycopg2: cur.copy_expert(sql, file). psycopg v3: cur.copy(sql) + write.
         if hasattr(cur, "copy_expert"):  # psycopg2
@@ -155,15 +250,11 @@ class PostgresBulkLoader:
 
     # ── Mode handlers ────────────────────────────────────────────────
 
-    def _do_create(self, conn, target_qual: str, columns: list[str], rows: list[tuple]) -> int:
+    def _do_create(self, conn, target_qual: str, columns: list[str], rows: list[tuple], types: list[str]) -> int:
         cur = conn.cursor()
         try:
-            # Drop & recreate. Types default to text — caller is expected to
-            # have created the target with the right schema for typed columns;
-            # we surface this in the warnings on the result.
             cur.execute(f"DROP TABLE IF EXISTS {target_qual}")
-            col_defs = ", ".join(f"{_quote_ident(c)} text" for c in columns)
-            cur.execute(f"CREATE TABLE {target_qual} ({col_defs})")
+            cur.execute(f"CREATE TABLE {target_qual} ({_col_defs(columns, types)})")
             self._copy_into(cur, target_qual, columns, rows)
             conn.commit()
             return len(rows)
@@ -171,9 +262,10 @@ class PostgresBulkLoader:
             conn.rollback()
             raise
 
-    def _do_append(self, conn, target_qual: str, columns: list[str], rows: list[tuple]) -> int:
+    def _do_append(self, conn, target_qual: str, columns: list[str], rows: list[tuple], types: list[str]) -> int:
         cur = conn.cursor()
         try:
+            _make_if_missing(cur, target_qual, columns, types, [])
             self._copy_into(cur, target_qual, columns, rows)
             conn.commit()
             return len(rows)
@@ -194,7 +286,7 @@ class PostgresBulkLoader:
 
     def _do_merge(
         self, conn, target_qual: str, columns: list[str],
-        rows: list[tuple], primary_key: list[str],
+        rows: list[tuple], primary_key: list[str], types: list[str],
     ) -> int:
         """Idempotent upsert via temp staging + ON CONFLICT DO UPDATE.
 
@@ -204,10 +296,15 @@ class PostgresBulkLoader:
         """
         cur = conn.cursor()
         try:
+            _make_if_missing(cur, target_qual, columns, types, primary_key)
             staging = "_revoluzen_flow_bulk_stage"
-            col_defs = ", ".join(f"{_quote_ident(c)} text" for c in columns)
+            col_defs = _stage_col_defs(cur, target_qual, columns, types)
             cur.execute(f"CREATE TEMP TABLE {staging} ({col_defs}) ON COMMIT DROP")
             self._copy_into(cur, staging, columns, rows)
+            cur.execute("SELECT attname FROM pg_attribute WHERE attrelid = %s::regclass AND attnum > 0 "
+                        "AND NOT attisdropped", (target_qual,))
+            if len(cur.fetchall()) > len(columns):
+                staging = _update_rows_that_are_there(cur, target_qual, columns, staging, primary_key)
 
             non_pk_cols = [c for c in columns if c not in primary_key]
             col_list = ", ".join(_quote_ident(c) for c in columns)
@@ -252,28 +349,22 @@ class PostgresBulkLoader:
                 "PostgresBulkLoader.load: relation has no columns"
             )
 
-        target_qual = _qualified_table(request.schema_name, request.table)
         warnings: list[str] = []
 
-        # 'create' mode emits typed-columns-as-text — flag it.
-        if request.mode == "create":
-            warnings.append(
-                "Postgres bulk 'create' mode created columns as text. For "
-                "typed columns, pre-create the table with explicit types and "
-                "use mode='append' or 'truncate'."
-            )
+        types = [str(t) for t in request.relation.types]
 
         conn = self._connect(request.config)
         try:
+            target_qual = self._target(conn, request)
             if request.mode == "create":
-                rows_loaded = self._do_create(conn, target_qual, columns, rows)
+                rows_loaded = self._do_create(conn, target_qual, columns, rows, types)
             elif request.mode == "append":
-                rows_loaded = self._do_append(conn, target_qual, columns, rows)
+                rows_loaded = self._do_append(conn, target_qual, columns, rows, types)
             elif request.mode == "truncate":
                 rows_loaded = self._do_truncate(conn, target_qual, columns, rows)
             elif request.mode == "merge":
                 rows_loaded = self._do_merge(
-                    conn, target_qual, columns, rows, request.primary_key,
+                    conn, target_qual, columns, rows, request.primary_key, types,
                 )
             else:
                 raise ValueError(

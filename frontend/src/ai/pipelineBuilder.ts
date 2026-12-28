@@ -715,11 +715,23 @@ function findNodeType(name: string): { type: string; label: string } | null {
   return null;
 }
 
+const TYPOS = new Map(Object.entries({
+  pls: 'please', plz: 'please', pipline: 'pipeline', pipelin: 'pipeline', pipleine: 'pipeline', piepline: 'pipeline',
+  creat: 'create', bulid: 'build', buid: 'build', fliter: 'filter', filtr: 'filter', fitler: 'filter',
+}));
+const POLITE = /^(?:(?:hey|hi|hello|ok|okay|now|also|and|then|next|please|kindly)\b[\s,]*|(?:can|could|would|will)\s+(?:you|we)\s+(?:please\s+)?|i\s+(?:want|need|would\s+like)\s+(?:you\s+)?to\s+|let'?s\s+)+/i;
+const FILE = /(?:(\w+)\s+)?[\w\-./\\]+\.(?:csv|tsv|json|parquet|xlsx|xls|xml)\b/gi;
+
+/** Does it name a file to read, rather than one to write? */
+function readsAFile(text: string): boolean {
+  return [...text.matchAll(FILE)].some((m) => !/^(to|into|as|called|named|with)$/i.test(m[1] || ''));
+}
+
 /**
  * Detect if message is a pipeline creation request vs a modification vs a question
  */
 export function classifyIntent(text: string): 'create' | 'modify' | 'question' | 'greeting' {
-  const lower = text.toLowerCase().trim();
+  const lower = text.toLowerCase().trim().replace(/\b[a-z]+\b/g, (w) => TYPOS.get(w) ?? w);
 
   // Greetings
   if (/^(hi|hello|hey|howdy|good\s+(morning|afternoon|evening))[\s!.,]*$/i.test(lower)) {
@@ -748,54 +760,77 @@ export function classifyIntent(text: string): 'create' | 'modify' | 'question' |
     return 'create';
   }
 
-  // Questions
-  if (/^(what|how|why|when|where|who|can|does|is|are|do|will|should)\b/i.test(lower)) {
+  // "can you load orders.csv and save it as parquet?" asks for work, so it is
+  // read without the politeness.
+  const asked = lower.replace(POLITE, '').replace(/[?!.\s]+$/, '');
+
+  // Questions, and requests to look at something rather than build it
+  if (/^(what|how|why|when|where|who|which|can|could|would|does|did|is|are|do|will|should)\b/i.test(asked)) {
+    return 'question';
+  }
+  if (/^(show|list|find|search|explain|describe|tell|give|open|run|test|check|debug|diagnose|compare)\b/i.test(asked)) {
     return 'question';
   }
 
-  // Modification — starts with modify verbs
-  if (/^(add|remove|delete|drop|change|set|update|modify|rename)\b/i.test(lower)) {
+  if (/^set\s?up\b/i.test(asked)) return 'create';
+
+  // A schedule, a connection or a whole pipeline is not a step on the canvas
+  if (/^(add|remove|delete|drop|change|set|update|modify|rename)\s+(?:(?:a|an|the|this|that|my|new|another)\s+)*(?:\w+\s+)?(?:schedule|trigger|connection|credential|alert|user|project|folder|parameter|webhook)s?\b/i.test(asked)
+    || /^(remove|delete|drop|rename)\s+(?:(?:the|this|that|my)\s+)*(?:\w+\s+)?(?:pipeline|workflow)s?\b/i.test(asked)) {
+    return 'question';
+  }
+
+  // "Filter orders.csv where amount > 100 and save as parquet"
+  if (/^(filter|sort|dedup\w*|aggregate|group|summari[sz]e|take|keep|clean|convert|count|sum|total|average|transform|validate|split)\b/i.test(asked) && readsAFile(asked)) {
+    return 'create';
+  }
+
+  // Modification — starts with what to do to the rows, columns or steps
+  if (/^(add|insert|include|put|remove|delete|drop|change|set|update|modify|rename|replace|filter|sort|order\s+by|dedup\w*|aggregate|group\s+by|keep|only|exclude|limit|cast|convert)\b/i.test(asked)
+    || /^take\s+(?:the\s+)?(?:first|top|\d)/i.test(asked)
+    || /^join\s+(?:it\s+|this\s+)?(?:with|to)\b/i.test(asked)
+    || (/^(save|write|output|export)\s+(?:(?:it|this|them|the\s+\w+)\s+)?(?:to|as|into|in)\b/i.test(asked) && !/\bfrom\b/i.test(asked))) {
     return 'modify';
   }
 
   // Modification — "I need to add...", "I want to add...", "in the pipeline add...", "can you add...", "after X add Y"
-  if (/\b(need to|want to|please|could you|can you)\s+(add|remove|delete|insert|put|include)\b/i.test(lower)) {
+  if (/\b(need to|want to|please|could you|can you)\s+(add|remove|delete|insert|put|include)\b/i.test(asked)) {
     return 'modify';
   }
-  if (/\b(add|insert|put|include)\s+(?:a\s+)?(?:new\s+)?\w+\s+(?:after|before|between|to)\b/i.test(lower)) {
+  if (/\b(add|insert|put|include)\s+(?:a\s+)?(?:new\s+)?\w+\s+(?:after|before|between|to)\b/i.test(asked)) {
     return 'modify';
   }
-  if (/\b(after|before)\s+(?:the\s+)?\w+\s+(?:add|insert|put|include)\b/i.test(lower)) {
+  if (/\b(after|before)\s+(?:the\s+)?\w+\s+(?:add|insert|put|include)\b/i.test(asked)) {
     return 'modify';
   }
 
   // Creation — moving data says what it wants even without the word "pipeline":
   // "Copy customers from Postgres to Snowflake every night".
-  if (/^(copy|sync|replicate|migrate|mirror|transfer|extract|pull|fetch|export)\b/i.test(lower) && /\b(from|to|into)\b/i.test(lower)) {
+  if (/^(copy|sync|replicate|migrate|mirror|transfer|extract|pull|fetch|export)\b/i.test(asked) && /\b(from|to|into)\b/i.test(asked)) {
     return 'create';
   }
-  if (/^move\b.*\bfrom\b.*\b(to|into)\b/i.test(lower)) {
+  if (/^move\b.*\bfrom\b.*\b(to|into)\b/i.test(asked)) {
     return 'create';
   }
-  if (/^(join|merge|combine)\b/i.test(lower) && /\.(csv|tsv|json|parquet|xlsx|xls|xml)\b/i.test(lower)) {
+  if (/^(join|merge|combine)\b/i.test(asked) && /\.(csv|tsv|json|parquet|xlsx|xls|xml)\b/i.test(asked)) {
     return 'create';
   }
 
   // Creation — anything with pipeline-related verbs (only if it looks like a new pipeline request)
-  if (/\b(load|read|import|ingest)\b/i.test(lower) && /\b(csv|json|parquet|excel|database|api|file)\b/i.test(lower)) {
+  if (/\b(load|read|import|ingest)\b/i.test(asked) && /\b(csv|json|parquet|excel|database|api|file)\b/i.test(asked)) {
     return 'create';
   }
-  if (/^(create|build|make|generate|design|setup)\s+(a\s+)?(new\s+)?(pipeline|etl|workflow)\b/i.test(lower)) {
+  if (/^(create|build|make|generate|design|setup)\s+(a\s+)?(new\s+)?(pipeline|etl|workflow)\b/i.test(asked)) {
     return 'create';
   }
 
   // If it mentions pipeline verbs with specific source+output pattern, treat as creation
-  if (/\b(load|read|import)\b/i.test(lower) && /\b(output|save|write|export|store)\b/i.test(lower)) {
+  if (/\b(load|read|import)\b/i.test(asked) && /\b(output|save|write|export|store)\b/i.test(asked)) {
     return 'create';
   }
 
   // Fallback: mentions of node types in a modifying context
-  if (/\b(add|insert|include)\b/i.test(lower) && /\b(filter|transform|join|aggregate|deduplicate|sort|rename|validate|sample|lookup|union)\b/i.test(lower)) {
+  if (/\b(add|insert|include)\b/i.test(asked) && /\b(filter|transform|join|aggregate|deduplicate|sort|rename|validate|sample|lookup|union)\b/i.test(asked)) {
     return 'modify';
   }
 

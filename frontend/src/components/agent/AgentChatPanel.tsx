@@ -60,6 +60,13 @@ import { buildConversationPayload } from '../../util/conversationSummary';
 import AIProviderForm from '../ai/AIProviderForm';
 import { AgentSegments, parseAgentCards, type AgentAction } from './AgentCard';
 import { postAgentAction } from '../../api/agent';
+import { api } from '../../api/client';
+import { classifyIntent } from '../../ai/pipelineBuilder';
+import { answersClarifyCard, askPlanner, pendingDraftIndex, type PlannerTurn } from '../../ai/plannerChat';
+import AssistantIcon, { AssistantAvatar } from './AssistantIcon';
+import ClarifyCard, { type ClarifyChoices } from './ClarifyCard';
+import DraftCard from './DraftCard';
+import { useGrowingBox } from '../../hooks/useGrowingBox';
 
 /** User-facing label that appears in the transcript for a clicked chip. */
 function _labelForAction(a: AgentAction): string {
@@ -243,6 +250,7 @@ export default function AgentChatPanel() {
   const [status, setStatus] = useState<AgentStatus | null>(null);
   const [ollamaStatus, setOllamaStatus] = useState<OllamaStatus | null>(null);
   const [input, setInput] = useState('');
+  const messageBox = useGrowingBox(input);
   const [busy, setBusy] = useState(false);
   // AbortController for the in-flight runAgentStream fetch. Set on submit,
   // .abort() on Stop button, cleared on completion. Lets the user bail
@@ -256,6 +264,9 @@ export default function AgentChatPanel() {
   // status visible while the agent is still working.
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  // Off once the person scrolls up to read; on again at the bottom.
+  const followRef = useRef(true);
+  const lastTopRef = useRef(0);
   // Shared with the editor chat (see ai/safeWritesSetting.ts), so the two
   // assistants no longer disagree about whether the person wants drafts.
   const [allowSafeWrites, setAllowSafeWritesState] = useState(readAllowSafeWrites);
@@ -604,7 +615,7 @@ export default function AgentChatPanel() {
     }
   }, []);
 
-  const handleSubmit = useCallback(async (explicitPrompt?: string) => {
+  const handleSubmit = useCallback(async (explicitPrompt?: string, choices?: ClarifyChoices) => {
     // Caller can pass an explicit prompt (e.g., from a chip click) — bypasses
     // the input field. Otherwise reads the input field as normal.
     const text = (explicitPrompt ?? input).trim();
@@ -633,6 +644,43 @@ export default function AgentChatPanel() {
         prev.map((t) => (t.id === liveTurnId ? { ...t, ...patch } : t)),
       );
     };
+
+    // Building a pipeline works the same here as in the editor's chat.
+    const said: PlannerTurn[] = turns
+      .filter((t) => !t.streaming && (t.text || '').trim())
+      .map((t) => ({ role: t.role === 'agent' ? 'assistant' : 'user', content: t.text, clarification: t.clarification, draft: t.draft }));
+    const intent = classifyIntent(text);
+    const answersCard = answersClarifyCard(said[said.length - 1], text, choices);
+    const draftAt = !answersCard && intent === 'modify' ? pendingDraftIndex(turns) : -1;
+    if (answersCard || intent === 'create' || draftAt >= 0) {
+      const openDraft = draftAt >= 0 ? turns[draftAt].draft : undefined;
+      const stop = new AbortController();
+      abortRef.current = stop;
+      updateLive({ liveStatus: 'Drafting pipeline…' });
+      try {
+        const answer = await Promise.race([
+          askPlanner([...said, { role: 'user', content: text }], { choices, pipeline: openDraft?.workflow }),
+          new Promise<never>((_, reject) => stop.signal.addEventListener('abort', () => reject(new Error('Stopped.')))),
+        ]);
+        setTurns((prev) => prev.map((t) => {
+          if (t.id === liveTurnId) {
+            return {
+              ...t, text: answer.reply, liveStatus: undefined, streaming: false, clarification: answer.clarification,
+              ...(answer.workflow ? { draft: { workflow: answer.workflow, status: 'pending' as const } } : {}),
+            };
+          }
+          return answer.workflow && openDraft && t.id === turns[draftAt].id
+            ? { ...t, draft: { ...openDraft, status: 'replaced' as const } } : t;
+        }));
+      } catch (err) {
+        const why = err instanceof Error ? err.message : '';
+        updateLive({ text: stop.signal.aborted ? why : `I could not draft the pipeline. ${why}`.trim(), liveStatus: undefined, streaming: false });
+      } finally {
+        if (abortRef.current === stop) abortRef.current = null;
+        setBusy(false);
+      }
+      return;
+    }
 
     let finalResponse: AgentRunResponse | null = null;
     let streamError: string | null = null;
@@ -829,6 +877,24 @@ export default function AgentChatPanel() {
     setBusy(false);
   }, [input, busy, pageCtx, allowSafeWrites, status?.model, turns, caseFile, deepMode]);
 
+  const setDraftStatus = (turnId: string, status: 'applied' | 'discarded') =>
+    setTurns((prev) => prev.map((t) => (t.id === turnId && t.draft ? { ...t, draft: { ...t.draft, status } } : t)));
+
+  const editDraft = (turnId: string, workflow: any) =>
+    setTurns((prev) => prev.map((t) => (t.id === turnId && t.draft?.status === 'pending' ? { ...t, draft: { ...t.draft, workflow } } : t)));
+
+  const applyDraft = async (turn: ChatTurn) => {
+    try {
+      const { workflow } = await api.applyDraft(turn.draft!.workflow);
+      if (!useWorkflowStore.getState().openInEditor({ workflow, version: 1 })) return;
+      setDraftStatus(turn.id, 'applied');
+      toast.success('Draft applied to canvas', workflow.name);
+      navigateTo('editor');
+    } catch (err) {
+      toast.error('Could not apply the draft', err instanceof Error ? err.message : '');
+    }
+  };
+
   const textOnlyMode = !!(status?.available && status.provider === 'ollama' && !isOllamaToolCapable(status.model));
 
   // One-click suggestion → load into input + switch to chat tab.
@@ -865,8 +931,8 @@ export default function AgentChatPanel() {
   //
   // We DON'T force-scroll if the user has scrolled up to read history —
   // that breaks the "let me look at this old message" intent. The pinning
-  // logic compares scrollTop to scrollHeight - clientHeight with a 100px
-  // grace zone; only auto-scrolls when the user is "near the bottom" OR
+  // logic is `followRef`, kept by the container's onScroll: a tall reply must
+  // not switch it off by itself; it only auto-scrolls when following OR
   // has just sent a new message (turns.length increased).
   const lastTurnsLenRef = useRef(0);
   useEffect(() => {
@@ -877,10 +943,8 @@ export default function AgentChatPanel() {
     const userJustSent = turns.length > lastTurnsLenRef.current;
     lastTurnsLenRef.current = turns.length;
 
-    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
-    const nearBottom = distanceFromBottom < 100;
-
-    if (userJustSent || nearBottom) {
+    if (userJustSent) followRef.current = true;
+    if (followRef.current) {
       // Use 'auto' (instant) on new sends so the user's prompt is immediately
       // anchored to the bottom; 'smooth' during streaming for a calmer feel.
       end.scrollIntoView({ behavior: userJustSent ? 'auto' : 'smooth', block: 'end' });
@@ -893,7 +957,8 @@ export default function AgentChatPanel() {
         <div className="flex items-center justify-between">
           <div className="min-w-0">
             <div className="text-sm font-bold flex items-center gap-2 flex-wrap">
-              <span>Copilot</span>
+              <AssistantIcon size={18} />
+              <span>Flow Assistant</span>
               <button
                 type="button"
                 onClick={() => setProviderConfigOpen(true)}
@@ -929,7 +994,7 @@ export default function AgentChatPanel() {
                       )}
                     </>
                   )
-                : 'AI provider not configured'}
+                : 'No AI model connected'}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -978,7 +1043,7 @@ export default function AgentChatPanel() {
             <button
               type="button"
               onClick={() => setWidgetOpen(false)}
-              aria-label="Close Copilot"
+              aria-label="Close Flow Assistant"
               title="Close (Esc, or click outside)"
               className="text-white bg-white/20 hover:bg-red-500 hover:ring-red-400 rounded-md p-1.5 transition-colors ring-1 ring-white/20"
             >
@@ -990,7 +1055,7 @@ export default function AgentChatPanel() {
         </div>
       </div>
 
-      {/* Tab bar — Chat / Suggestions / History (Copilot pattern). */}
+      {/* Tab bar — Chat / Suggestions / History (Flow Assistant pattern). */}
       <div className="border-b border-slate-100 bg-white shrink-0 flex items-stretch text-xs font-semibold">
         {([
           { key: 'chat' as const, label: 'Chat', count: turns.length },
@@ -1050,7 +1115,15 @@ export default function AgentChatPanel() {
         </div>
       )}
 
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-3 space-y-3">
+      <div
+        ref={scrollContainerRef}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.scrollTop < lastTopRef.current) followRef.current = false;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 100) followRef.current = true;
+          lastTopRef.current = el.scrollTop;
+        }}
+        className="flex-1 overflow-y-auto p-3 space-y-3">
         {historyOpen && (
           <div className="rounded-xl bg-slate-50 border border-slate-200 overflow-hidden">
             <div className="px-3 py-2 border-b border-slate-200 flex items-center justify-between bg-white">
@@ -1177,9 +1250,9 @@ export default function AgentChatPanel() {
                   <line x1="12" y1="16" x2="12.01" y2="16" />
                 </svg>
                 <div>
-                  <div className="text-sm font-semibold text-amber-900">AI provider not configured</div>
+                  <div className="text-sm font-semibold text-amber-900">No AI model connected</div>
                   <div className="text-[12px] text-amber-800 mt-0.5 leading-snug">
-                    Pick one of the two options below to enable the agent.
+                    You can still ask common questions and build a pipeline by typing its steps. Connect a model for open questions and longer requests.
                   </div>
                 </div>
               </div>
@@ -1197,7 +1270,7 @@ export default function AgentChatPanel() {
                   </span>
                 </div>
                 <div className="text-sm text-slate-700 leading-relaxed mb-2">
-                  Add a Claude or OpenAI key in <strong>Settings &rarr; AI Provider</strong> for snappy 1&ndash;3 s
+                  Add a Claude or OpenAI key in <strong>Insights &rarr; AI Provider</strong> for snappy 1&ndash;3 s
                   responses with full tool-use. Keys stay on your machine; Revoluzen Flow never proxies them.
                 </div>
                 <div className="space-y-1 text-[12px] font-mono mb-2">
@@ -1285,7 +1358,7 @@ export default function AgentChatPanel() {
                                 ) : (
                                   <span
                                     className="text-[10px] font-bold uppercase tracking-wider text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded"
-                                    title="Text-only \u2014 cannot call tools; agent runs in chat mode"
+                                    title="Text-only — cannot call tools; agent runs in chat mode"
                                   >
                                     Text only
                                   </span>
@@ -1472,13 +1545,13 @@ export default function AgentChatPanel() {
           <div className="space-y-3">
             <div className="text-xs text-slate-600 px-3 py-2 leading-relaxed">
               <div className="font-semibold text-slate-800 mb-1">
-                Hi — I'm your Copilot.
+                Hi — I'm your Flow Assistant.
               </div>
               Ask anything about your pipelines, connections, executions, or metrics.
               I can also help build, diagnose failures, and summarize runs. Try one of
               the prompts below or type your own.
             </div>
-            {/* Suggested prompts — proactive Copilot pattern. */}
+            {/* Suggested prompts — proactive Flow Assistant pattern. */}
             {suggestions.length > 0 && (
               <div className="px-3 space-y-1.5">
                 {suggestions.slice(0, 4).map((s, i) => (
@@ -1558,11 +1631,7 @@ export default function AgentChatPanel() {
             className={`text-sm flex ${turn.role === 'user' ? 'justify-end' : 'justify-start'} gap-2 items-start`}
           >
             {turn.role === 'agent' && (
-              /* Bot avatar — small gradient pill so the eye finds the agent
-                 turn fast without reading. Only on agent side. */
-              <div className="shrink-0 w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold shadow-sm mt-0.5">
-                ✦
-              </div>
+              <div className="mt-0.5"><AssistantAvatar /></div>
             )}
             <div
               className={`inline-block max-w-[85%] px-3.5 py-2.5 rounded-2xl shadow-sm ${
@@ -1604,12 +1673,33 @@ export default function AgentChatPanel() {
                     </div>
                   )}
                 </div>
+              ) : turn.clarification ? (
+                turn.id === turns[turns.length - 1].id ? (
+                  <ClarifyCard
+                    payload={turn.clarification}
+                    busy={busy}
+                    onSubmit={(answerText, picked) => { void handleSubmit(answerText, picked); }}
+                  />
+                ) : (
+                  <div className="leading-relaxed">{turn.clarification.detected_intent}. I asked a few quick questions first.</div>
+                )
               ) : turn.role === 'agent' ? (
-                <AgentSegments
-                  segments={parseAgentCards(turn.text)}
-                  onAction={handleAction}
-                  disabled={busy || turn.streaming}
-                />
+                <>
+                  <AgentSegments
+                    segments={parseAgentCards(turn.text)}
+                    onAction={handleAction}
+                    disabled={busy || turn.streaming}
+                  />
+                  {turn.draft && (
+                    <DraftCard
+                      draft={turn.draft}
+                      className="mt-2"
+                      onChange={(workflow) => editDraft(turn.id, workflow)}
+                      onApply={() => { void applyDraft(turn); }}
+                      onDiscard={() => setDraftStatus(turn.id, 'discarded')}
+                    />
+                  )}
+                </>
               ) : (
                 <div className="whitespace-pre-wrap leading-relaxed">{turn.text}</div>
               )}
@@ -1636,10 +1726,9 @@ export default function AgentChatPanel() {
                     config the top banner uses), instead of a plain text line. */}
                 {turn.response.no_provider && (
                   <div className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2.5 mb-1">
-                    <div className="text-[13px] font-semibold text-blue-900">No AI provider is configured</div>
+                    <div className="text-[13px] font-semibold text-blue-900">No AI model is connected</div>
                     <div className="text-[12px] text-blue-800 mt-0.5 leading-snug">
-                      The copilot needs a local (Ollama) or cloud LLM to answer this. Quick
-                      shortcuts like "list pipelines" or "overview" still work without one.
+                      This question needs a model, local (Ollama) or in the cloud.
                     </div>
                     <button
                       type="button"
@@ -1687,7 +1776,7 @@ export default function AgentChatPanel() {
                   <span>{formatCost(turn.response.cost)}</span>
                 </div>
 
-                {/* Inline action chips — Copilot pattern. We map each
+                {/* Inline action chips — Flow Assistant pattern. We map each
                     successful tool call to a navigation shortcut so the
                     user can jump to the relevant page with one click. */}
                 {(() => {
@@ -1907,7 +1996,7 @@ export default function AgentChatPanel() {
 
       <div className="border-t border-slate-100 p-3 shrink-0 relative">
         {/* Prompt-type help popover \u2014 opens via the "?" button in the input.
-            Lists the kinds of things the Copilot can do, with one-tap examples. */}
+            Lists the kinds of things Flow Assistant can do, with one-tap examples. */}
         {promptHelpOpen && (
           <div className="absolute bottom-full left-3 right-3 mb-1 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden z-20 max-h-80 overflow-y-auto">
             <div className="px-3 py-2 bg-gradient-to-r from-indigo-50 to-purple-50 border-b border-slate-100 flex items-center justify-between">
@@ -1999,7 +2088,7 @@ export default function AgentChatPanel() {
 
         {/* Slash-command palette \u2014 opens when input begins with "/" and the
             user hasn't typed a space yet. Click a command to expand it into
-            the input. Mirrors Microsoft 365 Copilot's "/" shortcut menu. */}
+            the input. Mirrors Microsoft 365 Flow Assistant's "/" shortcut menu. */}
         {(() => {
           const trimmed = input.trimStart();
           if (!trimmed.startsWith('/') || trimmed.includes(' ')) return null;
@@ -2056,7 +2145,7 @@ export default function AgentChatPanel() {
               disabled: !activeExpr,
             },
             { cmd: '/cost',     label: 'Estimate cost of a query',         expand: 'Estimate the cost (rows + duration) of: ', tone: 'amber' },
-            { cmd: '/help',     label: 'What can the Copilot do?',         expand: 'What can you help me with on this page?', tone: 'slate' },
+            { cmd: '/help',     label: 'What can Flow Assistant do?',         expand: 'What can you help me with on this page?', tone: 'slate' },
           ];
           const matches = COMMANDS.filter(c => c.cmd.toLowerCase().startsWith('/' + query));
           if (matches.length === 0) return null;
@@ -2135,12 +2224,11 @@ export default function AgentChatPanel() {
             e.preventDefault();
             handleSubmit();
           }}
-          className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white shadow-sm focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 transition-all px-1.5 py-1"
+          className="flex items-end gap-2 rounded-2xl border border-slate-200 bg-white shadow-sm focus-within:border-indigo-400 focus-within:ring-2 focus-within:ring-indigo-100 transition-all px-1.5 py-1"
         >
           <button
             type="button"
             onClick={() => setPromptHelpOpen((v) => !v)}
-            disabled={!status?.available}
             aria-label="What can I ask?"
             title="What can I ask?"
             className={`shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full transition-colors ${
@@ -2155,19 +2243,22 @@ export default function AgentChatPanel() {
               <line x1="12" y1="17" x2="12.01" y2="17" />
             </svg>
           </button>
-          <input
-            type="text"
+          <textarea
+            ref={messageBox}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && input.trimStart().startsWith('/') && !input.includes(' ')) {
-                // Treat lone command as the literal /help / /explain etc. \u2014 let it fall through
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                handleSubmit();
               }
             }}
-            disabled={busy || !status?.available}
-            placeholder={status?.available ? 'Ask the Copilot, or type / for commands\u2026' : 'AI not configured'}
-            aria-label="Message the Copilot"
-            className="flex-1 min-w-0 px-1 py-2 text-sm bg-transparent border-0 focus:outline-none disabled:text-slate-500 placeholder:text-slate-500"
+            title="Enter sends. Shift+Enter starts a new line."
+            disabled={busy}
+            placeholder="Ask a question, or describe a pipeline…"
+            aria-label="Message Flow Assistant"
+            className="flex-1 min-w-0 px-1 py-2 text-sm leading-5 bg-transparent border-0 resize-none focus:outline-none focus-visible:!outline-none disabled:text-slate-500 placeholder:text-slate-500"
           />
           {busy ? (
             <button
@@ -2184,7 +2275,7 @@ export default function AgentChatPanel() {
           ) : (
             <button
               type="submit"
-              disabled={!input.trim() || !status?.available}
+              disabled={!input.trim()}
               aria-label="Send"
               className="shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-500 text-white shadow-sm hover:from-indigo-600 hover:to-purple-600 hover:shadow-md disabled:opacity-40 disabled:hover:from-indigo-500 disabled:hover:to-purple-500 disabled:shadow-sm transition-all"
             >

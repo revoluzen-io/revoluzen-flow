@@ -1,10 +1,10 @@
-"""Pluggable web search for the Copilot ``web_search`` tool.
+"""Pluggable web search for Flow Assistant ``web_search`` tool.
 
 Revoluzen Flow ships no bundled search index or crawler — a real web search needs a
 third-party search API. Rather than pretend, this module reads a provider +
 key from the environment and calls that provider's HTTP API. With nothing
 configured it raises :class:`WebSearchNotConfigured` carrying a message the
-Copilot relays to the user verbatim.
+Flow Assistant relays to the user verbatim.
 
 Configure with::
 
@@ -110,12 +110,12 @@ def search_web(
         )
     if provider in KEY_PROVIDERS and not api_key:
         raise WebSearchNotConfigured(
-            f"Provider '{provider}' needs an API key — set one in Settings -> AI Provider -> Copilot web access."
+            f"Provider '{provider}' needs an API key — set one in Settings -> AI Provider -> Flow Assistant web access."
         )
     if provider in URL_PROVIDERS and not endpoint:
         what = "your SearXNG instance URL" if provider == "searxng" else "the Revoluzen search gateway URL"
         raise WebSearchNotConfigured(
-            f"Provider '{provider}' needs an endpoint — set {what} in Settings -> AI Provider -> Copilot web access."
+            f"Provider '{provider}' needs an endpoint — set {what} in Settings -> AI Provider -> Flow Assistant web access."
         )
 
     transport = _transport or _urllib_transport
@@ -136,7 +136,7 @@ def _search_brave(query, count, api_key, endpoint, timeout, transport) -> list[d
     headers = {
         "Accept": "application/json",
         "X-Subscription-Token": api_key,
-        "User-Agent": "Revoluzen Flow/1.0 Copilot-web-search",
+        "User-Agent": "Revoluzen Flow/1.0 Flow Assistant-web-search",
     }
     data = transport("GET", url, headers, None, timeout)
     results = ((data.get("web") or {}).get("results")) or []
@@ -156,7 +156,7 @@ def _search_tavily(query, count, api_key, endpoint, timeout, transport) -> list[
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "Revoluzen Flow/1.0 Copilot-web-search",
+        "User-Agent": "Revoluzen Flow/1.0 Flow Assistant-web-search",
     }
     body: dict[str, Any] = {"api_key": api_key, "query": query, "max_results": count}
     data = transport("POST", endpoint, headers, body, timeout)
@@ -187,7 +187,7 @@ def _search_searxng(query, count, base_url, timeout, transport) -> list[dict[str
     url = f"{base}/search?{urlencode({'q': query, 'format': 'json', 'categories': 'general'})}"
     headers = {
         "Accept": "application/json",
-        "User-Agent": "Revoluzen Flow/1.0 Copilot-web-search",
+        "User-Agent": "Revoluzen Flow/1.0 Flow Assistant-web-search",
     }
     data = transport("GET", url, headers, None, timeout)
     results = data.get("results") or []
@@ -216,7 +216,7 @@ def _search_revoluzen(query, count, token, endpoint, timeout, transport) -> list
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
-        "User-Agent": "Revoluzen Flow/1.0 Copilot-web-search",
+        "User-Agent": "Revoluzen Flow/1.0 Flow Assistant-web-search",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"

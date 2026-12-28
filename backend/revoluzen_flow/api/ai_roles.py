@@ -1,5 +1,5 @@
-"""Copilot roles API (2026-11-11): which of Discover, Build, Test and Operate
-the Copilot may do in this workspace. See ai/roles.py.
+"""Flow Assistant roles API (2026-11-11): which of Discover, Build, Test and Operate
+Flow Assistant may do in this workspace. See ai/roles.py.
 
 GET /api/v1/ai/roles  — any signed-in user: the switches, what each role
                         does and which tools it holds.

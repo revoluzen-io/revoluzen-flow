@@ -21,6 +21,8 @@ each one is pinned individually.
 
 from __future__ import annotations
 
+import json
+import os
 import sys
 import types
 from unittest.mock import MagicMock
@@ -489,3 +491,136 @@ def test_mssql_omits_tls_options_that_were_not_set():
     cs = ce._mssql_connection_string({"host": "h"}, 10)
     assert "Encrypt=" not in cs
     assert "TrustServerCertificate" not in cs
+
+
+# -- {column} placeholders: a value cannot change the statement ----------------
+
+ATTACK = "zz\\' OR 1=1 #"
+
+
+@pytest.mark.parametrize("rules,filled", [
+    ("", "'zz\\'' OR 1=1 #'"),
+    ("mysql", "'zz\\\\'' OR 1=1 #'"),
+    ("snowflake", "'zz\\\\'' OR 1=1 #'"),
+    ("redshift", "'zz\\\\'' OR 1=1 #'"),
+    ("bigquery", "'zz\\\\\\' OR 1=1 #'"),
+    ("databricks", "'zz\\\\\\' OR 1=1 #'"),
+])
+def test_a_value_stays_inside_its_quotes(rules, filled):
+    assert ce._fill_placeholders("'{note}'", {"note": ATTACK}, rules) == filled
+
+
+def test_double_quotes_are_escaped_only_where_they_hold_text():
+    assert ce._fill_placeholders('"{a}"', {"a": 'x" OR 1=1 #'}, "mysql") == '"x"" OR 1=1 #"'  # right with ANSI_QUOTES too
+    for rules in ("bigquery", "databricks"):
+        assert ce._fill_placeholders('"{a}"', {"a": 'x" OR 1=1 #'}, rules) == '"x\\" OR 1=1 #"'
+    assert ce._fill_placeholders("'{a}'", {"a": 'say "hi"'}) == "'say \"hi\"'"
+
+
+def test_a_value_that_looks_like_a_placeholder_is_left_as_it_is():
+    assert ce._fill_placeholders("'{a}' {b} {c}", {"a": "{b}", "b": 5}) == "'{b}' 5 {c}"
+
+
+def test_the_rules_come_from_the_connected_database(monkeypatch):
+    from types import SimpleNamespace
+
+    from revoluzen_flow.connections import odbc
+    no_escapes = SimpleNamespace(server_status=0x200)
+    assert [ce._text_rules(k, None) for k in ("mysql", "google_bigquery", "amazon_redshift", "postgres", "mssql", "oracle")] == [
+        "mysql", "bigquery", "redshift", "", "mssql", ""]
+    assert ce._text_rules("mysql", no_escapes) == ""
+    monkeypatch.setattr(odbc, "describe", lambda conn: conn)
+    assert ce._text_rules("odbc", "MySQL 8.4.9") == "mysql"
+    assert ce._text_rules("odbc", "Microsoft SQL Server 16.00.1000") == "mssql"
+
+
+@pytest.mark.parametrize("sql,value,filled", [
+    ("WHERE id = {v}", 5, "WHERE id = 5"),
+    ("WHERE id = {v}", "-2.5e3", "WHERE id = -2.5e3"),
+    ("WHERE id = 1-{v}", -2, "WHERE id = 1- -2"),  # not --, which starts a comment
+    ("WHERE id IN ({v})", "1, 2,3", "WHERE id IN (1, 2,3)"),
+    ("SET a = {v}", None, "SET a = NULL"),
+    ("SET a = {v}", True, "SET a = True"),
+    ("DELETE FROM {v}", "sales.orders", "DELETE FROM sales.orders"),
+    ("TRUNCATE TABLE\n{v}", "orders", "TRUNCATE TABLE\norders"),
+    ("DROP TABLE stg_{v}", "2026_01", "DROP TABLE stg_2026_01"),
+    ("DROP TABLE {v}_old", "orders", "DROP TABLE orders_old"),
+    ("SELECT 1 ORDER BY {v}", "amount", "SELECT 1 ORDER BY amount"),
+])
+def test_a_number_or_a_plain_name_needs_no_quotes(sql, value, filled):
+    assert ce._fill_placeholders(sql, {"v": value}) == filled
+
+
+@pytest.mark.parametrize("sql,value", [
+    ("WHERE id = {v}", "1 OR 1=1"),
+    ("WHERE id = {v}", "id"),  # a column name here would match every row
+    ("WHERE id = {v}", "1; DROP TABLE t"),
+    ("WHERE id IS DISTINCT FROM {v}", "id"),
+    ("DELETE FROM {v}", "orders; DROP TABLE t"),
+    ("DELETE FROM {v}", "orders WHERE 1=1 --"),
+    ("DROP TABLE stg_{v}", "a, users"),
+    ("{v}", "DROP TABLE t"),
+    ("WHERE a = 'x' AND id = {v}", "1 OR 1=1"),
+    ("WHERE a = 'it''s' AND id = {v}", "1 OR 1=1"),
+    ("/* it's */ WHERE id = {v}", "1 OR 1=1"),
+    ("-- it's\nWHERE id = {v}", "1 OR 1=1"),
+])
+def test_other_text_without_quotes_is_refused(sql, value):
+    with pytest.raises(ValueError, match=r"\{v\} is not a number"):
+        ce._fill_placeholders(sql, {"v": value})
+
+
+@pytest.mark.parametrize("sql,value,rules,filled", [
+    ('DELETE FROM "{v}"', 't" WHERE 1=1 --', "", 'DELETE FROM "t"" WHERE 1=1 --"'),
+    ("DELETE FROM `{v}`", "t` WHERE 1=1 #", "mysql", "DELETE FROM `t`` WHERE 1=1 #`"),
+    ("DELETE FROM `{v}`", "a\\b", "mysql", "DELETE FROM `a\\b`"),  # no escapes in a MySQL name
+    ("DELETE FROM `{v}`", "a`b", "bigquery", "DELETE FROM `a\\`b`"),
+    ("DELETE FROM [{v}]", "t] WHERE 1=1 --", "mssql", "DELETE FROM [t]] WHERE 1=1 --]"),
+    ("SELECT 1 -- {v}\nFROM t", "x\nDROP TABLE t", "", "SELECT 1 -- x DROP TABLE t\nFROM t"),
+    ("SELECT 1 /* {v} */", "*/ DROP TABLE t", "", "SELECT 1 /*    DROP TABLE t */"),
+    ("SELECT E'{v}'", "\\' OR 1=1", "", "SELECT E'\\\\'' OR 1=1'"),
+    ("SELECT 'C:\\{v}'", "' OR 1=1 #", "mysql", "SELECT 'C:\\\\'' OR 1=1 #'"),
+    ("SELECT 'it\\'s {v}'", "' OR 1=1 #", "mysql", "SELECT 'it\\'s '' OR 1=1 #'"),
+])
+def test_a_value_cannot_end_the_name_comment_or_text_it_is_in(sql, value, rules, filled):
+    assert ce._fill_placeholders(sql, {"v": value}, rules) == filled
+
+
+def test_a_value_cannot_end_dollar_quoted_text():
+    with pytest.raises(ValueError, match="could end the"):
+        ce._fill_placeholders("DO $$ BEGIN PERFORM '{v}'; END $$", {"v": "$$; DROP TABLE t"})
+
+
+# Real servers: REVOLUZEN_FLOW_TEST_DBS holds {"mysql": {connection settings}, ...}.
+DBS = json.loads(os.environ.get("REVOLUZEN_FLOW_TEST_DBS") or "{}")
+
+
+@pytest.mark.parametrize("kind", ["mysql", "postgresql"])
+def test_on_a_real_server_a_value_cannot_widen_a_delete(monkeypatch, kind):
+    if kind not in DBS:
+        pytest.skip(f"no {kind} server given")
+    import duckdb
+
+    from revoluzen_flow.nodes.base import ExecutionContext
+    monkeypatch.setattr("revoluzen_flow.nodes.db_source._get_connection_config", lambda *a, **k: (dict(DBS[kind]), kind))
+    ctx = ExecutionContext(duckdb.connect(), full_run=True)
+
+    def step(sql, value=None):
+        upstream = [ctx.conn.from_query("SELECT $v AS note", params={"v": value})] if value is not None else []
+        monkeypatch.setattr(ExecutionContext, "get_inputs", lambda self, ids: upstream)
+        return ce.ExecuteSqlTaskNode({"connection_id": "c1", "sql": sql, "return_mode": "full"}).execute(ctx).fetchall()
+
+    ce._run_connection_sql("c1", "DROP TABLE IF EXISTS exec_notes")
+    ce._run_connection_sql("c1", "CREATE TABLE exec_notes (note VARCHAR(40))")
+    try:
+        ce._run_connection_sql("c1", "INSERT INTO exec_notes VALUES ('keep'), ('me')")
+        step("DELETE FROM exec_notes WHERE note = '{note}'", ATTACK)
+        assert step("SELECT COUNT(*) AS n FROM exec_notes") == [(2,)]
+        for text in (ATTACK, "C:\\new\\'q' \"d\""):
+            step("INSERT INTO exec_notes VALUES ('{note}')", text)
+            assert step("SELECT note FROM exec_notes WHERE note = '{note}'", text) == [(text,)]
+        with pytest.raises(ValueError, match="put quotes around it"):
+            step("DELETE FROM exec_notes WHERE note = {note}", "note")
+        assert step("SELECT COUNT(*) AS n FROM {note}", "exec_notes") == [(4,)]
+    finally:
+        ce._run_connection_sql("c1", "DROP TABLE exec_notes")

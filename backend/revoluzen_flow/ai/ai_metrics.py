@@ -2,7 +2,7 @@
 
 Lightweight, process-local, no external deps. Surfaced by
 ``GET /api/metrics/ai`` so operators can see at a glance how the
-Copilot is actually being used:
+Flow Assistant is actually being used:
 
   * total agent requests today
   * fast-lane / hybrid / single-shot / full-loop breakdown

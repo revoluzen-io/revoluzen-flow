@@ -282,7 +282,11 @@ def default_fetcher(url: str) -> tuple[int, dict[str, str], str]:
     """
     import urllib.request
 
+    from ..connections.runtime import AirGappedError, air_gap_blocks
     from ..security.ssrf import API_SOURCE_ALLOW_PRIVATE_ENV, check_url
+
+    if air_gap_blocks("connector source-watch probe"):
+        raise AirGappedError(f"Probing {url}")
     from .rest_framework import _GUARDED_OPENER  # local import — see docstring
 
     check_url(url, allow_private_env=API_SOURCE_ALLOW_PRIVATE_ENV)

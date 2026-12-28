@@ -56,7 +56,7 @@ as best-effort). The class lives on the event type itself — see
   contract, it's not an event.
 - **Large payloads** (>~16 KB per event). Put the blob in
   StepOutputStore / object storage, publish a reference.
-- **AI Copilot suggestions**. Those are pre/post-flight features
+- **Flow Assistant suggestions**. Those are pre/post-flight features
   that go through their own request/response API — keeping AI out
   of the executor's event path is what makes the executor cheap to
   reason about.

@@ -1,4 +1,4 @@
-"""A Copilot draft is told what the chosen source really holds.
+"""A Flow Assistant draft is told what the chosen source really holds.
 
 Without this it guessed: a draft read `return_reason` from a table whose column
 is `reason`, and couldn't run. Names and types go to the model, never rows.

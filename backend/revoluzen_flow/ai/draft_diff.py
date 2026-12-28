@@ -1,6 +1,6 @@
 """Compute a human-readable diff for an AI-drafted pipeline change.
 
-Powers the Diff Preview UX on the Copilot confirmation card. The
+Powers the Diff Preview UX on Flow Assistant confirmation card. The
 goal is "I can see exactly what will change before I click Confirm" —
 not perfect text-diff, but a structured list of step + connection
 changes the user can scan in under 10 seconds.

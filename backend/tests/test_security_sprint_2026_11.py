@@ -267,7 +267,17 @@ class TestAccounts:
             "/api/workflows/", headers={"X-Workspace-Id": ws.json()["id"]})
         assert r.status_code == 403, r.text
 
-    def test_admin_cannot_promote_itself_or_mint_super_admins(self, authed_client, app_v2):
+    def test_admin_cannot_promote_itself_or_mint_super_admins(self, authed_client, app_v2, monkeypatch):
+        # Inviting is Enterprise-only since 2026-12-09 (the free edition is one
+        # account per install), so this role-grant check runs under a licence.
+        from revoluzen_flow.main import app_state
+
+        class _Licence:
+            is_plus = True
+            tier = "enterprise"
+            seats = 1000
+
+        monkeypatch.setitem(app_state, "license_manager", _Licence())
         email = f"sprint-admin-{uuid.uuid4().hex[:6]}@revoluzen.local"
         inv = authed_client.post("/api/auth/invite", json={"email": email, "role": "admin"})
         assert inv.status_code == 200, inv.text

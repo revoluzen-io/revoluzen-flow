@@ -1,8 +1,8 @@
-# Anti-patterns — patterns the Copilot must NOT suggest
+# Anti-patterns — patterns Flow Assistant must NOT suggest
 
 This is a reference list of incorrect, misleading, or hallucinated
 responses the LLM may generate when it doesn't have accurate Revoluzen Flow
-knowledge. The Copilot should use this file to catch itself before
+knowledge. Flow Assistant should use this file to catch itself before
 serving these answers.
 
 Each entry has: the bad pattern, why it's wrong, and the correct
@@ -177,7 +177,7 @@ APM/observability tool. It keeps run history (Executions) and a record of
 what its AI did (Insights → Activity), but it's not a monitoring product.
 
 **Correct:** "Revoluzen Flow's Executions page shows every pipeline run, and
-Insights → Activity shows what the Copilot did and what it cost. For
+Insights → Activity shows what Flow Assistant did and what it cost. For
 infrastructure monitoring, use your existing observability stack — Revoluzen
 Flow is the data pipeline tool, not the monitoring tool."
 
@@ -194,14 +194,14 @@ answers."
 session context + Layer 2 product knowledge RAG + Layer 3 tools), not
 fine-tuning. No model training is offered or needed.
 
-**Correct:** "The Copilot learns about Revoluzen Flow through curated product
+**Correct:** "Flow Assistant learns about Revoluzen Flow through curated product
 knowledge files (`docs/product_facts/*.md`) retrieved via RAG, plus 19
 tools that access live workspace state. To improve answers, edit the
 product knowledge files and reindex."
 
 ### 12. Don't promise "agent remembers previous chats"
 
-**Bad:** "The Copilot remembers your previous conversations and can
+**Bad:** "Flow Assistant remembers your previous conversations and can
 reference past context."
 
 **Why wrong:** Cross-session conversational memory is Revoluzen Flow Enterprise only.
@@ -375,7 +375,7 @@ using a Database Source with an incremental query
 
 ### 24. Don't say "the agent has 16 tools" (stale number)
 
-**Bad:** "The Copilot has 16 tools."
+**Bad:** "Flow Assistant has 16 tools."
 
 **Why wrong:** The canonical count is **37 tools** (29 READ + 7
 SAFE_WRITE + 1 HIGH_IMPACT_WRITE), verified against the registry
@@ -383,7 +383,7 @@ SAFE_WRITE + 1 HIGH_IMPACT_WRITE), verified against the registry
 enables web access. 16 / 19 / 20 / 25 / 26 were all stale numbers from
 earlier reconciliations — this rule has now been wrong twice itself.
 
-**Correct:** "The Copilot has 37 tools organized in three tiers. Full
+**Correct:** "Flow Assistant has 37 tools organized in three tiers. Full
 list in `docs/product_facts/10_ai_copilot.md`."
 
 **Source:** `INITIAL_TOOLS` in `backend/revoluzen_flow/ai/tools/__init__.py`
@@ -453,7 +453,7 @@ single process."
 
 **Bad:** "Check the Revoluzen Flow documentation for more details."
 
-**Why wrong:** Vague. The user is already asking the Copilot because
+**Why wrong:** Vague. The user is already asking Flow Assistant because
 they want a specific answer.
 
 **Correct:** Always name the specific page, endpoint, env var, or file.

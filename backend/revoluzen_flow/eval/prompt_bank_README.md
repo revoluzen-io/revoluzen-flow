@@ -1,4 +1,4 @@
-# Revoluzen Flow Copilot Prompt Bank
+# Flow Assistant Prompt Bank
 
 300 real-world user prompts deduplicated from three external collections
 (Oracle/ERP, SQL Server, REST API, file processing, transformation,
@@ -111,7 +111,7 @@ Headline: **~78% of these prompts are either solved or solvable with focused UX 
 
 | Route | Count | Notes |
 |---|---:|---|
-| `fast_lane` | ~145 | Single-tool deterministic answers — Copilot's strongest surface |
+| `fast_lane` | ~145 | Single-tool deterministic answers — Flow Assistant's strongest surface |
 | `clarify_first` | ~70 | The biggest UX gap — flow doesn't exist yet |
 | `agent_loop` | ~50 | Complex / LLM-driven reasoning |
 | `rule_planner` | ~25 | Direct pipeline scaffolding |
@@ -128,7 +128,7 @@ Headline: **~78% of these prompts are either solved or solvable with focused UX 
 2. Loader reads `prompt_bank.csv` → produces `EvalCase` objects keyed by `id`.
 3. New judge `_judge_realtime_routing` compares observed route + tool against `expected_route` + `expected_tool`. Score = 1.0 when both match; 0.5 when route matches but tool diverges; 0.0 when prompt fell through to LLM (route = `agent_loop`) when `clarify_first` or `fast_lane` was expected.
 4. Wire into `python -m revoluzen_flow.eval.run` and CI.
-5. Establish baseline: "Copilot currently routes N/300 prompts correctly."
+5. Establish baseline: "Flow Assistant currently routes N/300 prompts correctly."
 
 ### Phase 2 (~2–3 weeks) — fix the highest-leverage gaps
 

@@ -6,7 +6,7 @@
     "category": "search",
     "vendor": "Elastic N.V.",
     "homepage": "https://www.elastic.co",
-    "docs_url": "https://revoluzen.io/connectors/elasticsearch",
+    "docs_url": "https://revoluzen.io/integrations",
     "oss": true
   },
   "auth": {

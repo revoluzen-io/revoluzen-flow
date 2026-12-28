@@ -12,6 +12,8 @@
  *   - No nag plastered on DEV pages; this only appears when the user
  *     explicitly switches to PROD.
  */
+import { ENTERPRISE_URL } from '../lib/productLinks';
+
 export default function OSSProductionPlaceholder({
   onSwitchToDev,
 }: {
@@ -69,11 +71,11 @@ export default function OSSProductionPlaceholder({
             </ul>
           </div>
 
-          {/* Actions — primary opens revoluzen.io/flow in a new tab;
+          {/* Actions — primary opens the Enterprise page in a new tab;
               secondary returns to DEV so the user is never stuck. */}
           <div className="px-7 py-5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4">
             <a
-              href="https://revoluzen.io/flow"
+              href={ENTERPRISE_URL}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-sm font-bold shadow-sm transition-colors"

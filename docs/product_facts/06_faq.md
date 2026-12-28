@@ -18,7 +18,7 @@ Managed services run YOUR pipelines on THEIR infrastructure. Your data passes th
 
 ## Do I need a GPU?
 
-No. Revoluzen Flow runs on CPU-only hardware. The recommended local AI model `qwen2.5:7b` (the 2026-05-19 tool-use floor) is 4.7 GB on disk, needs ~6 GB RAM at Q4_K_M, and produces tool-using turns in 30–60 s on a typical laptop CPU. A GPU speeds up the AI Copilot but the execution engine is CPU-only.
+No. Revoluzen Flow runs on CPU-only hardware. The recommended local AI model `qwen2.5:7b` (the 2026-05-19 tool-use floor) is 4.7 GB on disk, needs ~6 GB RAM at Q4_K_M, and produces tool-using turns in 30–60 s on a typical laptop CPU. A GPU speeds up the Flow Assistant but the execution engine is CPU-only.
 
 For larger local models (`qwen2.5:14b` for sub-3-second tool calls) you need a workstation with 12+ GB VRAM. For `llama3.1:70b-q4` you need a server with 48+ GB VRAM.
 
@@ -32,7 +32,7 @@ Set the Database Source to `sync_mode=incremental` and pick a `Cursor Column` (t
 
 ## Can I run pipelines without AI?
 
-Yes. AI is the Copilot for *building* pipelines and answering operational questions. It is NOT in the data path — your pipelines run via the deterministic execution engine regardless of whether AI is configured. Set `REVOLUZEN_FLOW_DISABLE_OLLAMA_AUTOPROBE=1` and don't configure a cloud provider, and zero traffic leaves the host.
+Yes. AI is Flow Assistant for *building* pipelines and answering operational questions. It is NOT in the data path — your pipelines run via the deterministic execution engine regardless of whether AI is configured. Set `REVOLUZEN_FLOW_DISABLE_OLLAMA_AUTOPROBE=1` and don't configure a cloud provider, and zero traffic leaves the host.
 
 ## How do I install Revoluzen Flow?
 
@@ -79,9 +79,9 @@ GitHub issues for the OSS edition. Revoluzen support contracts cover Revoluzen F
 
 Yes. Revoluzen Flow is Apache 2.0 — fork, edit, PR. Look for "good first issue" labels. The contributor guide is `contributing.md`.
 
-## Why is the Copilot sometimes slow?
+## Why is Flow Assistant sometimes slow?
 
-When using local Ollama on CPU, the AI Copilot takes 30–60 s per turn for tool-using prompts at the recommended floor (`qwen2.5:7b`), and a multi-step task can take 1–5 minutes end-to-end. This is normal — the floor is what sovereignty costs on CPU.
+When using local Ollama on CPU, the Flow Assistant takes 30–60 s per turn for tool-using prompts at the recommended floor (`qwen2.5:7b`), and a multi-step task can take 1–5 minutes end-to-end. This is normal — the floor is what sovereignty costs on CPU.
 
 For instant answers, use the fast-lane phrasings: "list pipelines", "give me an overview", "what failed today", "running now", "what is revoluzen-flow". These bypass the LLM entirely and return in under a second.
 

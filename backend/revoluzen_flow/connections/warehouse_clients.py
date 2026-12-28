@@ -133,7 +133,7 @@ def snowflake_connect(cfg: dict[str, Any], *, timeout: int | None = None, use_wa
     return sf.connect(**{k: v for k, v in kwargs.items() if v is not None})
 
 
-def redshift_connect(cfg: dict[str, Any], *, timeout: int = DEFAULT_TIMEOUT):
+def redshift_connect(cfg: dict[str, Any], *, timeout: int | None = DEFAULT_TIMEOUT):
     """A Redshift connection. Redshift speaks the PostgreSQL protocol, so the
     shipped psycopg2 is enough; ``redshift_connector`` is used when added."""
     host = _text(cfg, "host")

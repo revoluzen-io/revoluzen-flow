@@ -75,7 +75,16 @@ class UserStore:
             # INITIAL_ADMIN_PASSWORD.txt) ONLY for headless / Docker / CI deploys
             # that can't do an interactive first run:
             #     REVOLUZEN_FLOW_BOOTSTRAP_ADMIN=1
-            if os.environ.get("REVOLUZEN_FLOW_BOOTSTRAP_ADMIN", "").strip() == "1":
+            # Seed only into an EMPTY table. This branch is reached whenever no
+            # account has the id "admin", which is also true once the operator
+            # has registered their own account through the first-run screen;
+            # seeding then would add a second account to a one-account install
+            # (2026-12-09).
+            has_any_user = self._db.fetchone("SELECT 1 FROM users LIMIT 1") is not None
+            if (
+                not has_any_user
+                and os.environ.get("REVOLUZEN_FLOW_BOOTSTRAP_ADMIN", "").strip() == "1"
+            ):
                 initial_password = secrets.token_urlsafe(18)  # ~24 chars
                 admin = User(
                     id="admin",

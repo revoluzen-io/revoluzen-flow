@@ -7,6 +7,7 @@ import Icon, { type IconName } from '../shared/Icon';
 import HubTabs, { WORKFLOWS_TABS } from '../HubTabs';
 import HeroCard from '../shared/HeroCard';
 import { useDarkMode } from '../../hooks/useDarkMode';
+import { LINK_STYLES, linkCondition, type LinkCondition } from '../../utils/linkCondition';
 import { useWorkflowStore } from '../../stores/workflowStore';
 import ProjectContextBar from '../layout/ProjectContextBar';
 import TierChip from '../shared/TierChip';
@@ -2580,11 +2581,11 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                   const connections = workflowDef?.connections || [];
 
                   // Build adjacency: from -> [{to, condition}]
-                  const outgoing = new Map<string, Array<{ to: string; condition: string }>>();
+                  const outgoing = new Map<string, Array<{ to: string; condition: LinkCondition }>>();
                   const incoming = new Map<string, string[]>();
                   for (const c of connections) {
                     if (!outgoing.has(c.from_step)) outgoing.set(c.from_step, []);
-                    outgoing.get(c.from_step)!.push({ to: c.to_step, condition: c.condition || 'completion' });
+                    outgoing.get(c.from_step)!.push({ to: c.to_step, condition: linkCondition(c.condition) });
                     if (!incoming.has(c.to_step)) incoming.set(c.to_step, []);
                     incoming.get(c.to_step)!.push(c.from_step);
                   }
@@ -2595,7 +2596,7 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                     for (let i = 0; i < allStepIds.length - 1; i++) {
                       const from = allStepIds[i], to = allStepIds[i + 1];
                       if (!outgoing.has(from)) outgoing.set(from, []);
-                      outgoing.get(from)!.push({ to, condition: 'completion' });
+                      outgoing.get(from)!.push({ to, condition: 'success' });
                       if (!incoming.has(to)) incoming.set(to, []);
                       incoming.get(to)!.push(from);
                     }
@@ -2739,10 +2740,6 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                   const svgW = PADDING * 2 + columns.length * NODE_W + (columns.length - 1) * COL_GAP;
                   const svgH = PADDING * 2 + totalH;
 
-                  const CONDITION_COLORS: Record<string, string> = {
-                    completion: '#6366f1', success: '#22c55e', failure: '#ef4444',
-                  };
-
                   return (
                     <div>
                       {/* Summary bar */}
@@ -2808,7 +2805,7 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                               const x2 = toPos.x;
                               const y2 = toPos.y + NODE_H / 2;
                               const mx = x1 + (x2 - x1) / 2;
-                              const color = CONDITION_COLORS[edge.condition] || '#6366f1';
+                              const color = LINK_STYLES[edge.condition].color;
 
                               // Build the edge path. Direct edges (adjacent
                               // columns) → one horizontal-tangent bezier. Skip
@@ -2848,9 +2845,10 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                               // didn't record per-edge counts) fall back to the
                               // SOURCE node's output rows so the label shows the
                               // real volume instead of a misleading "0 items".
+                              // An On Failure link carries the error, never those rows.
                               const flowRows = edgeMeta && edgeMeta.row_count > 0
                                 ? edgeMeta.row_count
-                                : (stepMap.get(fromId)?.rows_processed || 0);
+                                : (edge.condition === 'failure' ? 0 : stepMap.get(fromId)?.rows_processed || 0);
                               const labelStatus = edgeMeta?.from_status ?? stepMap.get(fromId)?.status;
                               const countLabel = flowRows > 0
                                 ? flowRows >= 1_000_000
@@ -2904,16 +2902,15 @@ export default function ExecutionsPage({ projectId, projectName = '', onClearPro
                                     </g>
                                   )}
                                   {/* Condition label — only render when it's
-                                      a non-default branch; suppress for the
-                                      common 'on_completion' edge to cut
-                                      visual noise. Always sits below the
+                                      On Failure or Always; the plain link
+                                      stays quiet to cut visual noise. Always sits below the
                                       edge line so the row-count badge above
                                       has clean space. */}
-                                  {edge.condition && !['completion', 'on_completion', 'success', 'on_success'].includes(edge.condition.toLowerCase()) && (
+                                  {edge.condition !== 'success' && (
                                     <>
                                       <rect x={labelX - 36} y={labelY - 8} width="72" height="16" rx="3" fill={dark ? '#1e293b' : 'white'} stroke={color} strokeWidth="1" opacity="0.9" />
                                       <text x={labelX} y={labelY + 3} textAnchor="middle" fill={color} fontSize="10" fontWeight="700" fontFamily="system-ui" style={{ textTransform: 'uppercase' as const, letterSpacing: '0.05em' }}>
-                                        ON {edge.condition.toUpperCase()}
+                                        {LINK_STYLES[edge.condition].label}
                                       </text>
                                     </>
                                   )}

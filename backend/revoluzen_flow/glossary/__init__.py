@@ -1,4 +1,4 @@
-"""Business glossary: a workspace's own terms and metrics, for the Copilot."""
+"""Business glossary: a workspace's own terms and metrics, for Flow Assistant."""
 
 from revoluzen_flow.glossary.store import (
     GlossaryProblem,

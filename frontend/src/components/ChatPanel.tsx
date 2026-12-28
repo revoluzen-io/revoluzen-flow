@@ -5,6 +5,9 @@ import { toast } from './Toast';
 import { useDarkMode } from '../hooks/useDarkMode';
 import { useAgentChatStore } from '../hooks/useAgentChatStore';
 import ClarifyCard from './agent/ClarifyCard';
+import AssistantIcon, { AssistantAvatar } from './agent/AssistantIcon';
+import DraftCard from './agent/DraftCard';
+import { guidedParams, wantsGuidedBuilder } from '../ai/guidedParams';
 
 /* ======================================================================
    Guided Builder — Types & Config (Graph-based: multi-source, branches, joins, multi-output)
@@ -48,8 +51,8 @@ const GUIDED_SOURCES = [
     fields: [{ key: 'file_path', label: 'File path', placeholder: 'e.g. lake/table.parquet' }] },
   { type: 'excel_source', label: 'Excel', icon: '📊', color: '#16a34a', desc: 'Load from .xlsx', category: 'source' as const,
     fields: [{ key: 'file_path', label: 'File path', placeholder: 'e.g. report.xlsx' }, { key: 'sheet_name', label: 'Sheet (optional)', placeholder: 'Sheet1' }] },
-  { type: 'db_source', label: 'Database', icon: '🗄️', color: '#8b5cf6', desc: 'SQL query', category: 'source' as const,
-    fields: [{ key: 'table_name', label: 'Table name', placeholder: 'e.g. public.orders' }, { key: 'connection_string', label: 'Connection', placeholder: 'postgresql://...' }] },
+  { type: 'db_source', label: 'Database', icon: '🗄️', color: '#8b5cf6', desc: 'Read a table', category: 'source' as const,
+    fields: [{ key: 'table_name', label: 'Table name', placeholder: 'e.g. public.orders' }] },
   { type: 'api_source', label: 'REST API', icon: '🌐', color: '#0ea5e9', desc: 'HTTP endpoint', category: 'source' as const,
     fields: [{ key: 'url', label: 'API URL', placeholder: 'https://api.example.com/data' }, { key: 'method', label: 'Method', placeholder: 'GET' }] },
   { type: 's3_source', label: 'S3 / MinIO', icon: '☁️', color: '#f97316', desc: 'Cloud storage', category: 'source' as const,
@@ -89,7 +92,7 @@ const GUIDED_OUTPUTS = [
   { type: 'json_sink', label: 'JSON', icon: '📋', color: '#d97706', desc: 'JSON format', category: 'output' as const,
     fields: [{ key: 'file_path', label: 'Output path', placeholder: 'e.g. output/results.json' }] },
   { type: 'db_sink', label: 'Database', icon: '🗃️', color: '#4f46e5', desc: 'Insert into table', category: 'output' as const,
-    fields: [{ key: 'table_name', label: 'Table name', placeholder: 'e.g. public.results' }, { key: 'connection_string', label: 'Connection', placeholder: 'postgresql://...' }] },
+    fields: [{ key: 'table_name', label: 'Table name', placeholder: 'e.g. public.results' }] },
   { type: 's3_sink', label: 'S3 / Cloud', icon: '☁️', color: '#ea580c', desc: 'Cloud storage', category: 'output' as const,
     fields: [{ key: 'bucket', label: 'Bucket', placeholder: 'my-output-bucket' }, { key: 'key', label: 'Object key', placeholder: 'processed/output.parquet' }] },
   { type: 'excel_sink', label: 'Excel', icon: '📊', color: '#16a34a', desc: 'Excel spreadsheet', category: 'output' as const,
@@ -140,7 +143,17 @@ function graphToWorkflow(pNodes: PNode[], pEdges: PEdge[]) {
     const yOffset = (colSize - 1) * yGap / 2;
     return { id: n.id, type: n.type, label: n.label, params: { ...n.params }, position: { x: 100 + c * xGap, y: 150 + row * yGap - yOffset }, risk: 'low' as const };
   });
-  const connections = pEdges.map(e => ({ from_step: e.from, to_step: e.to, condition: e.condition }));
+  // The first step after a Branch gets the rows that match, the next the rest.
+  const splits = new Set(pNodes.filter(n => n.type === 'conditional_split').map(n => n.id));
+  const taken = new Map<string, number>();
+  const connections = pEdges.map(e => {
+    const nth = taken.get(e.from) || 0;
+    taken.set(e.from, nth + 1);
+    return {
+      from_step: e.from, to_step: e.to, condition: e.condition,
+      ...(splits.has(e.from) ? { from_port: nth === 0 ? 'match' : 'default' } : {}),
+    };
+  });
 
   const sources = pNodes.filter(n => n.category === 'source');
   const outputs = pNodes.filter(n => n.category === 'output');
@@ -391,7 +404,7 @@ function loadChatPanelWidth(): number {
 
 export default function ChatPanel() {
   const dark = useDarkMode();
-  const { chatMessages, chatOpen, setChatOpen, sendChat, applyChatDraft, discardChatDraft, useTemplate, loadWorkflow, nodes, edges } = useWorkflowStore();
+  const { chatMessages, chatOpen, setChatOpen, sendChat, applyChatDraft, discardChatDraft, editChatDraft, useTemplate, loadWorkflow, nodes, edges } = useWorkflowStore();
   // The FloatingAgentWidget is hidden on the editor page (see App.tsx),
   // so `askCopilot(prompt)` from places like HeroPromptCard / ConfigPanel
   // / TransformHelper would otherwise push into a void. We subscribe to
@@ -555,7 +568,7 @@ export default function ChatPanel() {
     const label = meta.label + (params.file_path ? `: ${params.file_path}` : params.table_name ? `: ${params.table_name}` : (Object.values(params)[0] ? `: ${String(Object.values(params)[0]).substring(0, 25)}` : ''));
     const id = uid();
     const category = meta.category;
-    const newNode: PNode = { id, type, label, params, category };
+    const newNode: PNode = { id, type, label, params: guidedParams(type, params), category };
 
     setGuided(g => {
       const newNodes = [...g.pNodes, newNode];
@@ -563,11 +576,11 @@ export default function ChatPanel() {
 
       // Auto-connect: if connectFrom is set, create edge
       if (g.connectFrom) {
-        newEdges.push({ from: g.connectFrom, to: id, condition: 'completion' });
+        newEdges.push({ from: g.connectFrom, to: id, condition: 'success' });
       }
       // Auto-connect to join target: new source → join node
       if (g.joinTarget) {
-        newEdges.push({ from: id, to: g.joinTarget, condition: 'completion' });
+        newEdges.push({ from: id, to: g.joinTarget, condition: 'success' });
       }
       return { ...g, phase: 'overview', pNodes: newNodes, pEdges: newEdges, connectFrom: null, currentType: undefined, joinTarget: undefined };
     });
@@ -587,7 +600,7 @@ export default function ChatPanel() {
     const fromNode = guided.pNodes.find(n => n.id === fromId);
     if (fromNode) addGuidedMsg('user', `Also connect ${fromNode.label} → Join`);
     setGuided(g => ({
-      ...g, pEdges: [...g.pEdges, { from: fromId, to: joinId, condition: 'completion' }],
+      ...g, pEdges: [...g.pEdges, { from: fromId, to: joinId, condition: 'success' }],
     }));
     scrollToBottom();
   }, [guided.pNodes, addGuidedMsg, scrollToBottom]);
@@ -648,10 +661,8 @@ export default function ChatPanel() {
             <polyline points="15 18 9 12 15 6" />
           </svg>
         </button>
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-indigo-500" title="Assistant">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-          </svg>
+        <div className="w-8 h-8 rounded-lg flex items-center justify-center text-indigo-500" title="Flow Assistant">
+          <AssistantIcon />
         </div>
       </div>
     );
@@ -660,19 +671,8 @@ export default function ChatPanel() {
   // Detect guided-mode trigger phrases
   const handleSend = async () => {
     if (!input.trim() || sending) return;
-    const lower = input.trim().toLowerCase();
-    if (!guided.active && (
-      lower === 'create a pipeline' || lower === 'guided' || lower === 'guided builder' ||
-      lower.startsWith('guide me') || lower === 'wizard' || lower === 'step by step' ||
-      lower === 'build pipeline' || lower.startsWith('help me build') ||
-      lower.startsWith('i need to build') || lower.startsWith('i want to build') ||
-      lower.startsWith('i want to create') || lower.startsWith('i need to create') ||
-      lower === 'build a pipeline' || lower === 'create pipeline' ||
-      lower === 'new pipeline' || lower.startsWith('build me') ||
-      lower.startsWith('create a new') || lower.startsWith('make a pipeline') ||
-      lower.startsWith('start a pipeline') || lower.startsWith('set up a pipeline') ||
-      lower.startsWith('setup a pipeline')
-    )) {
+    // Only a bare "build a pipeline". A request that says what to build is drafted.
+    if (!guided.active && wantsGuidedBuilder(input)) {
       useWorkflowStore.setState((s) => ({
         chatMessages: [...s.chatMessages, { role: 'user' as const, content: input.trim() }],
       }));
@@ -734,11 +734,7 @@ export default function ChatPanel() {
     return (
       <div className="flex gap-2 justify-start">
         {/* AI avatar */}
-        <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5">
-            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-          </svg>
-        </div>
+        <AssistantAvatar size={24} />
 
         {/* Card */}
         <div className="flex-1 min-w-0 rounded-2xl rounded-bl-md border border-indigo-200 p-3 shadow-sm" style={{ background: dark ? '#1a2332' : 'linear-gradient(135deg, #eef2ff, #f8faff)' }}>
@@ -1074,13 +1070,9 @@ export default function ChatPanel() {
       {/* Header — accurate name + capability subline */}
       <div className="px-4 py-3 border-b border-slate-200/60 shrink-0" style={{ background: dark ? '#0f1726' : 'linear-gradient(135deg, #f8fafc, #eef2ff)' }}>
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-xl flex items-center justify-center shadow-sm" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-            </svg>
-          </div>
+          <AssistantAvatar size={32} />
           <div className="flex-1 min-w-0">
-            <div className="text-sm font-bold text-slate-800">Assistant</div>
+            <div className="text-sm font-bold text-slate-800">Flow Assistant</div>
             <div className="text-[12px] text-slate-500">Build · Explain · Fix</div>
           </div>
           {aiAvailable !== null && (
@@ -1090,8 +1082,8 @@ export default function ChatPanel() {
               }`}
               title={
                 aiAvailable
-                  ? 'AI provider connected — answers use your configured LLM (Account → AI Provider).'
-                  : 'No AI provider — falling back to deterministic rule-based planner. Configure a provider in Account → AI Provider for richer answers.'
+                  ? 'An AI model is connected. Change it in Insights → AI Provider.'
+                  : 'No AI model is connected. Flow Assistant reads plainly written steps by fixed rules. Connect a model in Insights → AI Provider for longer requests.'
               }
             >
               {aiAvailable ? '\u26A1 AI' : '\u{1F4D0} Rules'}
@@ -1246,9 +1238,7 @@ export default function ChatPanel() {
             // Answered: the answer sits right below, so the options needn't stay.
             return (
               <div key={i} className="flex gap-2 justify-start">
-                <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
-                </div>
+                <AssistantAvatar size={24} />
                 <div className="max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed bg-slate-50 text-slate-600 rounded-2xl rounded-bl-md border border-slate-200">
                   {clarify.detected_intent}. I asked a few quick questions first.
                 </div>
@@ -1259,9 +1249,7 @@ export default function ChatPanel() {
             <div key={i}>
               <div className={`flex gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
                 {!isUser && (
-                  <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
-                  </div>
+                  <AssistantAvatar size={24} />
                 )}
                 <div className={`max-w-[85%] px-3.5 py-2.5 text-sm leading-relaxed ${
                   isUser ? 'bg-indigo-600 text-white rounded-2xl rounded-br-md shadow-sm' : 'bg-slate-50 text-slate-600 rounded-2xl rounded-bl-md border border-slate-200'
@@ -1316,36 +1304,13 @@ export default function ChatPanel() {
                 </div>
               )}
               {!isUser && msg.draft && (
-                <div data-testid="chat-draft-card" className="ml-8 mt-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-700">
-                    {msg.draft.workflow.name} · {msg.draft.workflow.steps.length} steps
-                  </div>
-                  <ol className="mt-2 space-y-1">
-                    {msg.draft.workflow.steps.map((step: any, n: number) => (
-                      <li key={step.id} className="flex items-baseline gap-2 text-xs text-slate-600">
-                        <span className="w-4 shrink-0 text-right text-slate-400">{n + 1}</span>
-                        <span className="min-w-0 flex-1 truncate">{step.label}</span>
-                        <span className="shrink-0 font-mono text-[10px] text-slate-400">{step.type}</span>
-                      </li>
-                    ))}
-                  </ol>
-                  {msg.draft.status === 'pending' ? (
-                    <div className="mt-3 flex gap-2">
-                      <button
-                        onClick={() => applyChatDraft(i)}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
-                      >Apply to canvas</button>
-                      <button
-                        onClick={() => discardChatDraft(i)}
-                        className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-                      >Discard</button>
-                    </div>
-                  ) : (
-                    <div className="mt-2 text-xs font-medium text-slate-500">
-                      {msg.draft.status === 'applied' ? 'Applied to canvas' : 'Discarded'}
-                    </div>
-                  )}
-                </div>
+                <DraftCard
+                  draft={msg.draft}
+                  className="ml-8 mt-2"
+                  onChange={(workflow) => editChatDraft(i, workflow)}
+                  onApply={() => applyChatDraft(i)}
+                  onDiscard={() => discardChatDraft(i)}
+                />
               )}
               {actions.length > 0 && (
                 <div className="flex gap-1.5 mt-2 ml-8 flex-wrap">
@@ -1366,9 +1331,7 @@ export default function ChatPanel() {
           return (
             <div key={`gc-${i}`} className={`flex gap-2 ${isUser ? 'justify-end' : 'justify-start'}`}>
               {!isUser && (
-                <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 mt-0.5" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
-                </div>
+                <AssistantAvatar size={24} />
               )}
               <div className={`max-w-[85%] px-3.5 py-2 text-sm leading-relaxed ${
                 isUser ? 'bg-indigo-500 text-white rounded-2xl rounded-br-md shadow-sm' : 'bg-slate-50 text-slate-600 rounded-2xl rounded-bl-md border border-slate-200'
@@ -1388,9 +1351,7 @@ export default function ChatPanel() {
         {/* Typing indicator */}
         {sending && (
           <div className="flex gap-2 justify-start">
-            <div className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'linear-gradient(135deg, #6366f1, #4f46e5)' }}>
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
-            </div>
+            <AssistantAvatar size={24} />
             <div className="bg-slate-50 border border-slate-200 px-4 py-3 rounded-2xl rounded-bl-md">
               <div className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 animate-bounce" style={{ animationDelay: '0ms' }} />

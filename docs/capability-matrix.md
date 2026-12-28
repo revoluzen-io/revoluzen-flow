@@ -26,7 +26,7 @@ Legend: ✅ Supported · ◐ Partial / limited · ✕ Not in OSS
 | Cross-pipeline orchestration (one pipeline triggers another) | ◐ | Only via an explicit `execute_pipeline` step inside a pipeline — there is **no** scheduler-level cross-pipeline dependency graph. |
 | Change data capture (CDC) | ◐ | Kafka/Debezium + Postgres logical-decoding code exists, but reads a **bounded snapshot batch**, not a continuous stream. Edition docs mark CDC **Plus-only**. |
 | Lineage | ◐ | A base run/column-level lineage store exists in OSS code, but the edition matrix currently lists lineage as Plus-only — see *Known inconsistencies*. |
-| AI Copilot / assistants | ✅ | Pipeline-authoring Copilot + node helpers (explain, fix-error, suggest-SQL). LLM-first with deterministic rule fallbacks; embedding/guardrail/semantic-router nodes run offline via a hash-embedding fallback. This is an **assistant**, not model training. |
+| Flow Assistant / assistants | ✅ | Pipeline-authoring Flow Assistant + node helpers (explain, fix-error, suggest-SQL). LLM-first with deterministic rule fallbacks; embedding/guardrail/semantic-router nodes run offline via a hash-embedding fallback. This is an **assistant**, not model training. |
 
 ## Connectors
 

@@ -14,7 +14,7 @@ For "who changed this connection?", open it on the Connections page and choose *
 
 **Not here:** Insights → Activity lists AI requests (see 2), not audit events.
 
-### 2. Agent trace store — every Copilot run
+### 2. Agent trace store — every Flow Assistant run
 
 Per `edition-matrix.md` line 103: "Trace store (every run persisted with replay-safe step records) ✅ ✅".
 
@@ -25,7 +25,7 @@ Every agent run captures:
 - Per-step: `tool_name`, input/output **hashes only** (never raw values per AI_BOUNDARY_CONTRACT §2), latency, tokens in/out, redactions count
 - Total tokens + estimated cost
 
-**Where to view:** Insights → Activity: one row per AI request with the model, tokens, estimated cost and the result; click a row for its steps. Besides Copilot runs, the same store keeps the AI calls other features make (drafting a pipeline in the Editor, SQL help, run and notification summaries), each marked with where it came from.
+**Where to view:** Insights → Activity: one row per AI request with the model, tokens, estimated cost and the result; click a row for its steps. Besides Flow Assistant runs, the same store keeps the AI calls other features make (drafting a pipeline in the Editor, SQL help, run and notification summaries), each marked with where it came from.
 
 **API:** `GET /api/v1/activity?scope=ai` (the Activity page's feed, with totals for the window), `GET /api/ai/agent/traces?limit=20`, `GET /api/ai/agent/trace/{run_id}` for the full detail.
 

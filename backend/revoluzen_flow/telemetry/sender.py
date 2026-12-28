@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from typing import Any, Deque, Optional
 from uuid import uuid4
 
+from revoluzen_flow.connections.runtime import air_gap_blocks
 from revoluzen_flow.telemetry.consent import is_telemetry_enabled
 
 logger = logging.getLogger("revoluzen_flow.telemetry.sender")
@@ -267,6 +268,8 @@ async def _send_one(http_client: Any, ev: _QueuedEvent) -> bool:
     object with `.post(url, json=, timeout=)` so tests can pass a fake.
     """
     ev.attempts += 1
+    if air_gap_blocks("telemetry send"):
+        return False
     try:
         resp = await http_client.post(
             _TELEMETRY_URL,
@@ -319,6 +322,10 @@ async def send_event(
     Never raises — wraps every error in a debug log.
     """
     try:
+        # Air-gapped beats consent: nothing is queued, so nothing can leave
+        # later if the flag is flipped off without a restart.
+        if air_gap_blocks("telemetry send"):
+            return False
         if not is_telemetry_enabled(db):
             return False
         payload = build_event(

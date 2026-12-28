@@ -38,7 +38,7 @@ Only if you configure a managed-LLM provider, and only the fields declared in ea
 
 ## 3. Who can do what?
 
-OSS Free is a single-operator install — there is no multi-user role model. Team-oriented role-based access control ships in Revoluzen Flow Enterprise (see revoluzen.io/flow).
+OSS Free is a single-operator install — there is no multi-user role model. Team-oriented role-based access control ships in Revoluzen Flow Enterprise (see revoluzen.io/products/flow-enterprise).
 
 For AI specifically (added in Step 1.5b):
 - **Per-tool RBAC binding** — Viewer can call `query_metrics` (read-only); only Data Engineer+ can call `compose_report` (safe-derived-write); only Workspace Admin can call `create_schedule` / `send_to_destination` (high-impact write).

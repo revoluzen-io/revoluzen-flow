@@ -1,8 +1,8 @@
-"""SSRF-hardened URL fetch for the Copilot ``web_fetch`` tool.
+"""SSRF-hardened URL fetch for Flow Assistant ``web_fetch`` tool.
 
 Mirrors the redirect-revalidation discipline of
 ``connectors.ai_authoring.fetch_openapi_spec`` but is content-agnostic: it
-returns the decoded body text plus metadata, letting the Copilot read a public
+returns the decoded body text plus metadata, letting Flow Assistant read a public
 docs page or pull an OpenAPI/JSON document. Every URL — the initial one and
 each redirect ``Location`` — is validated through
 :func:`revoluzen_flow.security.ssrf.check_url` before a socket is opened.
@@ -60,7 +60,7 @@ def fetch_url_text(url: str, *, timeout: float = DEFAULT_TIMEOUT) -> dict:
         req = urllib.request.Request(
             current_url,
             headers={
-                "User-Agent": "Revoluzen Flow/1.0 Copilot-web-fetch",
+                "User-Agent": "Revoluzen Flow/1.0 Flow Assistant-web-fetch",
                 "Accept": "application/json, application/yaml, text/yaml, text/html, text/plain, */*;q=0.1",
             },
         )

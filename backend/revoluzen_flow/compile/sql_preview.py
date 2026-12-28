@@ -214,11 +214,14 @@ def _compile_deduplicate(step: dict, input_cte: str) -> Optional[str]:
 
 def _compile_rename(step: dict, input_cte: str) -> Optional[str]:
     """Mirror of nodes/activities.py RenameNode — projects the mapped columns
-    (empty mappings = passthrough)."""
-    mappings = (step.get("params", {}) or {}).get("mappings", {})
+    (empty mappings = passthrough), or every column with keep_unmapped."""
+    params = step.get("params", {}) or {}
+    mappings = params.get("mappings", {})
     if not mappings:
         return f"SELECT *\nFROM {input_cte}"
     parts = ", ".join(f'"{old}" AS "{new}"' for old, new in mappings.items())
+    if params.get("keep_unmapped"):
+        return f"SELECT * RENAME ({parts})\nFROM {input_cte}"
     return f"SELECT {parts}\nFROM {input_cte}"
 
 
@@ -534,6 +537,10 @@ def compile_workflow_to_sql(workflow: dict) -> CompiledSql:
 
     order = _toposort(list(steps), preds)
 
+    # An On Failure link carries a failure, not rows, so there is no SQL for it.
+    after_failure = {c.get("to_step") for c in workflow.get("connections", [])
+                     if c.get("condition") == "failure"}
+
     cte_of: dict[str, str] = {}
     ctes: list[tuple[str, str]] = []
     boundaries: list[dict] = []
@@ -568,12 +575,17 @@ def compile_workflow_to_sql(workflow: dict) -> CompiledSql:
         subquery, FROM-first and nested-SELECT forms. Only the CTE-body
         form fails.)
         """
-        return all(_is_sink(_step_type(steps[n])) for n in succs.get(sid, []))
+        return all(_is_sink(_step_type(steps[n])) for n in succs.get(sid, []) if n not in after_failure)
 
     for sid in order:
         step = steps[sid]
         t = _step_type(step)
         ins = preds[sid]
+
+        if sid in after_failure:
+            boundaries.append({"id": sid, "type": t,
+                               "reason": "runs only after another step fails"})
+            continue
 
         if _is_sink(t):
             if len(ins) == 1 and ins[0] in cte_of:

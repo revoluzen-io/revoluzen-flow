@@ -6,7 +6,7 @@ This document describes what data Revoluzen Flow collects, where it lives, who c
 
 ## Scope
 
-This policy covers **Revoluzen Flow** — the open-source pipeline orchestrator distributed under Apache License 2.0 from this repository. **Revoluzen Flow Enterprise** (the commercial edition) has its own privacy + DPA terms; see https://revoluzen.io/flow/legal.
+This policy covers **Revoluzen Flow** — the open-source pipeline orchestrator distributed under Apache License 2.0 from this repository. **Revoluzen Flow Enterprise** (the commercial edition) has its own privacy + DPA terms; see https://revoluzen.io/legal/privacy.
 
 ## Plain-language summary
 

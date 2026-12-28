@@ -36,6 +36,9 @@ import { ModuleIcon } from '../ModulesPanel';
 import { nodeTypeLabel } from '../modulesPanelData';
 import { toast } from '../Toast';
 import { diffVersions, type SettingRow, type StepChange, type StepDiff, type VersionDiff } from './versionDiff';
+import { LINK_STYLES } from '../../utils/linkCondition';
+import { areaNodes, areasOf, isAreaNodeId, type CanvasArea } from '../../utils/canvasAreas';
+import StickyNote from '../nodes/StickyNote';
 
 type View = 'canvas' | 'list';
 type NodeKind = StepChange | 'plain';
@@ -185,7 +188,7 @@ function RemovedLinkEdge({ sourceX, sourceY, targetX, targetY, markerEnd, style 
   return <BaseEdge path={`M ${sourceX},${sourceY} Q ${mx},${my} ${targetX},${targetY}`} markerEnd={markerEnd} style={style} />;
 }
 
-const NODE_TYPES = { versionStep: VersionStepNode };
+const NODE_TYPES = { versionStep: VersionStepNode, stickyNote: StickyNote };
 const EDGE_TYPES = { removedLink: RemovedLinkEdge };
 
 const EDGE_COLOR: Record<string, string> = { same: '#94a3b8', added: '#16a34a', removed: '#dc2626', plain: '#64748b' };
@@ -203,6 +206,14 @@ function laidOut(steps: { id: string; position: { x: number; y: number } }[]): R
       : { x: s.position.x * LAYOUT_SCALE, y: s.position.y * LAYOUT_SCALE };
   });
   return out;
+}
+
+/** The notes on the scaled layout, made smaller with it so they do not cover the steps. */
+function notesLaidOut(areas: CanvasArea[], steps: { position: { x: number; y: number } }[]): FlowNode[] {
+  if (steps.every((s) => !s.position.x && !s.position.y)) return [];
+  return areaNodes(areas.map((a) => ({
+    ...a, x: a.x * LAYOUT_SCALE, y: a.y * LAYOUT_SCALE, width: a.width * LAYOUT_SCALE, height: a.height * LAYOUT_SCALE,
+  })), { locked: true });
 }
 
 function flowForDiff(diff: VersionDiff, selected: string | null): { nodes: FlowNode[]; edges: Edge[] } {
@@ -227,7 +238,7 @@ function flowForDiff(diff: VersionDiff, selected: string | null): { nodes: FlowN
     },
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: EDGE_COLOR[l.kind] },
   }));
-  return { nodes, edges };
+  return { nodes: [...notesLaidOut(diff.areas, diff.steps), ...nodes], edges };
 }
 
 function flowForVersion(wf: any, selected: string | null): { nodes: FlowNode[]; edges: Edge[] } {
@@ -248,7 +259,7 @@ function flowForVersion(wf: any, selected: string | null): { nodes: FlowNode[]; 
     style: { stroke: EDGE_COLOR.plain, strokeWidth: 2 },
     markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: EDGE_COLOR.plain },
   }));
-  return { nodes, edges };
+  return { nodes: [...notesLaidOut(areasOf(wf), steps), ...nodes], edges };
 }
 
 function StepCanvas({
@@ -288,7 +299,7 @@ function StepCanvas({
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
-        onNodeClick={(_, n) => onPick(n.id)}
+        onNodeClick={(_, n) => { if (!isAreaNodeId(n.id)) onPick(n.id); }}
         panOnDrag
         zoomOnScroll
         preventScrolling
@@ -436,6 +447,7 @@ function ChangeList({ diff, from, to, toIsCurrent }: { diff: VersionDiff; from: 
             {changedLinks.map((l, i) => (
               <li key={i} className={`px-2.5 py-1.5 rounded-lg text-[12.5px] ${l.kind === 'added' ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`}>
                 {l.kind === 'added' ? '+ ' : '− '}{name(l.from)} → {name(l.to)}
+                {l.condition !== 'success' && ` (${LINK_STYLES[l.condition].label})`}
               </li>
             ))}
           </ul>
@@ -547,6 +559,7 @@ function useVersionActions(ctx: ActionContext) {
         parameters: wf?.parameters || [],
         steps: wf?.steps || [],
         connections: wf?.connections || [],
+        areas: wf?.areas || [],
       });
       toast.success('New pipeline created', `“${created?.workflow?.name || name.trim()}” is a draft in the same folder.`);
       onChanged?.();
@@ -873,7 +886,7 @@ export default function PipelineVersions({
       const lo = Math.min(from, to);
       const restored = restoredFrom(byNumber.get(hi)) === lo ? ` Version ${hi} restored version ${lo}.` : '';
       return diff.layoutOnly
-        ? `Only the steps' places on the canvas differ.${restored}`
+        ? `Only the ${diff.areasMoved ? '' : "steps' "}places on the canvas differ.${restored}`
         : `These two versions are the same.${restored}`;
     }
     return null;

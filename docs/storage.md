@@ -225,4 +225,4 @@ OSS today carries the `backend` column on every row but only the `local` value i
 
 **Where do pipeline outputs go?** Pipelines that write to managed tables land them in `tables/{ws}/{schema}/{name}/`. Pipelines that write to file paths land them in whatever path their sink configures — by convention `outputs/{ws}/{pipeline_id}/{run_id}/{filename}` so the Outputs tab can group them. The reconciler picks this up automatically.
 
-**Can the AI Copilot upload files for me?** No — file upload requires a human-driven file picker for security reasons. The AI can suggest *which* file to upload + draft a pipeline that uses it once uploaded.
+**Can the Flow Assistant upload files for me?** No — file upload requires a human-driven file picker for security reasons. The AI can suggest *which* file to upload + draft a pipeline that uses it once uploaded.

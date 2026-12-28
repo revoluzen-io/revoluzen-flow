@@ -2,7 +2,7 @@
 list_quality_rule_sets tool — read-only.
 
 The workspace's shared quality rule sets: named Data Quality rules many
-pipelines use. When the Copilot drafts a Data Quality step that checks what
+pipelines use. When Flow Assistant drafts a Data Quality step that checks what
 a set already checks, it can pick the set (the step's ``rule_sets`` setting,
 a list of set ids) instead of typing the rules again, so a later fix to the
 set reaches this pipeline too.

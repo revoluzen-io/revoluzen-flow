@@ -1,7 +1,7 @@
 # Code generation training — Revoluzen Flow-specific code prompts and answers
 
 Each entry is a user prompt + the correct code sample targeting Revoluzen Flow's
-actual APIs, node types, and conventions. The Copilot uses these to
+actual APIs, node types, and conventions. Flow Assistant uses these to
 generate accurate code when the user asks for help.
 
 **Rules:**

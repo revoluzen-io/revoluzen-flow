@@ -10,7 +10,7 @@ The page reads GET /api/v1/activity?scope=ai. These tests pin:
     on it;
   * who sees whose runs: admins everyone's, other people their own, a
     caller who is not signed in only runs made without signing in;
-  * the Copilot's one-call answers (single-shot and hybrid lanes) are
+  * Flow Assistant's one-call answers (single-shot and hybrid lanes) are
     recorded, so their tokens and cost are counted.
 """
 
@@ -157,7 +157,7 @@ def test_usage_queries_without_a_database_are_empty():
 
 @pytest.fixture
 def world(_revoluzen_flow_test_db, monkeypatch):
-    """Stores wired into app_state, two people, Copilot runs and pipeline runs."""
+    """Stores wired into app_state, two people, Flow Assistant runs and pipeline runs."""
     from revoluzen_flow.api import activity
     from revoluzen_flow.main import app_state
 
@@ -539,7 +539,7 @@ def test_activity_says_where_each_request_came_from(world, recorded):
     assert events["r-editor"]["details"]["source"] == "planner.ai_generate_pipeline"
     assert events["r-editor"]["details"]["feature"] == "Draft a pipeline"
     assert events["r-ana"]["details"]["source"] == "copilot"
-    assert events["r-ana"]["details"]["feature"] == "Copilot"
+    assert events["r-ana"]["details"]["feature"] == "Flow Assistant"
     split = {s["source"]: s["requests"] for s in out["summary"]["by_source"]}
     assert split == {"copilot": 4, "planner.ai_generate_pipeline": 1}
 

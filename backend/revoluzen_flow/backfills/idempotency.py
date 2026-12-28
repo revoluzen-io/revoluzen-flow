@@ -78,7 +78,7 @@ def classify(step_type: str, params: dict[str, Any] | None = None) -> Idempotenc
         if mode in ("replace", "overwrite", "create", "truncate"):
             return "replace"
         if mode in ("merge", "upsert"):
-            keys = p.get("merge_on") or p.get("upsert_keys") or p.get("keys")
+            keys = p.get("merge_on") or p.get("upsert_keys") or p.get("primary_keys") or p.get("keys")
             return "merge" if isinstance(keys, list) and len(keys) > 0 else "merge"
         if mode in ("append", ""):
             return "append_risky"

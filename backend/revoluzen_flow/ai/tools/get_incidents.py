@@ -4,7 +4,7 @@ get_incidents tool — read-only.
 The pipelines that are failing right now, and for one of them what an
 operator asks first: when it last worked, which versions were saved since,
 what the failed step reads from and feeds, the cause class of the error,
-and what the auto-recover policy has already tried. Lets the Copilot start
+and what the auto-recover policy has already tried. Lets Flow Assistant start
 a diagnosis from what changed instead of from the error text alone.
 
 Sends no row values: incident fields, step names and version notes only.

@@ -3,7 +3,7 @@
 Picking the key is the part of a join people get wrong: the column names
 differ (`customer_id` on orders, `id` on customers), the types differ (a key
 read as text on one side and a number on the other), or the obvious pair
-shares no values at all. The repair evaluation found the Copilot making the
+shares no values at all. The repair evaluation found Flow Assistant making the
 same mistake. This looks at both sides' samples and ranks the pairs that
 actually line up.
 
@@ -33,7 +33,7 @@ Evidence for each candidate pair of columns, one from each side:
   unique" and a region shared by every row outranked it.
 
 Returns column names, percentages and counts only, never a row's values, so
-the result can go to the Copilot, which works from names only.
+the result can go to Flow Assistant, which works from names only.
 """
 
 from __future__ import annotations

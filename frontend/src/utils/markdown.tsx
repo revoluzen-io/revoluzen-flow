@@ -18,6 +18,12 @@ import type { ReactNode } from 'react';
 // Extracted from DocsReference so both viewers share one renderer.
 // ═══════════════════════════════════════════════════════════════════════
 
+/** An indented line under a list item belongs to that item: it is the same
+ *  sentence, wrapped in the file. An indented code block or a new item is not. */
+export function continuesItem(line: string): boolean {
+  return /^\s{2,}\S/.test(line) && !/^\s*([-*]\s|\d+\.\s|```|>|#|\|)/.test(line);
+}
+
 export function renderMarkdown(src: string): ReactNode {
   if (!src) return null;
 
@@ -137,8 +143,9 @@ function TextBlock({ src }: { src: string }): ReactNode {
     // Bullet list
     if (/^\s*[-*]\s+/.test(line)) {
       const items: string[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
+      while (i < lines.length && (/^\s*[-*]\s+/.test(lines[i]) || continuesItem(lines[i]))) {
+        if (continuesItem(lines[i])) items[items.length - 1] += ` ${lines[i].trim()}`;
+        else items.push(lines[i].replace(/^\s*[-*]\s+/, ''));
         i++;
       }
       out.push(
@@ -163,6 +170,11 @@ function TextBlock({ src }: { src: string }): ReactNode {
       while (i < lines.length) {
         if (/^\s*\d+\.\s+/.test(lines[i])) {
           items.push(lines[i].replace(/^\s*\d+\.\s+/, ''));
+          i++;
+          continue;
+        }
+        if (continuesItem(lines[i])) {
+          items[items.length - 1] += ` ${lines[i].trim()}`;
           i++;
           continue;
         }

@@ -15,7 +15,7 @@ The OSS edition is the full deterministic execution engine plus AI assistance. I
 - **AI provider API keys encrypted at rest** — same Fernet encryptor wraps Anthropic / OpenAI / OpenRouter etc. keys
 - **20 OSS pipeline templates** — simple ETL, dedup, aggregation, data-quality starters
 - **Expression engine** — `$json`, `$now`, `$('Node')` references in node params
-- **AI Copilot** with local Ollama (default) or cloud provider opt-in
+- **Flow Assistant** with local Ollama (default) or cloud provider opt-in
 - **Agent-tool RBAC** — 4 roles × 2 envs × 3 tiers gating what the LLM can call. (Distinct from workspace RBAC which is Plus-only.)
 - **Inline AI helpers** — SQL helper, transform helper, diagnose-error, post-run summary, pre-run validate, anomaly detect
 - **OpenRouter model browser** with free-tier filter and tools-only filter
@@ -37,7 +37,7 @@ The OSS edition is the full deterministic execution engine plus AI assistance. I
 
 Adds team-scale governance and enterprise execution. Operators install the same Docker image and unlock with a license key. Plus features:
 
-Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance, enterprise connectors, multi-worker horizontal scaling, a workspace credential vault, SSO, audit-log retention, and richer notification / alerting / collaboration surfaces on top of the OSS engine. See [revoluzen.io/flow](https://revoluzen.io/flow) for the full Plus feature list and pricing.
+Revoluzen Flow Enterprise is a paid extension that adds team-oriented governance, enterprise connectors, multi-worker horizontal scaling, a workspace credential vault, SSO, audit-log retention, and richer notification / alerting / collaboration surfaces on top of the OSS engine. See [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for the full Plus feature list and pricing.
 
 ## What's NOT in either edition
 
@@ -45,7 +45,7 @@ Revoluzen Flow does not offer:
 
 - **SaaS / hosted version** — Revoluzen Flow is self-hosted only. There is no cloud-hosted Revoluzen Flow to sign up for.
 - **Multi-tenant isolation between separate organisations** — Revoluzen Flow is single-tenant; one install serves one team.
-- **AI fine-tuning** — the AI Copilot uses prompt-injection of context (Layer 1 + Layer 2 + tools) to know the product. No model fine-tuning is offered.
+- **AI fine-tuning** — the Flow Assistant uses prompt-injection of context (Layer 1 + Layer 2 + tools) to know the product. No model fine-tuning is offered.
 - **Distributed crash-resilient queue coordination** — single-node only in OSS.
 
 ## How to upgrade
@@ -54,4 +54,4 @@ Operators upgrade by entering a license key in **Settings → License**. The key
 
 ## What if I'm asked something Plus-only on a Free install?
 
-The AI Copilot is aware of the edition (via the session context block) and won't suggest Plus features to a Free user. If a Free user asks about a team-governance capability, the assistant will explain that it is Revoluzen Flow Enterprise and link to the upgrade path.
+The Flow Assistant is aware of the edition (via the session context block) and won't suggest Plus features to a Free user. If a Free user asks about a team-governance capability, the assistant will explain that it is Revoluzen Flow Enterprise and link to the upgrade path.

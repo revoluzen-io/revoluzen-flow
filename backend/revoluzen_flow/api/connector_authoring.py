@@ -162,14 +162,18 @@ async def author_from_openapi(req: FromOpenApiRequest) -> AuthorResponse:
         raise HTTPException(500, "generation failed") from exc
 
     from revoluzen_flow.connectors.openapi_import import manifest_from_openapi
+    paging_warnings: list[str] = []
     try:
-        runtime = manifest_from_openapi(spec, connector_id=req.connector_id)
+        runtime = manifest_from_openapi(spec, connector_id=req.connector_id, warnings=paging_warnings)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     if req.display_name:
         runtime["name"] = req.display_name
     runtime["category"] = req.category
-    return AuthorResponse(**result, runtime_manifest=runtime)
+    # Shown under the draft, so a stream that will read one page only is never a surprise.
+    validation = dict(result.get("validation") or {})
+    validation["warnings"] = [*(validation.get("warnings") or []), *paging_warnings]
+    return AuthorResponse(**{**result, "validation": validation}, runtime_manifest=runtime)
 
 
 @router.post("/from-samples", response_model=AuthorResponse)
@@ -264,7 +268,8 @@ async def author_from_openapi_runtime(req: FromOpenApiRequest) -> RuntimeManifes
 
     try:
         from revoluzen_flow.connectors.openapi_import import manifest_from_openapi
-        manifest = manifest_from_openapi(spec, connector_id=req.connector_id)
+        paging_warnings: list[str] = []
+        manifest = manifest_from_openapi(spec, connector_id=req.connector_id, warnings=paging_warnings)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -277,6 +282,8 @@ async def author_from_openapi_runtime(req: FromOpenApiRequest) -> RuntimeManifes
         f"data_path/pagination, then Save it as a Beta connector to use it in the "
         "SaaS Connector node (no restart needed)."
     )
+    if paging_warnings:
+        note += " " + " ".join(paging_warnings)
     return RuntimeManifestResponse(manifest=manifest, note=note)
 
 

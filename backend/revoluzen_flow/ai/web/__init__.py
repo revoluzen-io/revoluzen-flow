@@ -1,7 +1,7 @@
-"""Opt-in web access for the Copilot (READ-tier tools).
+"""Opt-in web access for Flow Assistant (READ-tier tools).
 
 Revoluzen Flow is local-first and ships with **no** web access for the agent —
-the Copilot cannot browse the internet by default. Web access is turned on in
+Flow Assistant cannot browse the internet by default. Web access is turned on in
 one of two ways (either is sufficient):
 
   * **Runtime toggle** (preferred, no restart): an admin flips "Allow web

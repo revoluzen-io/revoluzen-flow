@@ -101,9 +101,9 @@ async def _handler(inputs: dict[str, Any], ctx: ToolContext) -> dict[str, Any]:
         raise ValueError(f"Drafted IR didn't validate as a Workflow: {e}")
 
     change_summary = (
-        f"Modified via Copilot from draft {draft_id[-8:]}"
+        f"Modified via Flow Assistant from draft {draft_id[-8:]}"
         if is_modification else
-        f"Created via Copilot from draft {draft_id[-8:]}"
+        f"Created via Flow Assistant from draft {draft_id[-8:]}"
     )
     version = store.save(wf, change_summary=change_summary, created_by=ctx.user_id or "agent")
 

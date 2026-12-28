@@ -27,6 +27,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkflowStore } from '../stores/workflowStore';
+import { edgeToConnection } from '../utils/linkCondition';
 import { api, type StepSchemaResponse, type SchemaColumn } from '../api/client';
 import { schemaStabilityFor } from '../utils/nodeArity';
 
@@ -261,7 +262,11 @@ function applyTrivialTransform(
   switch (stepType) {
     case 'rename': {
       const map: Record<string, string> = params.mappings || params.rename_map || {};
-      return inputCols.map((c) => ({
+      // Without keep_unmapped the step outputs only the columns it lists.
+      const kept = params.keep_unmapped || Object.keys(map).length === 0
+        ? inputCols
+        : inputCols.filter((c) => map[c.name]);
+      return kept.map((c) => ({
         ...c,
         name: typeof map[c.name] === 'string' && map[c.name] ? map[c.name] : c.name,
       }));
@@ -327,13 +332,9 @@ function nodesToWorkflow(
       position: { x: n.position?.x || 0, y: n.position?.y || 0 },
     })),
     connections: edges.map((e) => ({
-      from_step: e.source,
-      to_step: e.target,
-      from_port: e.sourceHandle || 'output',
-      to_port: e.targetHandle || 'input',
-      // Carry the per-edge alias so the schema preview reflects the same
+      // With the per-edge alias, so the schema preview reflects the same
       // table names the executor will register for SQL Transform.
-      ...((e.data as any)?.alias ? { alias: (e.data as any).alias } : {}),
+      ...edgeToConnection(e),
     })),
   };
 }

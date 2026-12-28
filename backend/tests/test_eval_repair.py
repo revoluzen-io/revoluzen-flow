@@ -328,10 +328,10 @@ def test_dropping_a_business_filter_while_fixing_is_caught():
     assert result["passed"] is False
 
 
-def _rename_back(mappings: dict[str, str]) -> Any:
+def _rename_back(mappings: dict[str, str], **params: Any) -> Any:
     return tool_turn("modify_pipeline_step", {"op": "insert", "args": {
         "after_step_id": "src",
-        "step": {"id": "back", "type": "rename", "label": "Name it back", "params": {"mappings": mappings}},
+        "step": {"id": "back", "type": "rename", "label": "Name it back", "params": {"mappings": mappings, **params}},
     }})
 
 
@@ -342,10 +342,15 @@ def test_renaming_the_column_back_is_an_accepted_repair():
     assert result["passed"] is True
 
 
-def test_a_rename_that_loses_other_columns_is_caught():
-    # The Rename node keeps only the columns it maps, so naming just the changed
-    # column makes the run succeed while every other column disappears.
+def test_a_rename_that_names_only_the_changed_column_keeps_the_others():
     result = _play(RENAMED_FILTER, [_rename_back({"order_amount": "amount"})])
+    assert result["checks"]["repaired"] is True, result["notes"]
+
+
+def test_a_rename_that_loses_other_columns_is_caught():
+    # With keep_unmapped off, naming just the changed column makes the run
+    # succeed while every other column disappears.
+    result = _play(RENAMED_FILTER, [_rename_back({"order_amount": "amount"}, keep_unmapped=False)])
     assert result["checks"]["runs_visible"] is True
     assert result["checks"]["repaired"] is False
     assert any("lacks column" in n for n in result["notes"])

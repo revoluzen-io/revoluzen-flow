@@ -6,7 +6,7 @@
     "category": "saas",
     "vendor": "Salesforce.com Inc.",
     "homepage": "https://salesforce.com",
-    "docs_url": "https://revoluzen.io/connectors/salesforce",
+    "docs_url": "https://revoluzen.io/integrations",
     "oss": true
   },
   "certification": {

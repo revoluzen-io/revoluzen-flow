@@ -224,7 +224,7 @@ def list_connectors() -> dict[str, Any]:
         "maturity_summary": maturity_summary,
         "categories": sorted({c["category"] for c in items}),
         "capabilities_index": sorted({cap for it in items for cap in it["capabilities"]}),
-        "doc_url": "https://docs.revoluzen.io/connectors",
+        "doc_url": "https://revoluzen.io/integrations",
         "cert_matrix_url": "/api/connectors/cert-matrix",
         # v4 — adds capability_levels + maturity per entry, maturity_summary roll-up (T2 2026-05-23).
         "schema_version": "v4",
@@ -346,7 +346,7 @@ _CHANGELOG: list[dict[str, Any]] = [
             "Provider price comparison + recommendation (live OpenRouter feed, hardcoded fallback)",
             "Cloud-first shift: Ollama removed from user-facing recommendation surfaces",
             "Token streaming for Ollama (NDJSON pass-through with tools)",
-            "Copilot-style dock: side drawer + tabs (Chat / Suggestions / History) + slash commands + action chips",
+            "Flow Assistant-style dock: side drawer + tabs (Chat / Suggestions / History) + slash commands + action chips",
         ],
         "deprecated": [
             "Apr 29 Ollama-first stance (reversed; backend support preserved as escape hatch)",
@@ -366,5 +366,5 @@ def get_changelog() -> dict[str, Any]:
     return {
         "entries": _CHANGELOG,
         "count": len(_CHANGELOG),
-        "doc_url": "https://docs.revoluzen.io/changelog",
+        "doc_url": "https://revoluzen.io/changelog",
     }

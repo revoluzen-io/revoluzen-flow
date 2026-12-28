@@ -17,7 +17,7 @@ Three ways to draft:
 * ``rule``: the rule planner, with no model. Deterministic and free, so it
   runs on every release (``.github/workflows/release.yml``).
 * ``live``: the configured provider, through the same planner call the
-  Editor and the Copilot use (``ai_generate_pipeline``). Costs money; run on
+  Editor and Flow Assistant use (``ai_generate_pipeline``). Costs money; run on
   demand. ``--record`` keeps each raw draft.
 * ``replay``: drafts recorded by a live run, converted and run again. Scores
   everything after the model (conversion, steps, engine) on every release

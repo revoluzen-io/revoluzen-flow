@@ -13,10 +13,12 @@ posture per ``project_revoluzen_flow_ollama_first.md``.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import os
 import time
-from typing import Any
+from typing import Any, Iterator
 
 import httpx
 from revoluzen_flow.ai.tls import ai_ssl_context
@@ -116,6 +118,22 @@ def invalidate_ollama_autoprobe() -> None:
 reset_ollama_autoprobe_for_tests = invalidate_ollama_autoprobe
 
 
+_OVERRIDE: contextvars.ContextVar[tuple[str, str, str, str] | None] = contextvars.ContextVar(
+    "revoluzen_flow_ai_provider_override", default=None,
+)
+
+
+@contextlib.contextmanager
+def provider_override(provider: str, api_key: str, model: str, base_url: str = "") -> Iterator[None]:
+    """Use this provider and model for every AI call in this block, and only in
+    this request: how a model is checked before anyone saves it."""
+    token = _OVERRIDE.set(((provider or "").lower().strip(), api_key or "", model or "", base_url or ""))
+    try:
+        yield
+    finally:
+        _OVERRIDE.reset(token)
+
+
 def resolve_provider(
     user_id: str | None = None,
     workspace_id: str | None = None,
@@ -123,6 +141,7 @@ def resolve_provider(
     """Resolve the active AI provider. Returns (provider, api_key, model, base_url).
 
     Resolution order:
+      0. A :func:`provider_override` in force (the model check).
       1. ``workspace_ai_config`` / ``user_ai_config`` via AIConfigStore
          (only consulted when ``user_id`` or ``workspace_id`` is provided —
          endpoints that have request context pass these in).
@@ -132,6 +151,9 @@ def resolve_provider(
     The 4th element ``base_url`` is used for Ollama / Azure / custom
     OpenAI-compatible endpoints. For Claude / OpenAI direct it is "".
     """
+    override = _OVERRIDE.get()
+    if override is not None:
+        return override
     if user_id or workspace_id:
         try:
             from revoluzen_flow.main import app_state
@@ -326,7 +348,7 @@ ROW TRANSFORMS:
 - transform: {"expression": "SELECT *, expression AS new_col FROM source_table"}
 - deduplicate: {"key": ["col1", "col2"], "strategy": "keep_first"}
 - sort: {"sort_by": ["col1", "col2 DESC"]}
-- rename: {"mappings": {"old_name": "new_name"}}
+- rename: {"mappings": {"old_name": "new_name"}} (the other columns are kept. Add "keep_unmapped": false only when the user asks to drop them)
 - typecast: {"casts": {"column_name": "INTEGER"}}
 - derived_column: {"columns": [{"name": "new_col", "expression": "col1 + col2"}]}
 
@@ -342,12 +364,12 @@ SET TRANSFORMS:
 QUALITY:
 - sample: {"method": "first", "count": 100}
 - validate: {"rules": [{"column": "email", "rule": "not_null"}]}
-- conditional_split: {"branches": [{"name": "high_value", "condition": "amount > 1000"}]}
+- conditional_split: {"conditions": [{"name": "high_value", "condition": "amount > 1000"}]}
 
 OUTPUTS:
 - output: {"format": "parquet", "file_path": "output.parquet"}
 - local_table_sink: {"table_name": "target_table", "schema_name": "default", "mode": "replace"}
-- db_sink: {"table_name": "target_table", "write_mode": "append", "connection_string": ""}
+- db_sink: {"connection_id": "", "table": "target_table", "mode": "append"}
 
 Use local_table_sink when the user asks for a managed table or names a table without giving a database connection. Its mode is replace, append or merge.
 
@@ -436,7 +458,7 @@ def _with_glossary(messages: list[dict[str, str]], workspace_id: str | None) -> 
     """The messages with the workspace's meaning of any business term the
     request uses (glossary/store.py) added to the newest user message, so a
     drafted pipeline computes "net revenue" the way this business does. Every
-    pipeline draft comes through here: the Editor's and the Copilot's."""
+    pipeline draft comes through here: the Editor's and Flow Assistant's."""
     try:
         from revoluzen_flow.glossary.store import glossary_block
 

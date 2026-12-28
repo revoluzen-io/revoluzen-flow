@@ -16,7 +16,7 @@
 # whatever that URL serves today, and a product that argues for sovereignty
 # should not ask you to skip that check. To inspect first:
 #
-#   curl -fsSL https://get.revoluzen.io/install.sh -o install.sh
+#   curl -fsSL https://raw.githubusercontent.com/revoluzen-io/revoluzen-flow/main/installer/install.sh -o install.sh
 #   less install.sh && sh install.sh
 #
 # Environment:

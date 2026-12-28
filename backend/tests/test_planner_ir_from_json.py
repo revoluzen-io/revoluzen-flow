@@ -1,7 +1,7 @@
 """Planner JSON → IR: the index-to-id translation both callers now share.
 
 `draft_pipeline_from_intent` skipped this and returned the planner's raw
-output, so a Copilot-drafted pipeline arrived with `from_step: 0` — a step
+output, so a Flow Assistant-drafted pipeline arrived with `from_step: 0` — a step
 id matching nothing — and every step disconnected.
 """
 
