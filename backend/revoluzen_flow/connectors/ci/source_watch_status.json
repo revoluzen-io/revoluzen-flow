@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-12-29T13:14:49.385168+00:00",
+  "generated_at": "2026-12-30T12:28:26.466959+00:00",
   "signals": [
     {
       "connector_id": "asana",
-      "fingerprint": "97155926f3b8fafc27147eb698ae96c06df52a21c963b4324d796c399c162033",
+      "fingerprint": "54a502a61303b07f68136fc412c776d1d4b648ac1254eeeda370355ca84ca625",
       "kind": "spec",
-      "observed": "97155926f3b8",
-      "pinned": "7cb6df72f226",
+      "observed": "54a502a61303",
+      "pinned": "97155926f3b8",
       "severity": "warn",
       "summary": "vendor's published API spec changed since the last run"
     },
