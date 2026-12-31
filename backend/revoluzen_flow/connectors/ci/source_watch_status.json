@@ -1,23 +1,23 @@
 {
-  "generated_at": "2026-12-30T12:28:26.466959+00:00",
+  "generated_at": "2026-12-31T12:50:02.998573+00:00",
   "signals": [
     {
       "connector_id": "asana",
       "fingerprint": "54a502a61303b07f68136fc412c776d1d4b648ac1254eeeda370355ca84ca625",
       "kind": "spec",
       "observed": "54a502a61303",
-      "pinned": "97155926f3b8",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "github",
       "fingerprint": null,
-      "kind": "api_version",
-      "observed": "2026-03-10",
-      "pinned": "2022-11-28",
+      "kind": "probe_error",
+      "observed": null,
+      "pinned": null,
       "severity": "warn",
-      "summary": "vendor has released API version '2026-03-10'; this connector pins '2022-11-28', which is still supported"
+      "summary": "version probe failed: SsrfBlockedError: Host api.github.com resolves to 127.0.0.2 which is blocked (private/loopback/link-local/multicast/reserved). Set REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE=1 to allow internal-network targets in trusted deployments."
     },
     {
       "connector_id": "github",
