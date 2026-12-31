@@ -98,7 +98,8 @@ def _mssql_conn():
     # Built the same way the sink builds it, so a driver/TLS mismatch shows
     # up as a test failure rather than only in production. Driver 18
     # defaults to Encrypt=yes and rejects a container's self-signed cert;
-    # the shared builder is what sets TrustServerCertificate.
+    # with no encryption setting the shared builder asks for "optional",
+    # which connects without checking a certificate.
     return pyodbc.connect(build_mssql_odbc_conn_str({
         "host": c["host"], "port": c["port"], "database": c["database"],
         "user": c["user"], "password": c["password"],
@@ -153,10 +154,7 @@ def _write(engine: str, table: str, rows, mode="merge", merge_on=("id",)):
             table, COLUMNS, rows, mode, None, keys,
         )
     else:
-        node._write_mssql(
-            cfg["host"], cfg["port"], cfg["database"], cfg["user"], cfg["password"],
-            table, COLUMNS, rows, mode, None, keys,
-        )
+        node._write_mssql(cfg, table, COLUMNS, rows, mode, None, keys)
 
 
 def _q(ident: str, engine: str) -> str:

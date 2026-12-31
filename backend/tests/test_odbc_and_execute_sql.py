@@ -190,7 +190,7 @@ def test_synapse_writes_through_the_sql_server_path(monkeypatch):
     calls: list = []
     monkeypatch.setattr(DbSinkNode, "_write_mssql", lambda self, *args: calls.append(args))
     DbSinkNode({})._write_real("synapse", {"host": "ws"}, ("dbo", "t"), ["a"], [(1,)], "append")
-    assert calls and calls[0][0] == "ws"
+    assert calls and calls[0][0] == {"host": "ws"}
 
 
 # ── ODBC for real, through the Microsoft Access Text Driver ────────────────

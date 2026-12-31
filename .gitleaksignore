@@ -26,3 +26,7 @@ d398bbd2c0582bf7dc93d9ede19d4c43e3e6dfa7:frontend/src/components/Sidebar.tsx:gen
 # 2026-11-14: OpenPGP help text naming the armored key header a user must paste
 # (the BEGIN PGP PRIVATE KEY BLOCK line). Error copy, not a key.
 d72805ca9a26c045c12da9bea7b2041b7c11353e:backend/revoluzen_flow/openpgp/credentials.py:private-key:57
+
+# 2026-12-31: a call that passed the variable `merge_key` and then the argument
+# `keep_flag=...`. generic-api-key read the second as the value of a key.
+dad33b9a455ad2000dd17bd8dd23c833dcb0d8aa:backend/revoluzen_flow/nodes/sinks.py:generic-api-key:1949

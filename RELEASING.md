@@ -63,11 +63,11 @@ have exactly these values:
 
 | Field | Value |
 |---|---|
-| Project | `revoluzen-flow` |
+| PyPI Project Name | `revoluzen-flow` |
 | Owner | `revoluzen-io` |
-| Repository | `revoluzen-flow` |
-| Workflow | `release.yml` |
-| Environment | Leave it empty |
+| Repository name | `revoluzen-flow` |
+| Workflow name | `release.yml` |
+| Environment name | Leave it empty |
 
 If an upload fails with `invalid-publisher`, compare these values with the ones in the log.
 

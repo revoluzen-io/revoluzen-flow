@@ -1946,7 +1946,7 @@ class WarehouseSinkNode(BaseNode):
         if flag:
             from revoluzen_flow.engine.bulk_load.deletes import check_can_delete, split_deleted
             check_can_delete(dialect)
-            rows, deleted = split_deleted(ctx, source, flag, merge_key, keep_flag=not self._flag_skipped)
+            rows, deleted = split_deleted(ctx, source, flag, keep_flag=not self._flag_skipped, keys=merge_key)
         req = BulkLoadRequest(
             conn_type=dialect,
             config=config,

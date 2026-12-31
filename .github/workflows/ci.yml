@@ -434,8 +434,8 @@ jobs:
         # is not on the runner image. Driver 18 is the current one, and it
         # defaults to Encrypt=yes — against the container's self-signed
         # certificate that fails with "the certificate chain was issued by
-        # an authority that is not trusted" unless the connection string
-        # sets TrustServerCertificate. connections/mssql_odbc.py does.
+        # an authority that is not trusted". These tests set no encryption, and
+        # connections/mssql_odbc.py then asks the driver for Encrypt=optional.
         run: |
           curl -sSL -O "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb"
           sudo dpkg -i packages-microsoft-prod.deb
