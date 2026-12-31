@@ -1369,9 +1369,10 @@ class ConnectionTester:
 
     def _test_graphql(self, config: dict) -> dict:
         import json
-        import ssl
         import urllib.request
         import urllib.error
+
+        from revoluzen_flow.connections.http_auth import ssl_context_for
 
         url = config.get("base_url") or config.get("url") or config.get("endpoint")
         if not url:
@@ -1397,10 +1398,9 @@ class ConnectionTester:
         start = time.time()
         try:
             req = urllib.request.Request(url, data=introspection, method="POST", headers=headers)
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            resp = urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT, context=ctx)
+            # The key goes with this request, so the certificate is checked
+            # unless the connection was saved with Verify SSL turned off.
+            resp = urllib.request.urlopen(req, timeout=DEFAULT_TIMEOUT, context=ssl_context_for(config))
             latency = _elapsed_ms(start)
 
             body = json.loads(resp.read().decode("utf-8"))

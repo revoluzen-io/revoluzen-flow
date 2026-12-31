@@ -10,13 +10,33 @@ follows the compatibility rules documented there.
 
 ## [Unreleased]
 
-**Before you upgrade,** open the S3 steps in your pipelines. Some settings that had no effect work now:
+## [1.1.0] — 2026-12-28
+
+Runs no longer lose or repeat rows without saying so, Flow Assistant can change
+the pipelines you have, and pipelines can start from a file, another pipeline or
+a signed call.
+
+**Before you upgrade,** make a copy of your data folder, then check these. Each is
+explained below:
+
+- A pipeline that was losing rows can now stop with an error that names the
+  setting to change.
+- Pre-SQL and Post-SQL saved in a Database destination start to run.
+- A condition you set on a link in the past was never saved. Set it again.
+- Dates with a time zone are now written to MySQL and SQL Server in UTC.
+- Copy Data gives a new table real column types in place of text.
+- The free edition is one account per install. Accounts that exist keep working.
+- The `deploy` command is gone from the free edition.
+
+**If you use S3 steps,** open them. Some settings that had no effect work now:
 
 - Keys and an endpoint typed in a step with no saved connection are used. Correct or clear old values.
 - "Read folder" reads every matching file. Make sure that the step names a folder.
 - A step saved with "List objects", or with a file format the step does not have, stops with an error that says what to choose.
 
 **If you use SQL Server with encryption on,** test each connection. Flow now checks the server's certificate, unless Trust Server Certificate is on. With Microsoft's driver 18 it accepted every certificate, whatever the setting said. A server with a certificate of its own, as a new SQL Server has, is refused until you install that certificate or turn on Trust Server Certificate.
+
+**If you test a GraphQL, API or other web connection** whose server has a certificate of its own, the test is refused until this computer trusts the certificate or you turn off Verify SSL in the connection.
 
 **If a Warehouse destination that merges has a Tombstone Column saved,** check it. The setting had no effect. Now it deletes the marked rows from your table.
 
@@ -28,6 +48,13 @@ follows the compatibility rules documented there.
 
 **If you use reports on the page of a connection,** run them again and do not trust earlier results. If the database could not be reached or the query was wrong, a report could show an answer that did not come from your database. A report parameter now stands for a value only, not for a table or column name.
 
+### Changed
+
+- Help has guides for starting a pipeline when a file arrives or after another pipeline, areas and notes on the canvas, linked SQL Servers, and checking that Flow works. Texts about features that were only planned are gone.
+- Settings > About shows health (database, schedules, email, memory, disk) in place of fixed numbers of nodes and connectors.
+- Links to documents open in Help, also without internet. Two user guides that were missing from the list are there now.
+- The free edition is one account per install, as the edition notes always said. Without an Enterprise licence, inviting people (`POST /api/auth/invite`) answers 403 `enterprise_required`, and a stored "allow sign-up" setting no longer reopens sign-up once the first account exists. `REVOLUZEN_FLOW_BOOTSTRAP_ADMIN=1` now seeds its admin only into an install with no accounts, instead of adding one next to an account you created yourself. Accounts that already exist keep working.
+
 ### Added
 
 - Send Each Row Once, by Key, in the Email, API, Webhook, Kafka and other stream and queue destinations. Later runs, retries and backfills leave out the rows this step already sent. A run that stops right after a send can still repeat some rows. See `docs/idempotency.md`.
@@ -35,9 +62,19 @@ follows the compatibility rules documented there.
 - A plugin can add a new step to the canvas. See `docs/extend/build-a-node.md`.
 - The S3 Source reads a folder: every file that matches File Pattern becomes one table, with columns matched by name. Folders inside the folder are not read. This choice was in the form, but the step read one file only.
 - The S3 Source reads Avro, ORC, Excel and XML files, and the S3 Destination writes Excel and XML. The form offered these formats, but the step read them as CSV and wrote Parquet.
+- A model is checked when you connect it (Insights → AI Provider). Flow asks it five short questions and names the Flow Assistant features it is not a good fit for, why, and what to choose instead. It blocks nothing.
+- Flow Assistant changes a pipeline you already have: "also sort by amount", "change the filter to amount > 500". In the Editor it changes the open pipeline, with Undo; in a chat it changes the draft.
+- Flow Assistant builds pipelines from every page, not only the Editor, and reads common steps without a connected model. The draft asks for whatever a step still needs (a file, a condition, a column), offers the columns that reach the step, and lets you change, add and remove steps before you apply it.
+- The message box of Flow Assistant grows with the text on every page. Shift+Enter starts a new line.
+- Offline mode: with `REVOLUZEN_FLOW_AIR_GAPPED=1` Flow makes no outside calls of its own, such as the update check, usage data, price and model lists, model and driver downloads. Connections and AI providers you set up still work. See `docs/install/security-hardening.md`.
+- Rename Columns has "Keep the other columns", and lists the columns the step drops. It is off in saved pipelines, which run as before.
+- Streams and queues: Amazon Kinesis, Amazon SQS, Google Pub/Sub, Azure Event Hubs, MQTT, RabbitMQ, NATS JetStream and Apache Pulsar sources and destinations (RabbitMQ, Pulsar, Event Hubs and Kinesis were "Coming soon"). Logs keep each step's place; queue messages are confirmed only after the whole run succeeds and given back after a failure or a Sample run.
+- Kafka: one connection for Apache Kafka, Redpanda, Confluent Cloud, Amazon MSK (including IAM sign-in) and Azure Event Hubs' Kafka endpoint; message keys, headers and times as columns; Avro with a Schema Registry; headers and Avro on the Kafka destination; Debezium change events as change rows.
+- Change data capture (Flow Enterprise): PostgreSQL straight from the database's change log (no Debezium or Kafka), and MySQL / MariaDB from the binary log; the Database destination's new Apply changes mode keeps a copy of a table up to date.
 
 ### Fixed
 
+- The connection test for GraphQL, and two simpler tests for web addresses, accepted any certificate. The GraphQL test also sent the connection's key to such a server. All three check the certificate now, unless Verify SSL is off. The GraphQL form has this setting too.
 - The Email destination uses the message and attachment format chosen in its form. They were saved under names the step did not read, so each email had the standard text and a CSV file. Excel and "none" work now, Parquet is in the list, and `{row_count}` and `{date}` are filled in in the subject and the message. The form suggested `{{row_count}}`, which stops a run. Pipelines with the older names work as before.
 - The API destination uses the Auth Type and Batch Size of its form. With no Batch Size, all rows go in one request, as before. The form showed 100.
 - The API destination signs in the way its saved connection says: API key in a header or in the address, Basic, OAuth 2.0 client credentials or a custom header. It sent every key as a Bearer token and left the others out. It also follows Custom Headers and Verify SSL, and adds a URL such as `/orders` to the connection's address.
@@ -66,52 +103,6 @@ follows the compatibility rules documented there.
 - An SFTP connection with no protocol saved is read, written and tested over SFTP, not FTP.
 - The form of an FTP / SFTP Source showed CSV when no format was saved, but the step goes by the file name. It says so now.
 - S3 and FTP / SFTP destinations replace their file on each run, so they no longer stop a backfill or show "Re-runs duplicate".
-
-### Removed
-
-- `on_error` in the settings listed for the API destination. The step never read it. To go on after a failed step, use On Error in the Settings tab.
-- "List objects" in the S3 Source, which never listed files.
-- Write Mode "append" in the S3 Destination, which never added rows. A step saved with it still replaces the file, and now says so in the form and in the server log.
-
-## [1.1.0] — 2026-12-28
-
-Runs no longer lose or repeat rows without saying so, Flow Assistant can change
-the pipelines you have, and pipelines can start from a file, another pipeline or
-a signed call.
-
-**Before you upgrade,** make a copy of your data folder, then check these. Each is
-explained below:
-
-- A pipeline that was losing rows can now stop with an error that names the
-  setting to change.
-- Pre-SQL and Post-SQL saved in a Database destination start to run.
-- A condition you set on a link in the past was never saved. Set it again.
-- Dates with a time zone are now written to MySQL and SQL Server in UTC.
-- Copy Data gives a new table real column types in place of text.
-- The free edition is one account per install. Accounts that exist keep working.
-- The `deploy` command is gone from the free edition.
-
-### Changed
-
-- Help has guides for starting a pipeline when a file arrives or after another pipeline, areas and notes on the canvas, linked SQL Servers, and checking that Flow works. Texts about features that were only planned are gone.
-- Settings > About shows health (database, schedules, email, memory, disk) in place of fixed numbers of nodes and connectors.
-- Links to documents open in Help, also without internet. Two user guides that were missing from the list are there now.
-- The free edition is one account per install, as the edition notes always said. Without an Enterprise licence, inviting people (`POST /api/auth/invite`) answers 403 `enterprise_required`, and a stored "allow sign-up" setting no longer reopens sign-up once the first account exists. `REVOLUZEN_FLOW_BOOTSTRAP_ADMIN=1` now seeds its admin only into an install with no accounts, instead of adding one next to an account you created yourself. Accounts that already exist keep working.
-
-### Added
-
-- A model is checked when you connect it (Insights → AI Provider). Flow asks it five short questions and names the Flow Assistant features it is not a good fit for, why, and what to choose instead. It blocks nothing.
-- Flow Assistant changes a pipeline you already have: "also sort by amount", "change the filter to amount > 500". In the Editor it changes the open pipeline, with Undo; in a chat it changes the draft.
-- Flow Assistant builds pipelines from every page, not only the Editor, and reads common steps without a connected model. The draft asks for whatever a step still needs (a file, a condition, a column), offers the columns that reach the step, and lets you change, add and remove steps before you apply it.
-- The message box of Flow Assistant grows with the text on every page. Shift+Enter starts a new line.
-- Offline mode: with `REVOLUZEN_FLOW_AIR_GAPPED=1` Flow makes no outside calls of its own, such as the update check, usage data, price and model lists, model and driver downloads. Connections and AI providers you set up still work. See `docs/install/security-hardening.md`.
-- Rename Columns has "Keep the other columns", and lists the columns the step drops. It is off in saved pipelines, which run as before.
-- Streams and queues: Amazon Kinesis, Amazon SQS, Google Pub/Sub, Azure Event Hubs, MQTT, RabbitMQ, NATS JetStream and Apache Pulsar sources and destinations (RabbitMQ, Pulsar, Event Hubs and Kinesis were "Coming soon"). Logs keep each step's place; queue messages are confirmed only after the whole run succeeds and given back after a failure or a Sample run.
-- Kafka: one connection for Apache Kafka, Redpanda, Confluent Cloud, Amazon MSK (including IAM sign-in) and Azure Event Hubs' Kafka endpoint; message keys, headers and times as columns; Avro with a Schema Registry; headers and Avro on the Kafka destination; Debezium change events as change rows.
-- Change data capture (Flow Enterprise): PostgreSQL straight from the database's change log (no Debezium or Kafka), and MySQL / MariaDB from the binary log; the Database destination's new Apply changes mode keeps a copy of a table up to date.
-
-### Fixed
-
 - Incremental on SQL Server: the second run failed when the cursor column was a `DATETIME` with milliseconds. With `DATETIME2` or `DATETIMEOFFSET` the last row could be read again on every run, and with a login whose language puts the day first, 5 December could be read as 12 May.
 - Links to Flow Enterprise opened a page that does not exist.
 - A pipeline drafted by AI could lose which output a branch link came from, and a drafted Rename step dropped every column it did not rename.
@@ -189,6 +180,12 @@ explained below:
 - **Empty text became NULL in PostgreSQL** with Copy Data with staging and with Merge in the Warehouse destination, and a column that does not allow NULL stopped the load. Empty text now stays empty text in a text column. In other columns, such as numbers and dates, it is still NULL. **Check filters and reports that look for NULL in such a text column:** new rows can now have empty text there. Rows already loaded are not changed.
 - **A date without a time zone got the Flow server's offset in a SQL Server `DATETIMEOFFSET` column**, for example +05:30 on a server in India. This happened with Merge in the Warehouse destination and with Copy Data with staging, and there was no error. It is now stored with +00:00, as the Database destination stores it. **Check tables loaded this way, unless the Flow server's own time zone is UTC (the Docker default).** Rows already there are not changed: load them again. A Merge that uses such a column as a key does not find the old rows, and adds them again.
 - **Writing to a PostgreSQL table no longer needs the right to create tables.** On PostgreSQL 15 and newer, the Database destination and Copy Data without staging stopped with "permission denied for schema public" although the table was there. This affected Append, Merge and Apply changes. Flow now looks for the table first and creates it only when it is missing. If the user may not create a missing table, the error names the table and says what to do.
+
+### Removed
+
+- `on_error` in the settings listed for the API destination. The step never read it. To go on after a failed step, use On Error in the Settings tab.
+- "List objects" in the S3 Source, which never listed files.
+- Write Mode "append" in the S3 Destination, which never added rows. A step saved with it still replaces the file, and now says so in the form and in the server log.
 
 ### Added
 

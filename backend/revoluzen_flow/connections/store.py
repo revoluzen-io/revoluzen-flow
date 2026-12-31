@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from copy import deepcopy
 from decimal import Decimal
 
+from .http_auth import ssl_context_for
 from .inline_secrets import (
     decrypt_config,
     drop_placeholders,
@@ -765,7 +766,7 @@ class ConnectionStore:
                 base_url = config.get("base_url") or config.get("url") or config.get("endpoint")
                 if not base_url:
                     return {"status": "error", "message": "No base_url configured for HTTP test"}
-                return self._test_http(base_url, connection)
+                return self._test_http(base_url, connection, ssl_context_for(config))
 
             host, port = self._resolve_host_port(conn_type, config)
             if not host:
@@ -884,14 +885,12 @@ class ConnectionStore:
             return {"status": "error", "message": f"Connection failed to {host}:{port}: {exc}"}
 
     @staticmethod
-    def _test_http(url: str, connection) -> dict:
+    def _test_http(url: str, connection, context: ssl.SSLContext | None = None) -> dict:
+        """The server's certificate is checked unless ``context`` says otherwise."""
         start = time.time()
         try:
             req = urllib.request.Request(url, method="HEAD")
-            ctx = ssl.create_default_context()
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
-            resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+            resp = urllib.request.urlopen(req, timeout=5, context=context)
             latency_ms = int((time.time() - start) * 1000)
             return {
                 "status": "ok",

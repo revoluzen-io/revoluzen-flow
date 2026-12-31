@@ -10,6 +10,7 @@ import urllib.request
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from revoluzen_flow.auth.deps import current_workspace_id, require_auth, require_role
+from revoluzen_flow.connections.http_auth import ssl_context_for
 from revoluzen_flow.connections.inline_secrets import SECRET_PLACEHOLDER
 from revoluzen_flow.credentials.models import Credential, CredentialCreate, CredentialUpdate
 from revoluzen_flow.credentials.sensitive_fields import credential_response
@@ -365,7 +366,7 @@ def _test_credential_connectivity(credential: Credential) -> dict:
         url = config.get("base_url") or config.get("url") or config.get("endpoint")
         if not url:
             return {"status": "error", "message": "No URL configured in credential config"}
-        return _http_test(url, credential.name)
+        return _http_test(url, credential.name, ssl_context_for(config))
 
     # S3 — endpoint or default AWS
     if cred_type == "s3":
@@ -463,15 +464,13 @@ def _tcp_test(host: str, port: int, name: str) -> dict:
         return {"status": "error", "message": f"Connection failed to {host}:{port}: {exc}"}
 
 
-def _http_test(url: str, name: str) -> dict:
-    """Test HTTP/HTTPS connectivity to a URL with 5s timeout."""
+def _http_test(url: str, name: str, context: ssl.SSLContext | None = None) -> dict:
+    """Test HTTP/HTTPS connectivity to a URL with 5s timeout. The server's
+    certificate is checked unless ``context`` says otherwise."""
     start = time.time()
     try:
         req = urllib.request.Request(url, method="HEAD")
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+        resp = urllib.request.urlopen(req, timeout=5, context=context)
         latency_ms = int((time.time() - start) * 1000)
         return {
             "status": "ok",

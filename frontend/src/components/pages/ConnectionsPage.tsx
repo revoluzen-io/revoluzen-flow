@@ -861,6 +861,7 @@ export const CONNECTION_FIELDS: Record<string, ConnField[]> = {
     ]},
     { key: 'token', label: 'Token / API Key', type: 'password', placeholder: '' },
     { key: 'headers', label: 'Custom Headers', type: 'textarea', placeholder: 'X-Custom: value', hint: 'One header per line' },
+    { key: 'ssl_verify', label: 'Verify SSL', type: 'checkbox', placeholder: '', defaultValue: 'true' },
   ],
   odata: [
     { key: 'base_url', label: 'OData Service URL', type: 'text', placeholder: 'https://services.odata.org/V4/Northwind/', required: true },
