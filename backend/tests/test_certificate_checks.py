@@ -12,6 +12,7 @@ import ipaddress
 import json
 import ssl
 import threading
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from types import SimpleNamespace
 
@@ -131,6 +132,9 @@ def test_verify_ssl_off_accepts_it(server, check, off):
 @CHECKS
 def test_a_trusted_certificate_passes(server, check, monkeypatch):
     monkeypatch.setenv("SSL_CERT_FILE", str(server.cert_file))
+    # urlopen keeps one shared opener, and from Python 3.12 that opener keeps the
+    # certificates it first loaded. Start with a new one so this server's is read.
+    monkeypatch.setattr(urllib.request, "_opener", None)
     ok, message = check({"url": server.url})
     assert ok, message
     assert len(server.seen) == 1
