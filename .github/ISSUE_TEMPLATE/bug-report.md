@@ -1,59 +1,37 @@
 ---
 name: Bug report
-about: Something is broken or behaving unexpectedly
+about: Something does not work as it should
 title: "[bug] "
 labels: ["bug", "needs-triage"]
 assignees: []
 ---
 
 <!--
-Thanks for taking the time to report a bug. Before filing:
+Security problem? Do not report it here. Use "Report a vulnerability" in the Security
+tab, or write to info@revoluzen.io.
 
-  • Run `revoluzen version` and `revoluzen health` — both should succeed
-  • Search existing issues (open + closed) for your symptom
-  • If this is a SECURITY issue, do NOT file here. Use GitHub's
-    "Report a vulnerability" under the Security tab, or email
-    security@revoluzen.io. See security.md.
+Please remove passwords and private data from logs and screenshots.
 -->
 
 ## What happened?
 
-<!-- One-paragraph summary of the unexpected behavior. -->
-
-## Steps to reproduce
+## Steps to see it
 
 1.
 2.
 3.
 
-## Expected behavior
+## What did you expect?
 
-<!-- What you thought should happen. -->
+## Your setup
 
-## Actual behavior
+- Flow version (`revoluzen version`):
+- Installed with: <!-- pip, Docker, Linux package or source -->
+- Operating system:
+- Browser, if it is about the screen:
 
-<!-- What actually happened. Paste error messages verbatim if any. -->
-
-## Environment
-
-- Revoluzen Flow version: <!-- output of `revoluzen version` -->
-- Install method: <!-- Docker / pip / packaged installer / source -->
-- OS + version: <!-- Windows 11 / Ubuntu 22.04 / macOS 14.5 etc. -->
-- Python version: <!-- output of `python --version` if running from source -->
-- Browser: <!-- only if a UI bug -->
-
-## Logs / screenshots
-
-<!--
-Wrap log lines in ``` blocks. Trim to the relevant ~30 lines.
-For runtime errors include the request id from the response header
-(`X-Request-ID`) — it lets us correlate with server logs.
--->
+## Error message or screenshot
 
 ```
 
 ```
-
-## Anything else?
-
-<!-- Optional context, suspected cause, related issues, workaround. -->

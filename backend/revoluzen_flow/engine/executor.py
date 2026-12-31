@@ -180,9 +180,8 @@ def _open_duckdb(workflow=None, data_dir: str | None = None) -> duckdb.DuckDBPyC
     except Exception as exc:  # noqa: BLE001 — DuckDB version drift
         logger.warning("executor: could not set memory_limit (%s)", exc)
     try:
-        conn.execute(
-            f"SET temp_directory='{runtime_config.DUCKDB_TEMP_DIRECTORY}'"
-        )
+        from revoluzen_flow.engine import spill_folder
+        spill_folder.use(conn)  # never shared: see that module
     except Exception as exc:  # noqa: BLE001
         logger.warning("executor: could not set temp_directory (%s)", exc)
 

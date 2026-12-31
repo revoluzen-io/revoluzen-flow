@@ -20,7 +20,8 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from .schema import StepType, Workflow
+from .node_metadata import contract_for
+from .schema import StepType, Workflow, is_plugin_step_type
 from .validator import _READ_REQUIRED_TYPES, _WRITE_REQUIRED_TYPES
 
 
@@ -51,7 +52,8 @@ def _build_adjacency(
 
 
 def _is_source_shaped(step_type: StepType) -> bool:
-    return step_type in _READ_REQUIRED_TYPES or step_type == StepType.SOURCE
+    return (step_type in _READ_REQUIRED_TYPES or step_type == StepType.SOURCE
+            or (is_plugin_step_type(step_type) and contract_for(step_type.value)["required"] == 0))
 
 
 def _is_sink_shaped(step_type: StepType) -> bool:

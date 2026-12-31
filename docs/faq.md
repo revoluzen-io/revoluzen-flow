@@ -1,132 +1,144 @@
-# FAQ
+# Questions and answers
 
-## General
+## About Flow
 
-**Q: Is Revoluzen Flow really free?**
-Yes. Revoluzen Flow is Apache 2.0. No telemetry, no usage caps, no feature gating. Fork it, ship it, sell it (subject to the trademark policy in `trademark.md` if you redistribute under the Revoluzen Flow name).
+**Is it really free?**
+Yes. The license is Apache 2.0. There is no limit on pipelines, rows or runs, and
+nothing expires. You may use it in a business. If you share your own version of Flow,
+please read the [trademark policy](../TRADEMARK.md).
 
-**Q: What kind of pipelines is Revoluzen Flow for?**
-Revoluzen Flow is **visual-first** — you build pipelines on a canvas, not in Python. SQL-first transforms via DuckDB run in-process. The execution model is single-node by design, which keeps debugging simple and inspection immediate.
+**What is it for?**
+Moving, changing and checking data on a schedule. You build a pipeline from steps on a
+canvas, and can use SQL where you want to.
+[What Flow does, and what it does not](capability-matrix.md) has the details.
 
-## Installation
+**Can several people use it together?**
+The free edition has one account. [Enterprise](editions.md) is for teams.
 
-**Q: What are the system requirements?**
-Python 3.11+, Node 20+ (only for building from source). 4 GB RAM minimum without the AI assistant. With the AI assistant on `qwen2.5:7b` (the local tool-use floor) plan for 8 GB total — the model itself needs ~6 GB at Q4_K_M. Linux, macOS, and Windows are all supported.
+## Installing
 
-**Q: Can I run Revoluzen Flow on a Raspberry Pi?**
-Yes for small workloads (under 1 GB pipelines, no AI assistant). The 64-bit Raspberry Pi OS works; pin `REVOLUZEN_FLOW_DUCKDB_MEMORY_LIMIT=512MB`.
+**What do I need?**
+Windows, macOS or Linux, with Python 3.11 or newer, or Docker. 4 GB of memory is enough
+to start. An AI model on your own computer needs 8 GB or more.
 
-**Q: Do I need Docker?**
-No. Docker is convenient but optional — the single-binary path (`python -m revoluzen_flow serve`, or equivalently `revoluzen serve` after `pip install -e .`) works fine.
+**Do I need Docker?**
+No. `pip install revoluzen-flow` works too. See [Install and run](install/readme.md).
 
-**Q: How do I uninstall it?**
-Run `revoluzen uninstall-service` if you set it up as a background service, then remove the program (`pip uninstall revoluzen-flow`, or `docker compose down`). Your pipelines and saved passwords stay on disk until you delete the data folder yourself. The full steps, including where the data folder is, are in [SOP-U8 — Uninstall](sop/user-operations.md#sop-u8--uninstall).
+**How do I remove it?**
+If you set it up as a service, run `revoluzen uninstall-service` first. Then run
+`pip uninstall revoluzen-flow` or `docker compose down`. Your pipelines stay on your
+disk until you delete the data folder.
+[The full steps](sop/user-operations.md#sop-u8--uninstall) say where it is.
 
 ## Pipelines
 
-**Q: How big a dataset can Revoluzen Flow handle?**
-With proper tuning, large workloads run comfortably on a single tuned host. See the [scaling guide](scaling.md) for the volume-tier table.
+**How much data can it handle?**
+It depends on your computer and the work. Flow uses the disk when memory is full.
+[Scaling](scaling.md) gives examples and settings.
 
-**Q: Can I run multiple pipelines in parallel?**
-Yes — set `REVOLUZEN_FLOW_MAX_CONCURRENT_RUNS=N`. Default is 4 in prod mode and 0 (uncapped) in dev. Each pipeline gets its own DuckDB connection.
+**Can pipelines run at the same time?**
+Yes. `REVOLUZEN_FLOW_MAX_CONCURRENT_RUNS` sets how many.
 
-**Q: What happens if a pipeline fails mid-run?**
-The execution is marked `failed` with a step-level traceback. Downstream steps don't run. Today you re-run the whole pipeline; richer recovery is an area of ongoing work.
+**What happens when a run fails?**
+The run shows which step failed and why, and the steps after it do not run. Fix the
+cause, then **resume** the run. It uses the steps that worked and runs the rest. See
+[Reliability](RELIABILITY.md).
 
-**Q: Can pipelines depend on each other?**
-Yes — use the **Execute Pipeline** node to invoke a sub-pipeline as a step. You can also express dependencies in the scheduler: pipeline B's schedule can list pipeline A as a dependency.
+**Can one pipeline start another?**
+Yes, in two ways. Use the **Execute Pipeline** step, or set a pipeline to start when
+[another one finishes](user-guides/pipelines.md#73-after-another-pipeline).
 
-**Q: I edited a published pipeline but nothing saved. Why?**
-Auto-save is intentionally suspended on published pipelines so live scheduled runs can't be broken by exploratory edits. Click **Save** in the editor to commit changes as a new draft (the published version stays running until you re-publish). The violet banner above the editor reminds you.
+**I changed a published pipeline. Why does the old one still run?**
+Your changes are a draft. The published version keeps running until you click
+**Publish changes**.
+
+**How do I avoid sending an email or a message twice?**
+When a run fails, resume it. Do not start it again, because a new run sends everything
+again. Flow does not remember which messages it has sent.
+[Avoiding duplicates](idempotency.md) shows how a pipeline can keep its own list.
 
 ## Connectors
 
-**Q: Why does this connector show a "BETA" badge?**
-The connector works but has known gaps — typically partial pagination, basic INSERT instead of bulk-load, or incomplete test fixtures. The first time you click a Beta connector, Revoluzen Flow shows a one-time dialog listing what to expect. See [connectors](connectors.md) for status definitions.
+**What does Beta mean?**
+The connector works, but has known gaps, such as slower loading. Try it with a small
+amount of data first.
 
-**Q: My favorite SaaS isn't listed. How do I connect to it?**
-Use the **Generic Source / Destination** node — it wraps any REST API or JDBC database as a connector. Long-term, contribute a manifest at `connectors/<name>/manifest.yaml` and open a pull request.
+**My system is not on the list. What can I do?**
+If it has a web API, use the **HTTP Request** step or
+[build a connector](extend/build-a-connector.md). You can also
+[ask us for it](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose).
 
-**Q: How do I pick between connectors marked Certified and Beta?**
-Certified connectors have production-grade auth, read, pagination, sink, and error handling. Beta connectors are usable for prototyping; verify behavior at smaller volumes before relying on them in scheduled production runs.
+**Which Oracle connector do I need?**
+**Oracle Fusion Cloud** for its REST API, or **Oracle BI Publisher** to run a report.
 
-**Q: What's the difference between `oracle_api`, `oracle_fusion`, and `oracle_bip`?**
-`oracle_api` is the legacy name (kept for back-compat) — it resolves to `oracle_fusion` automatically on load. New connections should pick **Oracle Fusion Cloud** (`oracle_fusion`) for the REST API or **Oracle BI Publisher** (`oracle_bip`) for report runs. They're different protocols against different Oracle products; lumping them under one name was a 2026-05-23 mis-step we corrected.
+**Which SAP connector do I need?**
+**SAP S/4HANA** for S/4HANA, or **SAP SuccessFactors** for HR data.
 
-**Q: Same question for `sap` vs `sap_s4hana` vs `sap_successfactors`?**
-Same answer. Legacy `sap` resolves to `sap_s4hana` (S/4HANA OData v2 / v4 with `sap_client` routing). For SuccessFactors HRIS pick `sap_successfactors` — it has its own login format (`<user>@<company_id>`) and pre-set HRIS entity catalog.
+## Files and tables
 
-## Storage
+**Where are my files?**
+In Flow's data folder. Uploaded files are in `uploads`, managed tables in `tables`, and
+pipeline results in `outputs`. The **Storage** page shows them all.
 
-**Q: Where do my uploaded files actually live on disk?**
-Under `$REVOLUZEN_FLOW_DATA_DIR/uploads/{workspace_id}/{stored_filename}`. Managed Parquet tables live under `$REVOLUZEN_FLOW_DATA_DIR/tables/{ws}/{schema}/{name}/part-*.parquet`. Pipeline outputs under `$REVOLUZEN_FLOW_DATA_DIR/outputs/{ws}/{pipeline_id}/{run_id}/`. The **Storage** page is the indexed browse view of all of this.
+**Is it safe to delete a file or table?**
+The **Used by** column on the Storage page lists the pipelines that use it. Flow also
+tells you before you delete it.
 
-**Q: I uploaded a pipeline JSON to Storage by mistake. What happens?**
-Preview detects Revoluzen Flow pipeline shape (`steps` array + `name` field) and shows an amber banner with **Open in Editor**. One click hands the bytes off to the Workflows import flow. The file stays in Storage; the banner just offers the recovery path. Long-term, pipeline definitions belong under **Workflows → Import**, not Storage.
-
-**Q: Can I rename or version a managed table?**
-v1.0 doesn't support rename or version history on managed tables. Drop + re-promote is the workaround. Time-travel + MERGE INTO with statistics-based skip arrives with Plus's Delta Lake managed tables (post v1.0 GA).
-
-**Q: How do I know if it's safe to delete a file or drop a table?**
-The Storage page's **Used by** column shows a "Used by N pipelines" pill per row. Click it to see the list. Destructive actions (Delete, Drop, Replace) all surface the usage list before proceeding so a downstream pipeline doesn't break silently.
+**Can I rename a managed table?**
+No. Write the data to a table with the new name, then delete the old one.
 
 ## AI
 
-**Q: Does Revoluzen Flow send my data to OpenAI / Anthropic?**
-Only if you configure a cloud provider. The default is **local-only** via Ollama — your data never leaves your machine. See [AI guide](ai.md).
+**Does Flow send my data to an AI company?**
+Only if you connect one. You can also use a model on your own computer, or no model at
+all. See [AI in Flow](ai.md).
 
-**Q: The AI assistant times out. Why?**
-You're probably running a model heavier than the local tool-use floor on a CPU host. The floor is `qwen2.5:7b` (~6 GB RAM, 30–60 s per turn on CPU); anything bigger needs a discrete GPU. Open Insights → AI Provider → click **Pull** next to `qwen2.5:7b` (or pick a cloud provider for sub-second responses).
+**Flow Assistant is very slow.**
+A model on a computer without a graphics card can take 30 to 60 seconds for each
+answer. Use a graphics card or connect a cloud provider under
+**Insights → AI Provider**.
 
-**Q: The AI assistant returns greetings instead of doing anything. Why?**
-You're on a model below the tool-use floor (e.g. `qwen2.5:1.5b` / `:3b`). Small Qwen models advertise tool schemas but silently reply with chat text instead of calling tools. The first-launch banner catches this and offers a one-click upgrade to `qwen2.5:7b`. Manual fix: Insights → AI Provider → pull `qwen2.5:7b`.
+**Flow Assistant only greets me and does nothing.**
+The model is too small to use tools. Use `qwen2.5:7b` or a larger one. See
+[Supported models](supported-models.md).
 
-**Q: Can I use my own API key for cloud models?**
-Yes — every cloud provider in **Insights → AI Provider** uses **bring-your-own-key**. Revoluzen Flow never proxies your tokens through Revoluzen.
+**Can I use my own API key?**
+Yes. Requests go from your computer to the provider. They do not pass through us.
 
-**Q: What does "Tools" / "Text only" mean on the model dropdown?**
-Tool-trained models (Llama 3.1+, Qwen 2.5, Mistral Nemo, Firefunction, Command-R) can call the agent's tools. Text-only models (phi3, mistral, codellama) chat but can't take actions. The dropdown labels each.
+## Running it
 
-## Operations
+**How do I make a backup?**
+Run `revoluzen backup`, or set up regular backups in **Settings**. They can also go to
+S3, Azure or Google Cloud.
+[Backup and restore](sop/user-operations.md) has the steps.
 
-**Q: Where does Revoluzen Flow store data?**
-SQLite database at `$REVOLUZEN_FLOW_DATA_DIR/revoluzen_flow.db` (default `./data/revoluzen_flow.db`). Uploads live in `$REVOLUZEN_FLOW_DATA_DIR/uploads/`. DuckDB spill in `$REVOLUZEN_FLOW_DATA_DIR/duckdb_spill/`.
+**Can I put it behind a reverse proxy?**
+Yes, and you should if other computers can reach it. See
+[Run it on a server](deployment.md).
 
-**Q: How do I back up Revoluzen Flow?**
-Local snapshots happen automatically (Settings → Storage → Backups). For off-site backup, configure S3, Azure Blob, or GCS in **Settings → Backups** — the rotation policy is configurable.
+**Can I use more than one server?**
+Not with the free edition.
 
-**Q: Can I run Revoluzen Flow behind a reverse proxy?**
-Yes. See the [Deployment runbook](deployment.md) for the canonical install and upgrade flow. Reverse-proxy templates for TLS termination, security headers, and rate limiting are documented there.
+## Privacy and security
 
-**Q: How do I scale beyond one machine?**
-Revoluzen Flow is single-node by design. Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for details.
+**Does Flow send anything to you?**
+Not unless you turn it on. The app looks for a new version on GitHub and PyPI at most once a
+day, and sends nothing about you. **Settings → Privacy** has a switch for anonymous error
+reports, and it is off. The [privacy page](../PRIVACY.md) lists what a report holds.
 
-**Q: How do I prevent duplicate emails / webhook posts / Slack pings on pipeline retries?**
-Set `idempotency_key` on the sink — see [`idempotency.md`](idempotency.md). Revoluzen Flow hashes the rendered key per row and skips rows that were already sent within the TTL (default 30 days).
+**Where are my passwords?**
+In Flow's data folder, encrypted. See
+[How passwords are stored](user-guides/connections.md#how-passwords-are-stored).
 
-## Privacy and trust
+**I found a security problem.**
+Please do not open a public issue. Follow the [security policy](../SECURITY.md).
 
-**Q: Does Revoluzen Flow phone home?**
-**No telemetry, no analytics, no usage tracking** — confirmed in the [trust posture](TRUST.md). The only outbound traffic is to providers you configure (database connections you create, AI provider API calls if you set one up, etc.).
+## Moving and contributing
 
-**Q: Where are my credentials stored?**
-Encrypted on disk in the credentials store. Revoluzen Flow uses **Fernet (AES-128-CBC + HMAC-SHA256)** — randomly generated 32-byte master key, no password-derivation step. The key file lives at `<REVOLUZEN_FLOW_DATA_DIR>/secret.key` (Docker: `/data/secret.key`; source install: wherever you point `REVOLUZEN_FLOW_DATA_DIR`), or at a custom path set via `REVOLUZEN_FLOW_MASTER_KEY_FILE`. POSIX permissions are enforced to mode `0600` on startup — the server fails closed if the perms are wider.
+**Can I move a pipeline to another computer?**
+Yes. Export it from the Pipelines page and import the file on the other computer. The
+file has no passwords, so choose or create the connections there.
 
-**Q: I found a security vulnerability. Where do I report it?**
-See the `security.md` file at the repository root for the responsible-disclosure policy. Please do **not** open a public GitHub issue.
-
-## Migration and portability
-
-**Q: Can I move my pipelines between Revoluzen Flow installs?**
-Yes — every pipeline exports to a portable zip bundle from **Pipelines → Export**. Import the same bundle on another Revoluzen Flow install to recreate the pipeline, its nodes, and its configuration.
-
-**Q: What format are pipelines stored in?**
-An engine-agnostic JSON IR (intermediate representation) with a versioned schema. The IR is what's persisted, exported, executed, and audited. The canvas is just one view of it.
-
-## Contributing
-
-**Q: How do I contribute a connector?**
-See the `contributing.md` file at the repository root for the contribution flow. Each connector ships as a manifest under `connectors/<name>/manifest.yaml`.
-
-**Q: What's a CLA and why do I need to sign it?**
-The Contributor License Agreement grants Revoluzen the right to relicense your contribution. This is the standard open-core pattern; without it we can't accept code.
+**Can I send you code?**
+Not yet. [Contributing](../CONTRIBUTING.md) explains why. Bug reports and ideas are
+very welcome.

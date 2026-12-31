@@ -5,36 +5,11 @@ boolean or ``deleted_at`` timestamp), rows flagged as deleted need
 DIFFERENT downstream handling than live rows:
 
   * live rows -> ordinary upsert / append
-  * tombstoned rows -> propagate as DELETE (or mark-deleted) at the sink
+  * tombstoned rows -> DELETE at the sink
 
-This module ships the pure split helper that the sink wire-in (B4.1,
-deferred to per-dialect focused sessions) will call. Keeping the
-partition logic separate from the per-dialect SQL generation means
-the same predicate works across postgres / mssql / snowflake.
-
-# What ships here (foundation)
-
-  * ``is_tombstoned(row, column)`` - per-row predicate handling the
-    common shapes: bool, int 0/1, ISO timestamp string ("deleted_at
-    is non-null"), None / empty
-  * ``partition_tombstones(rows, column)`` - splits a batch into
-    (live, deleted) lists
-  * ``extract_tombstone_keys(rows, key_columns)`` - pulls just the
-    natural-key fields from deleted rows so the sink can issue a
-    DELETE without re-sending the full row
-
-# What's deferred to B4.1 / B4.2 (per-dialect, focused sessions)
-
-  * postgres dialect: MERGE ... WHEN MATCHED AND tombstoned THEN DELETE
-  * mssql dialect: explicit DELETE + INSERT pattern (MERGE has known
-    correctness bugs per Microsoft docs)
-  * snowflake dialect: native MERGE with DELETE branch
-  * append sink: pass-through with tombstone marker carried (no DELETE)
-  * CSV / file sinks: documentation that they can't express deletes;
-    UI warning
-
-These all touch load-bearing per-dialect SQL gen + need their own
-test pins.
+The Warehouse destination's merge uses ``tombstone_condition`` to split its
+input inside DuckDB, and ``engine/bulk_load/deletes.py`` deletes the flagged
+rows by key after the merge (2026-12-31).
 """
 from __future__ import annotations
 
@@ -78,6 +53,20 @@ def is_tombstoned(row: dict[str, Any], column: str) -> bool:
         return True
     # Other types (bytes / datetime) - presence = tombstoned
     return True
+
+
+def tombstone_condition(column: str, duckdb_type: str) -> str:
+    """``is_tombstoned`` as a DuckDB condition that is never NULL."""
+    col = '"' + column.replace('"', '""') + '"'
+    kind = str(duckdb_type).upper().split("(")[0].strip()
+    if kind == "BOOLEAN":
+        return f"coalesce({col}, false)"
+    if kind in ("TINYINT", "SMALLINT", "INTEGER", "BIGINT", "HUGEINT", "UTINYINT", "USMALLINT", "UINTEGER",
+                "UBIGINT", "UHUGEINT", "FLOAT", "DOUBLE", "DECIMAL"):
+        return f"coalesce({col} <> 0, false)"
+    if kind == "VARCHAR":
+        return f"coalesce(lower(trim({col})) NOT IN ('', 'false', 'f', 'no', 'n', '0'), false)"
+    return f"({col} IS NOT NULL)"
 
 
 def partition_tombstones(
@@ -132,6 +121,8 @@ def build_delete_sql(
     table: str,
     key_columns: list[str],
     n_rows: int = 1,
+    *,
+    quoted_table: str = "",
 ) -> str:
     """B4.1 (2026-06-08) - build a parameterized DELETE for tombstone
     propagation. Returns the SQL string with placeholders; the caller
@@ -148,9 +139,8 @@ def build_delete_sql(
     is dialect-correct (brackets for mssql, double-quotes otherwise).
 
     Raises ValueError on empty key_columns or n_rows < 1. Pure string
-    generation - no DB connection. The execute() wiring that runs this
-    against a live connection is [LIVE-SMOKE]: verify against a real
-    database before relying on delete propagation.
+    generation - no DB connection. ``quoted_table`` is a table name that is
+    already quoted, for a caller that knows it.
     """
     if not key_columns:
         raise ValueError("build_delete_sql requires at least one key column")
@@ -161,7 +151,7 @@ def build_delete_sql(
     if ph is None:
         raise ValueError("build_delete_sql: unknown dialect " + repr(dialect))
 
-    qtable = ".".join(_quote_ident_for(d, p) for p in str(table).split("."))
+    qtable = quoted_table or ".".join(_quote_ident_for(d, p) for p in str(table).split("."))
 
     if len(key_columns) == 1:
         col = _quote_ident_for(d, key_columns[0])

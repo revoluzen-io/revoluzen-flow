@@ -1610,7 +1610,6 @@ async def clear_cache(
 @router.post("/preview", dependencies=[_RUNNER])
 async def preview_file(file_path: str, limit: int = 50):
     """Preview a data file (CSV/Parquet/JSON)."""
-    import duckdb
 
     data_dir = get_data_dir()
     if not os.path.isabs(file_path):
@@ -1619,7 +1618,8 @@ async def preview_file(file_path: str, limit: int = 50):
     if not os.path.exists(file_path):
         raise HTTPException(404, f"File not found: {file_path}")
 
-    conn = duckdb.connect(":memory:")
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         ext = os.path.splitext(file_path)[1].lower()
         if ext == ".csv":

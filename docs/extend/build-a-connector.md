@@ -1,218 +1,162 @@
 # Build your own connector
 
-Revoluzen Flow ships 37 v1 connector manifests, but the moment you have an internal API
-or a niche SaaS tool you will need one we do not ship. **This is fine.** Revoluzen Flow
-OSS assumes you will bring your own — the framework is the product, the catalog
-is a starter pack.
+If Flow does not have a connector for your system, you can make one. You do not
+need to write code, and you do not need an AI model.
 
-Three paths, in increasing order of effort and control:
+## Choose a way
 
-1. [**From a specification**](#path-1-from-a-specification) — the API Explorer generates a runnable connector
-2. [**From a tested response**](#path-2-from-a-tested-response) — when no spec exists
-3. [**Hand-authored**](#path-3-hand-authored) — full control over auth, pagination and fixtures
+| You have | Do this | Time |
+|---|---|---|
+| A published OpenAPI specification | [Make it from the specification](#from-a-specification) | A few minutes |
+| A SOAP service, or an API that replies in XML | [Make it from a request you tried](#from-a-soap-or-xml-request) | A few minutes |
+| Only the API's written documentation | [Write the file yourself](#write-the-file-yourself) | About an hour |
 
-
----
-
-## The one thing to understand first
-
-There are two manifest formats and only one of them runs.
-
-- **`<id>.json` (v1)** is the runtime manifest. The SaaS Connector node loads
-  it. This is the file that makes a connector work.
-- **`<id>.v2.json` (v2)** is the certification spec. `load_manifests()`
-  deliberately skips it. Placed beside a v1 file it promotes that connector's
-  tier to *certified*; on its own it does nothing at runtime.
-
-Generate a v2 file, drop it in `manifests/`, restart, and you will find **no new
-connector**. Paths 1 and 3 below produce v1.
-
----
+If you need the API in one pipeline only, you may not need a connector. Use a
+**REST API** connection, or the **HTTP Request** step.
 
 ## Before you start
 
-You need:
+- Flow is [installed](../install/readme.md) and running.
+- You have an account or a key for the API, so you can test it.
+- You are signed in as an administrator. Saving a connector needs this. In the
+  free edition, the account you created is the administrator.
 
-- A running Revoluzen Flow install ([Docker / PyPI / source](../../README.md#quick-start))
-- **Developer** rank to send test requests; **admin** to save a connector
-- For path 3: a text editor, and write access to
-  `backend/revoluzen_flow/connectors/manifests/`
+## From a specification
 
-You do **not** need an LLM provider (the generator is deterministic), vendor-side
-setup, or a Plus licence — every authoring path is open in OSS.
+1. Open **Insights → API Explorer**.
+2. Paste the specification or upload it (JSON or YAML, up to 2 MB). For six
+   well-known APIs you can load it from the list.
+3. Choose an endpoint, choose how to sign in, and send one request. Do not skip
+   this. A specification can be wrong about how sign-in works.
+4. Open the **Connector** tab and keep **OpenAPI specification** selected.
+5. Give the connector an id: lowercase letters, digits and underscores.
+6. Generate it, then check the sign-in method shown for each endpoint. If Flow
+   says that no endpoint has a supported sign-in, the connector will save but it
+   will not run.
+7. Choose **Save as Beta connector**.
 
----
+You can use it at once, without a restart. Add a **SaaS Connector** step to a
+pipeline and pick your connector.
 
-## Path 1: From a specification
+## From a SOAP or XML request
 
-Best when the vendor publishes OpenAPI 3.x.
+1. Open **Insights → API Explorer**.
+2. For SOAP, load the WSDL and choose an operation. For an XML API, type the
+   address.
+3. Send the request until you get a correct reply.
+4. Choose the element that is one row.
+5. Open the **Connector** tab, generate, and save.
 
-### 1. Open Insights → API Explorer
+Passwords and keys are not saved in the connector. They become fields that you
+fill in on the step. [API Explorer](../api-explorer.md) has the details.
 
-Step one offers six known APIs with published specs, or paste/upload your own
-(JSON or YAML, up to 2 MB). Your internal API probably publishes one too.
+A JSON reply works differently. Flow can draft the list of fields from it, but it
+cannot make a working connector from the reply alone. Download the draft and use
+it to write the file yourself.
 
-### 2. Pick an endpoint and test it
+## Write the file yourself
 
-Select a discovered endpoint, choose authentication, and send one request.
+A connector is one JSON file in Flow's data folder. This works with every kind of
+install.
 
-Do not skip this. A spec's declared authentication is not evidence that your
-credentials work, and the generated connector inherits whatever the spec
-claims. Use the **Tests** tab to assert what you expect — a 200, a JSON path
-that must exist, an acceptable response time.
+### 1. Create the file
 
-### 3. Generate and review
-
-Open the **Connector** tab, keep the **OpenAPI specification** source selected,
-give it an id (lowercase, digits and underscores), and generate.
-
-You get a v2 cert manifest **and** a v1 runtime manifest. Review the per-endpoint
-authentication panel before going further. If it reports *no endpoint has a
-supported authentication option*, the definition will save but will not execute.
-
-### 4. Save
-
-**Save as Beta connector** writes the v1 runtime manifest to the user manifest
-store. It is usable immediately — no restart, no filesystem access. It appears
-at the **Beta** tier, clearly distinct from first-party certified connectors.
-
-Prefer a file on disk? **Download** gives you the JSON to place in
-`backend/revoluzen_flow/connectors/manifests/` — save it as `<id>.json`, not
-`<id>.v2.json`, and restart.
-
-### 5. Create a connection
-
-Connections → **+ Create Connection** → pick your connector → fill credentials →
-**Test connection**. From there it behaves like any other connector in Source,
-Sink, Read and Write nodes.
-
----
-
-## Path 2: From a tested response
-
-Best when there is no spec, or the spec is too hand-wavy to trust.
-
-Test a real endpoint in the Explorer, then open the **Connector** tab and choose
-**This response** as the source. The generator infers field types from actual
-data — which is often more accurate than a stale spec.
-
-**The limitation is important:** this path returns a v2 manifest only. There is
-no runtime definition, so there is nothing to save as a connector. Use it to get
-a reviewed schema draft, download it, and finish the runtime manifest by hand
-(path 3).
-
----
-
-## Path 3: Hand-authored
-
-Use this for custom auth, unusual pagination, multi-stage handshakes, or when
-you want fixtures.
-
-### 1. Start from a manifest close to yours
-
-```bash
-cp backend/revoluzen_flow/connectors/manifests/github.json \
-   backend/revoluzen_flow/connectors/manifests/my_connector.json
-```
-
-Copy a **v1** file — those are the ones that run.
-
-### 2. Minimum shape
+In Flow's data folder, create the folders `connectors/manifests` if they are not
+there. Save this file in it as `my_connector.json`:
 
 ```json
 {
   "id": "my_connector",
   "name": "My Connector",
+  "description": "Orders from our internal API",
   "category": "saas",
   "base_url": "https://api.example.com/v1",
-  "auth": { "type": "bearer" },
+  "auth": {
+    "type": "bearer",
+    "token_param": "api_token",
+    "header_name": "Authorization",
+    "header_template": "Bearer {token}"
+  },
+  "params": [
+    {"name": "api_token", "label": "API token", "required": true, "secret": true}
+  ],
   "streams": [
     {
-      "name": "items",
-      "path": "/items",
+      "name": "orders",
+      "label": "Orders",
+      "path": "/orders",
       "method": "GET",
-      "pagination": { "type": "page", "page_param": "page", "page_size_param": "limit" },
-      "primary_key": "id"
+      "data_path": "data",
+      "pagination": {
+        "type": "page",
+        "page_param": "page",
+        "page_size_param": "limit",
+        "page_size": 100
+      }
     }
   ]
 }
 ```
 
-### 3. Auth types in use across shipped manifests
+- `params` are the fields a person fills in. Mark keys and passwords with
+  `"secret": true`.
+- `streams` are the lists the API can return. Each one has its own path.
+- `data_path` says where the rows are in the reply. Leave it out when the reply
+  is already a list.
 
-| `auth.type` | Manifests using it |
+### 2. Choose the sign-in type
+
+| `auth.type` | Use it for | Example to copy |
+|---|---|---|
+| `bearer` | A token in the `Authorization` header | `github.json` |
+| `api_key` | A key in a header of its own | `datadog.json` |
+| `basic` | A user name and password | `zendesk.json` |
+| `oauth2` | An access token from an OAuth sign-in | `hubspot.json` |
+
+### 3. Choose how pages work
+
+| `pagination.type` | How the API gives you the next page |
 |---|---|
-| `bearer` | 15 |
-| `basic` | 10 |
-| `oauth2` | 8 |
-| `api_key` | 4 |
+| `page` | A page number |
+| `offset` or `offset_limit` | How many rows to skip |
+| `cursor` | A marker from the last reply |
+| `link_header` | A `Link` header |
+| `url` | The full address of the next page |
+| `none` | There is only one page |
 
-### 4. Pagination types in use
+Flow reads at most 50 pages by default. If the API still has rows after that, the
+run fails, so you never get part of the data by mistake. Set a higher
+`max_pages`, or set `"on_max_pages": "stop"` to keep the rows read so far.
 
-| `pagination.type` | Streams using it |
-|---|---|
-| `cursor` | 37 |
-| `offset` | 17 |
-| `offset_limit` | 16 |
-| `page` | 14 |
-| `url` | 8 |
-| `link_header` | 6 |
-| `none` | 2 |
+You can read the example files in
+[the connectors that come with Flow](../../backend/revoluzen_flow/connectors/manifests/).
 
-Both tables are counted from the shipped manifests rather than from a schema
-document, so they reflect what the runtime demonstrably supports. Read a real
-manifest for the exact field names each type expects.
+### 4. Use it
 
-**Page size and the page cap.** For `offset` / `offset_limit` and `page` /
-`page_number`, the page size is sent on every request, the first one included.
-If the stream's `query` already sets that parameter, its value is used as the
-page size.
+Restart Flow. Your connector is in the list of the **SaaS Connector** step, marked
+Beta. If it is not there, look in the server log for `Failed to load`. Flow
+ignores a file whose id it already uses, so choose a new id.
 
-`max_pages` (default 50) is a safety cap, not a sample size. When a stream
-reaches it and the API still has rows, the run fails with
-`PaginationLimitReached` instead of returning partial data as if it were
-complete. Set `"on_max_pages": "stop"` in the `pagination` block to keep the
-rows read so far; a warning is logged. Previews always keep the partial result.
-`url`-type pagination (and `cursor` with `next_url_path`) follows the API's
-next link until it runs out and is not counted against `max_pages`.
+Preview a small stream first, and compare the rows with what the API shows.
 
-### 5. Load it
+### Files that end in `.v2.json`
 
-Restart the backend. `load_manifests()` picks up `*.json` and skips `*.v2.json`.
-There is no reload endpoint.
+Some connectors have a second file, such as `github.v2.json`. It is used only to
+grade the connector. Flow does not run it. If you add only a `.v2.json` file,
+your connector will not appear.
 
-### 6. Fixtures, for a higher depth score
+## Share it
 
-```
-backend/revoluzen_flow/connectors/fixtures/my_connector/
-├── auth_error.json       # 401 / 403 — the tester surfaces it
-├── empty.json            # empty array — no crash
-├── happy_path.json       # representative success
-├── rate_limit.json       # 429 + Retry-After — backoff respected
-└── schema_drift.json     # vendor adds a field — manifest survives
-```
+- **Inside your company:** give the JSON file to a colleague, who puts it in the
+  same folder.
+- **With everyone:**
+  [tell us about it](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose).
+  We cannot accept files from outside yet.
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) explains why.
 
-Fixtures feed the certification depth score reported by
-`GET /api/connectors/cert-matrix`. They do not promote a connector on their own:
-the bar for **Verified** is a live-vendor smoke test on every PR plus a stored
-fixture, and **Production** adds a 30-day green streak and a named owner.
+## Read next
 
----
-
-## Share your connector
-
-Built something useful? Two ways to share:
-
-1. **Quick share** — drop your manifest into a Gist / your team's docs / internal wiki. Other Revoluzen Flow installs can drop it into their `manifests/` directory the same way you did.
-2. **Contribute back** — [open a connector-contribution PR](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose) → we review, run the fixtures, and ship it as a first-party manifest in the next release. Your name on the contributors list, every Revoluzen Flow user gets the connector.
-
----
-
-## See also
-
-- [docs/connector-authoring.md](../connector-authoring.md) — full UI reference + all options for OpenAPI / sample modes
-- [docs/api-explorer.md](../api-explorer.md) — SOAP services and XML APIs, saved from a request you tried. A hand-written manifest can do the same with `"response_format": "xml"` (and `data_path` as a row path such as `//order`) and `"body_format": "xml"` with `body_text`
-- [../api-explorer.md](../api-explorer.md) — testing and assertions in full
-- [docs/connectors.md](../connectors.md) — current first-party catalog + cert-matrix status
-- [docs/vs-talend.md](../vs-talend.md) — why this framework matters vs Talend's Eclipse + Java extension model
-- [Request a connector or node](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose) — if your need is generic enough that we should ship it first-party
+- [API Explorer](../api-explorer.md): test an API before you build on it
+- [Connector generator reference](../connector-authoring.md): what Flow works out
+  for you, limits, and the HTTP API
+- [Connectors](../connectors.md): what Flow already has

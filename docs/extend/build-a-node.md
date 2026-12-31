@@ -1,118 +1,172 @@
-# Add a custom node
+# Build your own step
 
-Revoluzen Flow ships 45 node types across 6 categories (Data Movement / Transform / Combine / Control Flow / Action / AI / Semantic). When you need a transform that's specific to your domain — apply a custom risk model, hit your internal compliance API mid-pipeline, run a proprietary classifier — you can add a node without touching the Revoluzen Flow core.
+You can add a new step to the canvas with a small Python class. You need a
+[source install](../install/readme.md#install-from-source), because the new step
+becomes part of your copy of Flow.
 
-This page covers the **OSS path**: nodes added directly to your local install. For a polished plugin format that other Revoluzen Flow installs can drop in unchanged, see [docs/connector-authoring.md](../connector-authoring.md) — the same registration plumbing applies.
+## Check first if you need one
 
-## When you need a custom node
-
-You probably need a connector, not a node, if:
-
-- You're integrating with an external system (database / API / file format) → use [API Explorer](build-a-connector.md) instead. Connectors are the right abstraction for "talk to System X."
-- You need to ingest from / write to a place Revoluzen Flow doesn't reach yet → connector.
-
-You probably need a node if:
-
-- You have a **transform** that's specific to your data shape and not expressible with the existing transform nodes (derived_column, aggregate, pivot, filter, join, dedupe, sort, unpivot, foreach, conditional, etc.)
-- You want to call an **internal microservice** mid-pipeline to enrich rows
-- You need a **control-flow primitive** the existing foreach/conditional/router doesn't cover
-
-For everything else, **the SQL Transform node usually solves it without a new node type** — try that first.
-
-## Try the SQL Transform node first
-
-Before writing any code, check whether the **SQL Transform** node already
-covers it. It runs a DuckDB SQL statement over the input — joins, window
-functions, CTEs, PIVOT, UNNEST, JSON path extraction, aggregates — and solves a
-large share of "I need a custom transform" cases with no new node type and no
-Python.
-
-> **Note:** Revoluzen Flow has **no built-in run-your-own-Python node** in either
-> edition. If your logic genuinely can't be expressed in SQL, either write a
-> first-class node type (below) or run the code outside Revoluzen Flow and ingest the
-> output via a CSV/JSON source.
-
-## Write a first-class node type
-
-Use this when:
-
-- The behaviour is reusable across many pipelines
-- You want it to show up in the canvas palette with a proper icon / category / param schema
-- Other teammates / installs should be able to drop it in without copying Python code into each pipeline
-
-### 1. Pick the base class
-
-In `backend/revoluzen_flow/nodes/base.py` you'll find the abstract bases:
-
-| Base | Use when |
+| You want to | Use |
 |---|---|
-| `SourceNode` | Produces rows from outside the pipeline (no input) |
-| `DestinationNode` | Consumes rows to outside the pipeline (no output) |
-| `TransformNode` | Rows in, rows out |
-| `FilterNode` | Rows in, fewer rows out |
-| `ControlFlowNode` | Affects step ordering / branching (foreach, conditional, router) |
+| Change or calculate data | **SQL Transform**. It runs any DuckDB SQL, including joins, window functions and JSON. |
+| Read from or write to a system Flow does not know | [Your own connector](build-a-connector.md) |
+| Call an internal service for each row | **HTTP Request** |
+| Do something none of these can | Your own step, as described here |
 
-### 2. Subclass + register
+Flow has no step that runs Python you type into a pipeline.
 
-Drop a new file in `backend/revoluzen_flow/nodes/`, e.g. `risk_scorer.py`:
+## The example
+
+This step marks orders above a limit. It takes four small changes.
+
+### 1. Add the step type
+
+In `backend/revoluzen_flow/ir/schema.py`, add one line to `StepType`:
 
 ```python
-from revoluzen_flow.nodes.base import TransformNode, register_node
+RISK_SCORE = "risk_score"
+```
+
+Flow refuses a pipeline with a step type that is not in this list.
+
+### 2. Write the step
+
+Create `backend/revoluzen_flow/nodes/risk_score.py`:
+
+```python
 from revoluzen_flow.ir.schema import StepType
+from revoluzen_flow.nodes.base import BaseNode, ExecutionContext
+from revoluzen_flow.nodes.registry import register
 
-@register_node(StepType.RISK_SCORER)   # add the enum value in ir/schema.py
-class RiskScorerNode(TransformNode):
-    """Score each row with the org's risk model."""
 
-    PARAM_SCHEMA = {
-        "model_endpoint": {"type": "string", "required": True,
-                            "label": "Internal risk-model URL"},
-        "threshold": {"type": "number", "default": 0.5,
-                       "label": "Flag rows above this score"},
-    }
+@register(StepType.RISK_SCORE)
+class RiskScore(BaseNode):
+    display_name = "Risk Score"
+    category = "transform"
+    description = "Mark orders above a limit"
 
-    def execute(self, ctx, params, inputs):
-        rows = inputs["in"]
-        endpoint = params["model_endpoint"]
-        threshold = params.get("threshold", 0.5)
-        scored = [{**r, "risk_score": _score(endpoint, r)} for r in rows]
-        return {"out": [r for r in scored if r["risk_score"] >= threshold]}
+    def execute(self, ctx: ExecutionContext):
+        inputs = self.params.get("_input_step_ids", [])
+        if not inputs:
+            raise ValueError("Risk Score needs an input step")
+        orders = ctx.get_input(inputs[0])
+        limit = float(self.params.get("limit", 1000))
+        return orders.project(f"*, amount > {limit} AS is_risky")
+
+    @staticmethod
+    def default_params():
+        return {"limit": 1000}
+
+    @staticmethod
+    def param_schema():
+        return [
+            {"name": "limit", "type": "number", "label": "Limit", "default": 1000},
+        ]
 ```
 
-### 3. Add the StepType enum value
+- `execute` gets the data from the step before it and returns a DuckDB relation.
+- `param_schema` describes the settings form that opens on the canvas.
+- Turn each setting into a number or check it before you put it in SQL, as
+  `float()` does here. Never paste free text from a setting into a query.
 
-In `backend/revoluzen_flow/ir/schema.py`, add `RISK_SCORER = "risk_scorer"` to the `StepType` enum. This is the only Revoluzen Flow-core file you'll touch — the canvas palette and validator pick it up automatically.
+### 3. Load it
 
-### 4. Add a fixture-based test
+In `backend/revoluzen_flow/nodes/registry.py`, add `risk_score` to the list of
+imports in `get_registry()`.
 
-In `backend/tests/`, add `test_risk_scorer.py`:
+### 4. Test it
+
+Create `backend/tests/test_risk_score.py`:
 
 ```python
-def test_risk_scorer_filters_below_threshold(revoluzen_flow_test_db):
-    node = RiskScorerNode()
-    out = node.execute(
-        ctx=None,
-        params={"model_endpoint": "http://test", "threshold": 0.8},
-        inputs={"in": [{"id": 1, "amount": 100}, {"id": 2, "amount": 50}]},
-    )
-    assert len(out["out"]) <= 2  # filtered to at-or-above threshold
+import duckdb
+
+from revoluzen_flow.nodes.base import ExecutionContext
+from revoluzen_flow.nodes.risk_score import RiskScore
+
+
+def test_marks_only_orders_above_the_limit():
+    conn = duckdb.connect()
+    ctx = ExecutionContext(conn)
+    orders = conn.sql("SELECT * FROM (VALUES (1, 500), (2, 5000)) t(id, amount)")
+    ctx.set_result("orders", orders)
+
+    step = RiskScore({"limit": 1000, "_input_step_ids": ["orders"]})
+
+    assert step.execute(ctx).fetchall() == [(1, 500, False), (2, 5000, True)]
 ```
 
-Run it: `pytest backend/tests/test_risk_scorer.py`.
+Run it from the `backend` folder:
 
-### 5. Reload + use
+```bash
+python -m pytest tests/test_risk_score.py
+```
 
-Restart the backend (or rely on `--reload` if you've enabled it in dev). Your node appears in the canvas palette under the same category as the base class you picked. Drag, configure, run.
+Restart Flow. The step is in the step panel on the left of the canvas. If you do
+not see it, choose the **All** level.
 
-## Share your node
+## If your step changes something outside Flow
 
-Built something reusable? Same paths as connectors:
+A step that sends a message or writes to another system must not do that in a
+preview. Check it at the start of `execute`:
 
-1. **Internal share** — commit the node file + fixture-test to your fork; teammates get it on next deploy.
-2. **Contribute back** — [open a node-contribution PR](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose). If it's genuinely generic (not org-specific), we ship it first-party.
+```python
+if self.is_preview(ctx):
+    return ctx.get_input(self.params["_input_step_ids"][0])
+```
 
-## See also
+## Plugins
 
-- [docs/extend/build-a-connector.md](build-a-connector.md) — when "I need a node" turns out to be "I need a connector"
-- [docs/nodes-and-canvas-reference.md](../nodes-and-canvas-reference.md) — full reference for the first-party nodes
-- [Request a node](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose) — if your need is generic enough that we should ship it first-party
+A plugin adds a step without a change to Flow's own code. Flow loads plugins from the
+`plugins` folder in its data folder when it starts. A plugin runs with the same rights
+as Flow, so install only code that you trust.
+
+```text
+plugins/
+  risk/
+    manifest.json
+    nodes/
+      risk_score.py
+```
+
+`manifest.json` names the class and its step type:
+
+```json
+{
+  "id": "risk",
+  "name": "Risk steps",
+  "version": "1.0.0",
+  "nodes": [
+    {"module": "nodes.risk_score", "class": "RiskScore", "step_type": "risk_score"}
+  ]
+}
+```
+
+The class is the same as in the example above, without the `@register` line. For the
+step type, use small letters, digits and underscores, starting with a letter. Two more
+things tell Flow how to treat the step:
+
+- `category = "source"` is a step that needs no input.
+- `category = "output"`, or `writes_outside = True`, is a step that writes or sends.
+  Flow leaves it out of a Sample run.
+
+Restart Flow. If a step did not load, `GET /api/plugins` shows why.
+
+Keep the plugin installed while a pipeline uses it. Without it, Flow cannot open that
+pipeline.
+
+If the step type is one that Flow already has, your class takes its place in every
+pipeline.
+
+## Share it
+
+If your step is useful to others,
+[tell us about it](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose).
+We cannot accept code from outside yet. [CONTRIBUTING.md](../../CONTRIBUTING.md)
+explains why.
+
+## Read next
+
+- [Steps](../nodes.md): the steps Flow already has
+- [Step settings](../NODE_REFERENCE.md): every setting of every step
+- [Developer guide](../dev-guide.md): how the code is organised

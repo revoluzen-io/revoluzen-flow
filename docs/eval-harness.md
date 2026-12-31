@@ -1,5 +1,8 @@
 # Eval harness
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Revoluzen Flow ships a reproducible AI quality benchmark. Every release publishes its eval results as a release artifact alongside the Docker image and changelog. The /trust page surfaces the summary so customers can verify what we claim about agent quality.
 
 ## Quick start

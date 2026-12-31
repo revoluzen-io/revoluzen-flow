@@ -1,10 +1,7 @@
 # Revoluzen Flow 1.0.0 — release notes
 
-Draft text for the GitHub release tag + announcement post. Keep this
-short, sober, and verifiable. No marketing absolutes. Every claim
-maps to shipped code.
-
----
+> **An older page.** It describes version 1.0. For what is new, read the
+> [changelog](../../CHANGELOG.md).
 
 ## Revoluzen Flow 1.0.0 — local-first data pipeline engine
 

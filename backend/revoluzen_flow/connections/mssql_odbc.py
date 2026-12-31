@@ -38,6 +38,28 @@ def _encrypt_value(value: Any, driver: str) -> str:
     return "optional" if "18" in driver else "no"
 
 
+def encryption_clause(config: dict[str, Any], driver: str) -> str:
+    """Encrypt and TrustServerCertificate, as the connection says.
+
+    Until 2026-12-31 the certificate was accepted unchecked with driver 18,
+    whatever Trust Server Certificate said, so an encrypted connection could
+    go to a server that only pretended to be the right one."""
+    trust = "yes" if _truthy(config.get("trust_server_certificate")) else "no"
+    return f"Encrypt={_encrypt_value(config.get('encrypt'), driver)};TrustServerCertificate={trust};"
+
+
+def certificate_advice(error: Any) -> str:
+    """What to do when the server's certificate was refused, or ""."""
+    text = str(error).lower()
+    if "certificate" not in text or not any(w in text for w in ("ssl", "chain", "verify", "principal", "trust")):
+        return ""
+    return (
+        "The server's certificate could not be checked. Install the certificate of the authority that issued "
+        "it on this computer, and use the server name that the certificate names. If you know this server and "
+        "accept its certificate without a check, turn on Trust Server Certificate."
+    )
+
+
 def select_mssql_odbc_driver(pyodbc_module: Any, preferred_driver: str | None = None) -> str | None:
     installed = [d for d in pyodbc_module.drivers() if "SQL Server" in d]
     if preferred_driver and preferred_driver in installed:
@@ -66,14 +88,11 @@ def build_mssql_odbc_conn_str(config: dict[str, Any], pyodbc_module: Any, timeou
         else f"UID={odbc_value(raw_user or 'sa')};PWD={odbc_value(password)};"
     )
 
-    trust_cert = "yes" if (_truthy(config.get("trust_server_certificate")) or "18" in driver) else "no"
-    encrypt = _encrypt_value(config.get("encrypt"), driver)
-
     return (
         f"DRIVER={{{driver}}};"
         f"SERVER={host},{port};"
         f"DATABASE={odbc_value(database)};"
         f"{auth_clause}"
-        f"Encrypt={encrypt};TrustServerCertificate={trust_cert};"
+        f"{encryption_clause(config, driver)}"
         f"Connection Timeout={timeout};"
     )

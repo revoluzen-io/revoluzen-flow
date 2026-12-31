@@ -9,6 +9,7 @@ The Revoluzen Flow runtime executes the IR on DuckDB.
 from __future__ import annotations
 
 import math
+import re
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -214,6 +215,11 @@ class StepType(str, Enum):
     # Stepwise visible transform (see docs/design-data-wrangler-node.md)
     DATA_WRANGLER = "data_wrangler"     # Ordered list of inline sub-steps with per-step preview
 
+    @classmethod
+    def _missing_(cls, value: object) -> "StepType | None":
+        """A step type that a plugin added (``add_plugin_step_type``)."""
+        return _PLUGIN_STEP_TYPES.get(value) if isinstance(value, str) else None
+
 
 class PipelineStatus(str, Enum):
     """Lifecycle status of a pipeline/workflow."""
@@ -222,6 +228,30 @@ class PipelineStatus(str, Enum):
     PUBLISHED = "published"
     ARCHIVED = "archived"
     FAILED = "failed"  # Last test/run failed
+
+
+#: Step types from plugins. Not listed when looping over StepType, which stays
+#: the list of steps Flow itself has.
+_PLUGIN_STEP_TYPES: dict[str, StepType] = {}
+
+
+def add_plugin_step_type(value: str) -> StepType:
+    """Make ``value`` a step type that pipelines can use, and return it."""
+    try:
+        return StepType(value)
+    except ValueError:
+        pass
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,62}", value):
+        raise ValueError(
+            f"step_type {value!r}: use small letters, digits and underscores, starting with a letter.")
+    member = str.__new__(StepType, value)
+    member._name_, member._value_ = value.upper(), value
+    _PLUGIN_STEP_TYPES[value] = member
+    return member
+
+
+def is_plugin_step_type(step_type: Any) -> bool:
+    return str(getattr(step_type, "value", step_type)) in _PLUGIN_STEP_TYPES
 
 
 class NodePosition(BaseModel):

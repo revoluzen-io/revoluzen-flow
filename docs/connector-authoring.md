@@ -1,376 +1,171 @@
-# Authoring a connector
+# Connector generator reference
 
-Revoluzen Flow ships 45 manifest files in `backend/revoluzen_flow/connectors/manifests/` —
-37 v1 runtime manifests plus 8 v2 certification specs. The long tail of
-internal APIs and niche SaaS tools means you will eventually need one we do not
-ship. The **API Explorer** turns an OpenAPI spec, or a response you just tested,
-into a connector definition.
+**Insights → API Explorer** can turn an API specification, or a request you tried,
+into a connector. This page lists what it works out for you, its limits, and how to
+call it from a script.
 
-The generator is deterministic. No LLM call is involved, and no AI provider
-needs to be configured.
+If you are new to this, start with
+[Build your own connector](extend/build-a-connector.md).
 
-**Where:** Insights → API Explorer (`#author`).
+The generator follows fixed rules. It does not use an AI model.
 
----
+## What you can make it from
 
-## v1 runtime vs v2 certification — read this first
-
-This distinction decides whether what you generate actually runs.
-
-| | `<id>.json` (v1) | `<id>.v2.json` (v2) |
+| Start from | You get | Can you save and run it? |
 |---|---|---|
-| Purpose | The **runtime** manifest | The **certification** spec (F0.1) |
-| Loaded by the SaaS Connector node | **Yes** | **No** — `load_manifests()` explicitly skips `*.v2.json` |
-| Produced by | `/from-openapi` (as `runtime_manifest`), `/from-openapi-runtime` | `/from-openapi`, `/from-samples` |
-| Effect of shipping it | The connector works | Sitting beside a v1 file, it promotes that connector's tier to *certified* |
+| An OpenAPI specification | A connector, and a file for grading it | Yes |
+| An XML or SOAP request you tried | A connector that repeats the request | Yes |
+| A JSON reply | A draft of the fields | No. Use it to write the connector file yourself. |
 
-A v2 file on its own is **not runnable**. If you want a connector you can use,
-you need the v1 runtime manifest — which is what the Explorer's **Save as Beta
-connector** button persists.
+Saving needs an administrator account. A saved connector works at once and is
+marked **Beta**.
 
----
+## The two kinds of file
 
-## The three steps
-
-### 1. Choose an endpoint
-
-In the **Start here** card:
-
-- **Start from a known API** — six references with publicly published specs
-  (Stripe, GitHub, Slack, Twilio, Plaid, DigitalOcean). *Load specification*
-  downloads the spec server-side from a fixed allowlist and lists its endpoints.
-- **Paste or upload a specification** — OpenAPI JSON or YAML, parsed server-side
-  so you need no YAML dependency in the browser.
-- **Type any URL** — no specification required.
-
-Only catalog IDs are accepted from the route (`#author?reference=stripe`).
-Arbitrary spec URLs passed as route parameters are rejected by design.
-
-### 2. Test it
-
-Choose authentication, fill parameters, and send one request. Writes
-(POST/PUT/PATCH/DELETE) require explicit confirmation. Inspect the response as
-collapsible JSON, a typed record table, a structure listing, or headers — and
-assert on it in the **Tests** tab (status, response time, a header, a JSON path,
-or body text).
-
-This step exists because a spec's *declared* authentication is not evidence that
-your credentials work against the live API.
-
-### 3. Generate a connector
-
-Two inputs, which are **not** equivalent:
-
-| Source | Endpoint | Returns | Savable |
-|---|---|---|---|
-| Imported OpenAPI spec | `/from-openapi` | v2 manifest **+ v1 runtime manifest** | Yes |
-| The response you just tested | `/from-samples` | v2 manifest only | No |
-
-Review the generated authentication per endpoint, then **Save as Beta
-connector**. Saving requires an admin account, writes to the user manifest
-store, and takes effect immediately — no restart and no filesystem access.
-Saved connectors are listed by `GET /api/connectors/author/saved` and removable
-by `DELETE /api/connectors/author/saved/{id}`.
-
----
-
-### See also — `docs/extend/build-a-connector.md`
-
-The API Explorer is one of four first-class paths covered by
-the end-to-end tutorial at [docs/extend/build-a-connector.md](extend/build-a-connector.md):
-
-1. **Fast path — From OpenAPI** (this UI, OpenAPI mode) — ~90 seconds
-2. **Medium path — From samples** (this UI, samples mode) — ~10 minutes
-3. **Full path — hand-authored manifest** — ~30 minutes
-4. **Derive from an existing Apache-2.0 OSS project** — ~1 day
-
-The first two live in this page. Paths 3 and 4 walk through the manifest
-format and the safe-derivation process. Pick whichever fits the vendor +
-the time budget; the four paths produce the same artefact (a `v2.json`
-manifest in your `backend/revoluzen_flow/connectors/manifests/` directory).
-
----
-
-## What the generator infers
-
-### From an OpenAPI spec
-
-| What it reads | What it produces |
+| File | What it is for |
 |---|---|
-| `info.title` | `connector.display_name` |
-| `servers[0].url` | Base URL |
-| `components.securitySchemes` | `auth` block |
-| `paths` — GET operations | One stream per resource |
-| Response JSON Schema | Stream schema |
-| `id` / `_id` / `*_id` | `primary_key` |
-| `updated_at` / `created_at` / `created` | `incremental_field` |
-| Query parameters | `pagination` config |
+| `<id>.json` | The connector. This is the file Flow runs. |
+| `<id>.v2.json` | A description used only to grade a connector. Flow does not run it. |
 
-Pagination heuristic:
+## What it reads from a specification
 
-- `starting_after`, `cursor`, `after`, `next_token`, `page_token` → **cursor**
-- `offset` or `skip` → **offset**
-- `page` → page-number based
-- none of the above → **none**, flagged for review
-
-### From sample responses
-
-| Sample value | Inferred type |
+| In the specification | Used for |
 |---|---|
-| `null` | `["string", "null"]` |
-| `true` / `false` | `boolean` |
-| `42` | `integer` |
-| `3.14` | `number` |
-| `"2026-05-06T12:00:00Z"` | `string`, `format: date-time` |
-| `"foo@bar.com"` | `string`, `format: email` |
-| `[...]` | `array` (item type from first element) |
-| `{...}` | nested `object` |
+| `info.title` | The connector's name |
+| `servers[0].url` | The base address |
+| `components.securitySchemes` | How to sign in |
+| Every `GET` path | One stream each |
+| The reply's schema | The columns |
+| `id`, `_id` or a name ending in `_id` | The key |
+| `updated_at`, `created_at` or `created` | The column for reading only new rows |
 
-Wrapped responses (`{ data: [...] }`, `{ results: [...] }`, `{ items: [...] }`,
-`{ records: [...] }`) are unwrapped automatically; the schema is inferred from a
-row, not the wrapper.
+It works out paging from the names of the query parameters:
 
----
+| Parameter | Paging |
+|---|---|
+| `starting_after`, `cursor`, `after`, `next_token`, `page_token` | Cursor |
+| `offset`, `skip` | Offset |
+| `page` | Page number |
+| None of these | None, and marked for you to check |
 
-## What you still have to do
+## What it reads from a JSON reply
 
-A generated manifest is a **starting point**, not a finished connector. It ships
-at depth-score 1 with a `known_issues` list, marked beta. Before relying on it:
+It looks at the values: numbers, true or false, dates, email addresses, lists and
+nested objects. If the rows are inside `data`, `results`, `items` or `records`, it
+finds them there.
 
-1. Confirm the inferred pagination field exists in the real response.
-2. Verify the auth scheme matches what the API actually expects — some APIs
-   declare `bearer` but want a custom header.
-3. Exercise it against a real account.
-4. Add fixtures if you want a higher depth score (see
-   [extend/build-a-connector.md](extend/build-a-connector.md)).
+## Check these before you rely on it
 
-If no endpoint has a supported authentication option, the Explorer says so —
-the definition can still be saved, but execution will not work.
+1. The paging field is really in the reply.
+2. The sign-in method is what the API expects. Some APIs say `bearer` but want a
+   header of their own.
+3. It reads the right rows from your own account.
 
----
+If no endpoint has a sign-in that Flow supports, the page tells you. You can still
+save the connector, but it will not run.
 
-## HTTP API
+## From a script
 
-The generators are reachable directly for scripting:
+You need a signed-in session with developer rights. [The API guide](api.md) shows
+how to sign in.
 
 ```bash
-# v2 cert manifest + v1 runtime manifest
 curl -X POST http://localhost:8001/api/connectors/author/from-openapi \
-  -H "Content-Type: application/json" \
-  -d '{"connector_id": "acme", "openapi_url": "https://api.acme.com/openapi.json"}'
-
-# v2 only, inferred from real payloads
-curl -X POST http://localhost:8001/api/connectors/author/from-samples \
-  -H "Content-Type: application/json" \
-  -d '{"connector_id": "acme", "samples": [{"id": "1", "created_at": "2026-05-06T00:00:00Z"}]}'
-
-# v1 runtime manifest alone
-curl -X POST http://localhost:8001/api/connectors/author/from-openapi-runtime \
   -H "Content-Type: application/json" \
   -d '{"connector_id": "acme", "openapi_url": "https://api.acme.com/openapi.json"}'
 ```
 
-All three accept `openapi_spec` (a parsed dict) or `openapi_text` (raw JSON or
-YAML) instead of `openapi_url`; precedence is spec > text > url. The URL fetch
-is SSRF-guarded — private and internal addresses are rejected with `400`.
+| Endpoint | Returns |
+|---|---|
+| `POST /api/connectors/author/from-openapi` | The connector and the grading file |
+| `POST /api/connectors/author/from-openapi-runtime` | The connector only |
+| `POST /api/connectors/author/from-samples` | The draft from JSON replies |
+| `GET /api/connectors/author/saved` | The connectors you saved |
+| `DELETE /api/connectors/author/saved/{id}` | Removes one. Needs an administrator. |
 
-`from-openapi` and `from-samples` return `{ manifest, validation, mode }`, with
-`runtime_manifest` added on the OpenAPI path.
+Instead of `openapi_url` you can send `openapi_text` (JSON or YAML) or
+`openapi_spec` (an object). Flow does not fetch addresses inside your own network.
 
-Runtime-generated connectors appear at the **Generated** tier in the picker
-until a curated `<id>.v2.json` cert manifest promotes them to **Certified**.
+## Ask Flow Assistant
 
----
+You can also ask Flow Assistant to draft a connector from a specification or from
+sample replies. The draft does nothing until an administrator approves it. You
+enter the API key later, on the connection, so the AI model never sees it.
 
-## Same thing from Flow Assistant
+### Let Flow Assistant read web pages
 
-Ask Flow Assistant to build a connector and it uses the same engine behind a
-human-approval gate:
+This is off. An administrator can turn it on in **Settings → AI Provider → Flow
+Assistant web access**, or with `REVOLUZEN_FLOW_AI_WEB_ACCESS=1`.
 
-- `draft_connector_from_openapi` — give it `openapi_text` (paste the spec the
-  vendor gave you — the usual path for gated APIs like FactoHR), `openapi_spec`,
-  or a public `openapi_url`. It creates an **inert PROPOSED draft** — nothing
-  goes live and no credentials pass through the LLM (the manifest holds auth
-  *templates* only).
-- `draft_connector_from_samples` — when you only have example responses.
-- An **admin approves** the draft (`POST /api/connectors/drafts/{id}/approve`),
-  which activates it as a Beta connector. The API key is entered later, on the
-  Connection.
+- Reading a page whose address you give needs nothing else.
+- Searching the web needs a search service. You can run
+  [SearXNG](https://docs.searxng.org/) yourself, which needs no key, or use your
+  own Brave or Tavily key.
 
-### Optional: let Flow Assistant reach the web (default OFF)
-
-Revoluzen Flow is local-first, so Flow Assistant cannot browse by default. An admin turns
-it on in **Settings → AI Provider → "Flow Assistant web access"** — a live toggle, no
-restart (or set `REVOLUZEN_FLOW_AI_WEB_ACCESS=1` for headless deploys). This registers
-two READ-tier tools: `web_fetch` (SSRF-hardened, ≤1 MB — **needs no key**) and
-`web_search`.
-
-**`web_fetch` needs no provider** — point Flow Assistant at a URL you know (the
-common case for building a connector from a vendor's spec). `web_search`
-(discovery) needs a provider. Choose by deployment shape — enterprises should
-**not** have their users sign up for third-party search:
-
-| Provider | What it is | For |
-|---|---|---|
-| **searxng** | Your own [SearXNG](https://docs.searxng.org/) metasearch container — keyless, private, nothing leaves your network | ✅ enterprise / air-gap |
-| **revoluzen** | Revoluzen-hosted search gateway — managed, no per-user signup (Plus/Enterprise) | managed / cloud |
-| **brave** / **tavily** | A hosted search API you bring a personal key for (Tavily has a free, no-card tier; Brave now needs a card) | solo devs |
-
-Configure the provider in the same Settings card. `searxng`/`revoluzen` take a
-**URL** (no key); `brave`/`tavily` take an **API key**.
-
-#### Self-host SearXNG (enterprise, keyless)
-
-Run one container inside your network and point Revoluzen Flow at it:
+To run SearXNG next to Flow:
 
 ```yaml
-# docker-compose.yml
 services:
   searxng:
     image: searxng/searxng:latest
     ports: ["8080:8080"]
-    environment:
-      - SEARXNG_BASE_URL=http://localhost:8080/
     volumes:
       - ./searxng:/etc/searxng
 ```
 
-In `./searxng/settings.yml`, enable the JSON API (Revoluzen Flow calls
-`/search?format=json`):
+Turn on its JSON output in `./searxng/settings.yml`:
 
 ```yaml
 search:
   formats: [html, json]
 ```
 
-Then in the Settings card: provider **SearXNG**, URL `http://<host>:8080`. Done —
-keyless web search that never leaves your perimeter.
+Then choose **SearXNG** in the same settings and enter `http://<host>:8080`.
 
-Note: none of this helps for vendors like FactoHR that publish **no** spec
-anywhere — there's nothing on the web to find; paste the spec instead.
+## Limits
 
----
+- A specification you paste or upload can be 2 MB. One from the built-in list can be
+  32 MB.
+- Flow lists at most 5,000 endpoints, and tells you when it leaves some out.
+- A download stops after 30 seconds and does not follow redirects.
+- A test reply is shown up to 256 KB, and lists up to 100 items. Keys and passwords
+  are hidden.
+- Flow saves nothing from this page except a connector you choose to save.
 
-## Limits and guards
+## Know when an API changes
 
-- Pasted or uploaded specs: 2 MB. Remote JSON from the reference allowlist:
-  32 MB. Discovery returns at most 5,000 operations and says when it truncates.
-- Spec downloads: 30-second deadline, verified TLS, DNS-pinned addresses, no
-  redirects, no forwarded app credentials.
-- Test requests need developer rank; saving a connector needs admin.
-- Response bodies are capped at 256 KB and arrays sampled to 100 entries;
-  sensitive field names and supplied auth values are redacted.
-- Nothing from the Explorer is persisted except a connector you explicitly save.
+A connector file can include a `source_watch` block. A scheduled check then
+compares the API's published version and specification with what the connector uses.
+It never signs in.
 
----
-
-## Watching the upstream for change
-
-A connector is a claim about somebody else's API, and they can change it
-without telling you. Declaring a `source_watch` block in the v1 runtime
-manifest is how a connector gets checked daily against its real upstream by
-[`source-watch.yml`](../.github/workflows/source-watch.yml).
-
-This is worth understanding as separate from the acceptance tests. CAT
-(`connector-attest.yml`) replays recorded cassettes, which proves your parsing
-and pagination still work **against the responses that were recorded**. It
-never contacts the vendor, so it cannot notice the vendor moving. Source Watch
-is the half that looks outward.
-
-```jsonc
-{
-  "id": "github",
-  "base_url": "https://api.github.com",
-  "headers": { "X-GitHub-Api-Version": "2022-11-28" },
-
-  "source_watch": {
-    // Where the vendor advertises their supported API versions, unauthenticated.
-    "version_probe": {
-      "url": "https://api.github.com/versions",
-      "from": "json",          // "json" | "header"
-      "pointer": []            // [] = the whole document; see below
-      // for "header": "name": "X-GitHub-Api-Version-Selected"
-    },
-    // The vendor's published OpenAPI document.
-    "spec_url": "https://raw.githubusercontent.com/github/rest-api-description/main/descriptions/api.github.com/api.github.com.json"
-  }
+```json
+"source_watch": {
+  "version_probe": {
+    "url": "https://api.example.com/versions",
+    "from": "json",
+    "pointer": []
+  },
+  "spec_url": "https://api.example.com/openapi.json"
 }
 ```
 
-**You usually don't declare `api_version`.** It is resolved for you: from a
-version request header the manifest already sends (GitHub's
-`X-GitHub-Api-Version` above), else from the version segment of `base_url`
-(`https://api.stripe.com/v1` → `v1`). Reading the pin from the header that
-enforces it means the watched value cannot drift from the one in use. Set
-`api_version` explicitly only for a vendor whose version is neither sent nor
-in the URL.
-
-**Resolve the probe to the vendor's whole supported-version list where you
-can** — an empty `pointer` passes the document straight through. That list is
-what separates the two situations worth telling apart:
-
-| Vendor state | Severity |
+| Result | Meaning |
 |---|---|
-| Our pinned version is the newest supported | `info` |
-| A newer version exists, ours still supported | `warn` |
-| Our pinned version is no longer listed | `critical` |
+| `info` | The connector uses the newest version |
+| `warn` | There is a newer version. Ours still works. |
+| `critical` | The version we use is no longer listed |
 
-A `header` probe, or a `pointer` that narrows to a single value, yields only
-what the vendor serves *now*. That cannot establish whether our version is
-still accepted, so a mismatch there is capped at `warn`. `critical` is
-reserved for evidence of actual breakage — reporting a healthy connector as
-critical trains everyone to ignore the alert that matters.
+- Let `version_probe` return the whole list of versions if you can. With only the
+  newest one, Flow cannot tell if yours still works.
+- `spec_url` can be JSON or YAML.
+- `changelog_url`, if you add it, must be an RSS or Atom feed. A web page looks
+  different on every visit.
 
-**`spec_url` comparison is shape-based, and the prefix can come from either
-side.** All `{placeholders}` collapse to `{}`, because the name inside the
-braces is each author's choice — GitHub's spec calls our
-`/users/{owner}/repos` endpoint `/users/{username}/repos`. Then the two base
-prefixes are reconciled, and vendors split evenly on where theirs lives:
+`GET /api/connectors/source-watch` shows the last results. A connector without this
+block is listed as `unwatched`.
 
-- **Swagger 2** carries it in `basePath`, with relative paths. Slack:
-  `basePath: "/api"` + `/users.list`. Mailchimp: `/3.0` + `/lists`.
-- **OpenAPI 3** carries it in `servers[].url`, and the paths hold whatever
-  remains. Twilio: server `https://api.twilio.com` + `/2010-04-01/...`.
-  Stripe: server `https://api.stripe.com/` + `/v1/customers`.
+## Read next
 
-Our side contributes the path component of `base_url`. Get this wrong in
-either direction and every endpoint reports as deleted, every day: prepending
-our prefix unconditionally broke Slack and Mailchimp, omitting it broke
-Stripe. Verify a new `spec_url` against `declared_paths()` before committing
-it.
-
-**YAML specs work.** JSON is tried first, then `yaml.safe_load` — Asana,
-Intercom and Microsoft Graph publish YAML only. Anything that parses to
-something other than a mapping is treated as unparseable, which matters
-because YAML happily reads an HTML error page as a plain string. An
-unparseable spec degrades to fingerprint-only: movement is still detected,
-but no per-endpoint claim is made.
-
-**`changelog_url` must be a feed, not a web page.** The check fingerprints the
-document, so an HTML changelog page reports "changed" on every run as its
-markup, timestamps and embedded tokens churn. Point it at RSS/Atom, or leave
-it out.
-
-**No credentials, ever.** All three probes are unauthenticated by design, so
-they run unattended for every connector. A version only visible on an
-authenticated response — Stripe's dated `Stripe-Version`, for instance —
-arrives instead through the passive detector: `Deprecation`, `Sunset` and
-version headers are harvested from responses the product already received,
-which costs no request and also covers your own internal APIs. See
-`backend/revoluzen_flow/connectors/source_watch.py`.
-
-Read the current state at `GET /api/connectors/source-watch`. That endpoint
-makes no outbound call — probing a third party happens on a maintainer's
-schedule or an operator's instruction, not because someone opened a page.
-
-A connector with no `source_watch` block is listed under `unwatched` rather
-than being assumed healthy: silence from something nobody watches is not good
-news.
-
----
-
-## See also
-
-- [extend/build-a-connector.md](extend/build-a-connector.md) — end-to-end tutorial, including hand-authoring
-- [api-explorer.md](api-explorer.md) — the Explorer surface in full
-- [connectors.md](connectors.md) — the shipped catalog and cert-matrix status
+- [Build your own connector](extend/build-a-connector.md)
+- [API Explorer](api-explorer.md)
+- [Connectors](connectors.md)

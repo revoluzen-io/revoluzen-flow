@@ -1,5 +1,8 @@
 # Execution elapsed time
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Execution history uses recorded completed_at minus started_at, not the sum of
 step durations. Manual and scheduled runs refresh completion time at the end of
 server-side finalization. This includes their result processing and notification

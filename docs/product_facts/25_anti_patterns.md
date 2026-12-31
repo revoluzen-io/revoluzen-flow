@@ -405,7 +405,7 @@ registered so existing pipelines keep running, and hidden from the palette.
 Note: there is no Python-code node in either edition — do not list
 "Python Transform" as a Plus node type.
 
-**Correct:** "Revoluzen Flow ships 45 node types across 6 categories in OSS.
+**Correct:** "Revoluzen Flow ships 47 node types across 6 categories in OSS.
 Plus adds the CDC Source node type and the maintained enterprise JDBC
 dialects. See `02_node_types.md` for the per-node breakdown."
 

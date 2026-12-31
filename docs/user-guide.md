@@ -1,12 +1,10 @@
-# Revoluzen Flow — User Guide
+# User guide
 
-A complete path from installing Revoluzen Flow to running scheduled, verified
-pipelines. Read it once in order; after that, use it as a map.
+Everything from the first install to a pipeline that runs on a schedule. Read it once from
+top to bottom, or jump to the part you need.
 
-Two companions sit beside it. [`NODE_REFERENCE.md`](NODE_REFERENCE.md) is the
-per-node specification — every parameter of every node. [`sop/user-operations.md`](sop/user-operations.md)
-is the checklist for routine jobs: backup, restore, upgrade, diagnosis. This
-guide teaches; those two are looked up.
+For the settings of one step, use the [step reference](NODE_REFERENCE.md). For backup,
+restore and upgrades, use the [checklists](sop/user-operations.md).
 
 **Contents**
 
@@ -23,7 +21,7 @@ guide teaches; those two are looked up.
 11. [Execution Contracts](#11-execution-contracts)
 12. [Storage and managed tables](#12-storage-and-managed-tables)
 13. [Projects](#13-projects)
-14. [Users, roles and access](#14-users-roles-and-access)
+14. [Your account](#14-your-account)
 15. [Keeping it healthy](#15-keeping-it-healthy)
 16. [Troubleshooting](#16-troubleshooting)
 17. [Glossary](#17-glossary)
@@ -43,7 +41,7 @@ The engine runs on your machine or your server, reads your sources directly,
 and writes to your destinations. Nothing is relayed through us, because there
 is nothing to relay through.
 
-**It is a single binary with batteries included.** Install it and you have the
+**Everything is in one install.** You have the
 engine, the browser UI, the connectors and the scheduler. There is no separate
 database to provision before it will start, no message broker, no agent to
 deploy on the machines it talks to.
@@ -107,8 +105,7 @@ Worth understanding early, because it explains most surprises:
 | Python 3.11+ already, want it on the host | `pip install revoluzen-flow` |
 | Linux without Docker | the `.deb`, `.rpm` or `.AppImage` from the release |
 
-There is no signed Windows `.exe` or macOS `.pkg`. An unsigned installer trips
-SmartScreen and Gatekeeper, which is a worse first experience than Docker.
+There is no Windows or macOS installer yet. Use `pip` or Docker there.
 
 ### Starting it
 
@@ -332,13 +329,10 @@ confuses people is between a **brancher** and a **filter**:
 - A **brancher** has more than one output. Every row leaves by one of them.
 - A **filter** has one output. Rows that do not match are dropped.
 
-The branchers are **Conditional Split**, **Data Quality** in reject mode (`pass`
-and `reject` outputs), and **Deduplicate** when emitting duplicates (`unique`
-and `duplicate`).
-
-**If** and **Switch** are single-output filters, not branchers — a common
-surprise. If you want the rows that failed the test, you need a brancher, not
-an If.
+The branchers are **If Condition** (`true` and `false`), **Switch** (one output for each
+case), **Data Quality** in reject mode (`pass` and `reject`), and **Deduplicate** when it
+keeps the duplicates (`unique` and `duplicate`). The **Filter** step drops the rows that do
+not match.
 
 Branching is how you build "load the good rows, quarantine the bad ones"
 without a second pipeline: Data Quality in reject mode, `pass` to the real
@@ -578,27 +572,20 @@ you are still deciding where something ought to live.
 
 ## 13. Projects
 
-A project groups related pipelines, connections and folders. Create one per
-team, per domain, or per customer — whatever the unit is that you would want to
-hand to somebody whole.
+A project groups related pipelines, connections and folders. Create one for
+each subject or customer.
 
 There is a Default project, and small installations happily stay in it.
-Scope connections to a project when credentials should not be shared across
-teams. Full detail: [`user-guides/projects.md`](user-guides/projects.md).
+Keep a connection in one project when the others should not use it. Full detail: [`user-guides/projects.md`](user-guides/projects.md).
 
 ---
 
-## 14. Users, roles and access
+## 14. Your account
 
-Revoluzen Flow has five roles — **super_admin**, **admin**, **developer**,
-**analyst** and **viewer** — and access can additionally be scoped by
-environment, so someone who may change things in DEV need not be able to in
-PROD.
+The free edition has one account, which you create when you first open Flow. After that,
+sign-up is closed. Roles and accounts for a team are in [Enterprise](editions.md).
 
-Self-registration is **off** by default. Accounts are created deliberately,
-which is the right default for something holding credentials to your databases.
-
-Adding users, changing roles, the password policy and session limits:
+How to keep the account safe, and how to use Flow from scripts:
 [`user-guides/users-and-access.md`](user-guides/users-and-access.md).
 
 ---
@@ -681,8 +668,8 @@ a source.
 | Every parameter of every node | [`NODE_REFERENCE.md`](NODE_REFERENCE.md) |
 | Build more complex pipelines | [`user-guides/pipelines.md`](user-guides/pipelines.md) |
 | Connect to a specific system | [`user-guides/connections.md`](user-guides/connections.md), [`connectors.md`](connectors.md) |
-| Organise work across teams | [`user-guides/projects.md`](user-guides/projects.md) |
-| Add people | [`user-guides/users-and-access.md`](user-guides/users-and-access.md) |
+| Organise your work | [`user-guides/projects.md`](user-guides/projects.md) |
+| Look after your account | [`user-guides/users-and-access.md`](user-guides/users-and-access.md) |
 | Trigger runs from elsewhere | [`user-guides/external-triggers.md`](user-guides/external-triggers.md) |
 | Run it properly on a server | [`deployment.md`](deployment.md) |
 | Understand how it works inside | [`architecture.md`](architecture.md) |

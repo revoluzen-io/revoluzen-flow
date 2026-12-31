@@ -1,5 +1,8 @@
 # Revoluzen Flow AI Operations Contract
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 **Status:** Active 2026-05-01. Operator-facing companion to `ai-boundary-contract.md`.
 
 `ai-boundary-contract.md` answers *what the LLM may see*. This document answers *how the runtime behaves, how long data lives, and what happens when something fails*. It is the contract between Revoluzen Flow and the operator (admin, auditor, customer ops, on-call) — read by humans, not enforced by tests.

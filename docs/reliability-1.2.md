@@ -1,132 +1,82 @@
-# Reliability features (1.2)
+# Lineage, retries and backfills
 
-This guide covers the reliability + observability capabilities added in
-the 1.2 line: data lineage, failure classification + retry policy,
-cancellation, and backfill correctness (lookback, resume, merge,
-soft-delete).
+The technical details behind [Reliability](RELIABILITY.md): how to read lineage, which
+errors are tried again, how to stop a run and how to load old data again.
 
-> **Status labels.** Each capability is marked:
-> - **GA** — wired end-to-end and usable today.
-> - **Foundation** — the storage / API / logic ships and is tested, but
->   the final load-bearing wire-in (e.g. into the executor hot loop or a
->   live connector) lands in a follow-up. Where a foundation isn't yet
->   doing work end-to-end, that's stated plainly.
->
-> Design rationale + the precise remaining wire-ins for each item live
-> in `docs/design/{lineage,executor-maturity,backfill-ux}-1.2.md`.
+## Lineage
 
----
+### What each run did
 
-## Data lineage
-
-### Runtime lineage — **GA (read API)**
-
-Every successful step now records what it actually produced that run:
-columns out, row count, and timing. This is distinct from the
-*design-time* lineage graph (inferred from the pipeline definition) —
-it's what really ran on a specific `run_id`.
+Every step that works records its columns, its row count and its times.
 
 ```http
 GET /api/lineage/runs/{run_id}
-GET /api/lineage/workflow/{workflow_id}/runs    # list runs with lineage
+GET /api/lineage/workflow/{workflow_id}/runs
 ```
-
-`GET /api/lineage/runs/{run_id}` returns:
 
 ```json
 {
   "run_id": "run-abc",
   "step_runs": [
     {
-      "step_id": "s1", "step_label": "Load orders",
-      "step_type": "db_source",
-      "columns_in": [], "columns_out": ["id", "amount"],
-      "rows_in": 0, "rows_out": 10000,
-      "started_at": 1717000000.0, "completed_at": 1717000002.5,
-      "error": ""
+      "step_id": "s1",
+      "step_label": "Load orders",
+      "columns_out": ["id", "amount"],
+      "rows_in": 0,
+      "rows_out": 10000
     }
   ]
 }
 ```
 
-The executor emits these automatically for successful steps; emission is
-best-effort and never fails a run.
+### Send lineage to another tool
 
-### OpenLineage export — **GA (manual / programmatic)**
+Flow can send [OpenLineage](https://openlineage.io) events to Marquez, DataHub and
+other tools that read them. Set the address, then restart Flow. Flow sends the events
+when a run ends.
 
-Revoluzen Flow can emit [OpenLineage](https://openlineage.io) 1.0-5 RunEvents
-so pipelines appear in Marquez, DataHub, or any OpenLineage-aware tool.
-
-Two exporters:
-
-| Exporter | Use |
+| Setting | What it does |
 |---|---|
-| `OpenLineageJSONLExporter(path)` | Append RunEvents to a JSONL file (dev / audit / bulk import) |
-| `OpenLineageHTTPExporter(url)` | POST RunEvents to a Marquez / DataHub endpoint, with bounded retry |
+| `REVOLUZEN_FLOW_LINEAGE_OPENLINEAGE_URL` | Where to send the events |
+| `REVOLUZEN_FLOW_LINEAGE_NAMESPACE` | The namespace. The default is `revoluzen-flow`. |
+| `REVOLUZEN_FLOW_LINEAGE_REDACT_COLUMNS=1` | Leaves out the names of the columns |
 
-```python
-from revoluzen_flow.lineage.openlineage import OpenLineageHTTPExporter
-exporter = OpenLineageHTTPExporter("https://marquez.example/api/v1/lineage")
-summary = exporter.export_run(run_id, lineage_store)   # {"posted": 5, "failed": 0}
-```
+### Who uses an output
 
-Env-var config (read by the formatter):
-
-| Var | Effect |
-|---|---|
-| `REVOLUZEN_FLOW_LINEAGE_NAMESPACE` | Override the job namespace (default `revoluzen-flow`) |
-| `REVOLUZEN_FLOW_LINEAGE_PRODUCER` | Override the producer URI |
-| `REVOLUZEN_FLOW_LINEAGE_REDACT_COLUMNS=1` | Drop column names from schema facets (privacy) |
-
-*Deferred (L2.2):* automatic export-on-run-completion when
-`REVOLUZEN_FLOW_LINEAGE_OPENLINEAGE_URL` is set — needs an executor hook.
-
-### Output-to-consumer lineage — **GA (self-attestation)**
-
-Downstream consumers of an Revoluzen Flow output (another pipeline, a Snowflake
-view, a dashboard) register themselves so you can answer "if I change
-this output's schema, what breaks?"
+Flow cannot see that a dashboard or another tool reads your table. You can tell it, and
+then look up who would be affected by a change.
 
 ```http
-POST   /api/lineage/consumers        {output_id, consumer_id, consumer_type, last_read_at?, attested_by?, notes?}
+POST   /api/lineage/consumers
 GET    /api/lineage/consumers?output_id=...
 GET    /api/lineage/consumers/_overview
-DELETE /api/lineage/consumers        {output_id, consumer_id, consumer_type}
+DELETE /api/lineage/consumers
 ```
 
-This is an honest protocol: it only knows about consumers that opt in.
-Automatic discovery via the Snowflake query log is a Plus feature
-(see the lineage design doc, track L4).
+`POST` and `DELETE` need `output_id`, `consumer_id` and `consumer_type`.
 
----
+## Retries
 
-## Failure classification + retry policy
+### Kinds of failure
 
-### Failure classification — **GA**
+Each failed step gets a kind. You see it on the run.
 
-Every failed step is tagged with a `failure_class` so you can tell at a
-glance whether a failure is worth retrying:
-
-| Class | Meaning | Retry helps? |
+| Kind | Example | Does trying again help? |
 |---|---|---|
-| `transient` | timeout, 5xx, lock, network blip | yes |
-| `dependency` | external system down, auth/cred expired | maybe (if it recovers) |
-| `data_quality` | null in NOT-NULL, constraint, schema mismatch | no |
-| `user_input` | invalid pipeline config | no |
-| `fatal` | OOM, disk full, code bug | no |
-| `unknown` | unclassified | conservative: no |
+| `transient` | A timeout or a short network problem | Yes |
+| `dependency` | Another system is down, or a password has expired | Sometimes |
+| `data_quality` | An empty value where one is required | No |
+| `user_input` | A wrong setting in the pipeline | No |
+| `fatal` | No memory or disk space left | No |
+| `unknown` | Anything else | No |
 
-The class appears on each step's run result and renders as a coloured
-chip in the run detail view (Executions page), beside the existing error
-badge.
+### Retry rules for a pipeline
 
-### Retry policy — **GA (opt-in)**
+By default, each step uses its own retry setting. You can also give the whole pipeline
+one rule, so that Flow does not retry an error that cannot go away by itself.
 
-A workflow can declare a retry policy that the executor consults before
-retrying a failed step — so it won't waste attempts retrying a
-`data_quality` failure that can't change between runs.
-
-Set `retry_policy` on the workflow IR:
+There is no screen for this yet. Set `retry_policy` through the API when you save the
+pipeline:
 
 ```json
 {
@@ -141,106 +91,53 @@ Set `retry_policy` on the workflow IR:
 }
 ```
 
-- **Disabled by default** — existing pipelines behave exactly as before;
-  the per-step retry settings continue to drive retries.
-- When enabled, a failure whose class is **not** in `retry_on`
-  short-circuits immediately (no wasted attempts).
-- `backoff_multiplier: 1.0` gives a fixed delay; `> 1.0` is exponential,
-  capped at `backoff_max_seconds`.
+The wait doubles after each attempt here, up to 60 seconds. Use `1.0` as the multiplier
+to always wait the same time.
 
-*Note:* there's no canvas editor for the policy yet — set it via the
-workflow API / IR. A settings-tab editor is a planned frontend follow-up.
+## Stop a run
 
----
+Click **Stop** on the run. Flow stops before the next step. If a step is waiting for a
+database, Flow also asks the database to cancel the query, where its driver allows it.
 
-## Cancellation — **Foundation**
+## Load old data again
 
-The executor already supports cooperative cancel (a stop flag checked at
-step boundaries). 1.2 adds a `CancellationToken` that also fires
-**driver-level** cancel callbacks, so a run blocked inside a long
-database query can actually be interrupted (a flag alone can't reach a
-thread parked in a driver call).
+### Rows that arrive late
 
-```python
-from revoluzen_flow.engine.cancellation import get_or_create_token, cancel_run
-token = get_or_create_token(run_id)
-token.register_cancel_callback(conn.cancel)   # connector registers its native cancel
-...
-cancel_run(run_id)   # flips the flag AND fires conn.cancel()
-```
+An incremental source remembers the newest row that it has read. A row that arrives
+later with an older time would be missed. To catch those rows, set **Re-read last N
+seconds** in the **Incremental** tab of the source. `86400` is one day.
 
-*Deferred (E3.1):* the executor calling `token.raise_if_cancelled()` at
-each step boundary, and each connector registering its driver
-`.cancel()` / `.close()` on connect. Those need live connections to
-verify (a real `pg_sleep(60)` cancelled mid-flight), so they land in a
-focused session with that infrastructure.
+The same rows are then read more than once, so write them with **merge** on a key. With
+append you would get duplicates.
 
----
+### Continue a backfill
 
-## Backfill correctness
-
-### Lookback window (late-arriving data) — **GA**
-
-Strict incremental cursors miss rows that arrive at the source *after*
-the watermark moved past (clock skew). Set a lookback to re-read the
-last N seconds each run; the dedupe store handles the overlap so
-downstream sees each row once.
-
-On an incremental source, set **"Re-read last N seconds"**
-(`lookback_seconds`) in the Incremental tab. Default `0` = strict cursor
-(unchanged). Recommended `86400` (24h) for sources with known skew.
-
-### Resume from window — **GA**
-
-A backfill that failed partway can be resumed from the first window that
-didn't complete — already-succeeded windows are skipped, not re-run.
+If a backfill stops halfway, click **Resume** on it. Flow skips the periods that worked
+and continues with the first one that did not.
 
 ```http
-POST /api/executions/backfill/{id}/resume        # auto-detects first unfinished window
-POST /api/executions/backfill/{id}/resume {"from_window": 17}
+POST /api/executions/backfill/{id}/resume
 ```
 
-In the UI, a **Resume** button appears on `failed` / `partial` /
-`cancelled` backfills (Backfills panel). It confirms before resuming,
-since resuming assumes the skipped earlier windows completed correctly.
+To choose the period yourself, send `{"from_window": 17}`.
 
-### Merge (upsert) write mode — **Foundation**
+### Update rows by key
 
-The warehouse sink now offers a **`merge`** write mode plus a
-**Merge Key Column(s)** field. The per-dialect upsert SQL already exists
-(postgres `ON CONFLICT`, SQL Server / Snowflake `MERGE`); 1.2 exposes
-the UI to configure it.
+Destinations for warehouses and databases have a **merge** mode. Enter the key columns
+in **Merge Key Column(s)**. Rows with a key that exists are updated, and the others are
+added.
 
-*Deferred (B2.1):* wiring the configured `merge_key` through the sink's
-execute path into `BulkLoadRequest.primary_key`. Until that lands,
-selecting merge mode surfaces the key field but the upsert key isn't yet
-passed to the loader — verify against a real warehouse before relying on
-it.
+### Deleted rows
 
-### Soft-delete propagation — **Foundation**
+If the source marks deleted rows, for example with `is_deleted` or `deleted_at`, the
+warehouse destination can delete them. Choose **merge**, and enter that column in
+**Tombstone Column**. A row is deleted from the destination when the column is true, not
+0, or filled in. The other rows are merged as usual. If the column should not be in the
+destination, skip it in the column mapping: the deletes still work.
 
-A **Tombstone Column** field lets you name the source's soft-delete flag
-(e.g. `is_deleted` / `deleted_at`). The partition helper
-(`revoluzen_flow.sinks.tombstone`) splits a batch into live rows vs deleted keys.
+Flow merges first, then deletes. If a run stops between the two, run it again. This is
+not available for BigQuery.
 
-*Deferred (B4.1):* per-dialect `DELETE` codegen in the sink to actually
-propagate the deletes. For true hard-delete tracking, use the CDC
-connector (Plus).
-
----
-
-## Summary table
-
-| Capability | Status | How to use |
-|---|---|---|
-| Runtime lineage | GA | `GET /api/lineage/runs/{run_id}` |
-| OpenLineage JSONL export | GA | `OpenLineageJSONLExporter` |
-| OpenLineage HTTP export | GA | `OpenLineageHTTPExporter` |
-| Consumer self-attestation | GA | `/api/lineage/consumers` |
-| Failure classification | GA | `failure_class` on run results + UI chip |
-| Retry policy | GA (opt-in) | `workflow.retry_policy` |
-| Cancellation (driver-level) | Foundation | `revoluzen_flow.engine.cancellation` |
-| Lookback window | GA | `lookback_seconds` on incremental source |
-| Backfill resume | GA | `POST /backfill/{id}/resume` + UI button |
-| Merge / upsert mode | Foundation | warehouse sink `mode=merge` + `merge_key` |
-| Soft-delete propagation | Foundation | `tombstone_column` + `revoluzen_flow.sinks.tombstone` |
+If the source removes rows without a mark, Flow cannot see it. Load the full table with
+**replace**, or use change data capture in
+[Enterprise](editions.md).

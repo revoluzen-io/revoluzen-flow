@@ -1,5 +1,8 @@
 # Execution architecture vs. user architecture
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 **One sentence:** Hide physical execution by default, expose logical results
 and trust signals, and reveal advanced controls only when the user explicitly
 asks for them.

@@ -1,5 +1,8 @@
 # Connection Pooling — Design
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 > Critical #5 from `NODE_AUDIT_MATRIX.md`. Deferred 6 sessions; designing properly here so the implementation is safe rather than rushed.
 >
 > Per `DESIGN_DECISIONS.md` D-002: **5 concurrent per `connection_id`**, env-var override, keyed by `(connection_id, run_id)`, lifecycle hooks for run-end cleanup.

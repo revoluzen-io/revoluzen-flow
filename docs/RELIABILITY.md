@@ -1,55 +1,75 @@
-# Reliability: what Flow guarantees, and how to check it yourself
+# Reliability
 
-The hard part of a data pipeline is not the run that works. It is the run that fails halfway, the run someone starts twice, and the backfill of last month. This page says what Flow does in each of those cases, gives you scripts to check it on your own machine, and lists what it does **not** yet do.
+Pipelines fail halfway, get started twice, and need last month loaded again.
+This page says what Flow does in each case, how to check it on your own
+computer, and what Flow does not do yet.
 
-Everything here can be reproduced in a few minutes. If you find a case where it does not hold, please [open an issue](https://github.com/revoluzen-io/revoluzen-flow/issues). That is the most useful thing you can send us.
+| What happens | What Flow does | Check it |
+|---|---|---|
+| You run a pipeline again | Merge and replace give the same table every time. Append adds the rows again. | [Script 1](#running-a-pipeline-again) |
+| The process is killed during a run | The table is the complete old one or the complete new one. You can resume the run. | [Script 2](#a-crash-during-a-run) |
+| You backfill the same dates twice | The table is the same as after one full load. | [Script 3](#backfilling-the-same-dates) |
+
+This is for Flow's managed tables. Please also read the
+[known limits](#known-limits). For lineage, retry rules and late rows, see
+[Lineage, retries and backfills](reliability-1.2.md).
 
 ## Run the checks
 
-You need Python 3.11 or newer and a checkout of this repository.
+You need Python 3.11 or newer and a copy of this repository.
 
-```
+```bash
+git clone https://github.com/revoluzen-io/revoluzen-flow.git
+cd revoluzen-flow
 pip install revoluzen-flow
+
 python examples/reliability/01_rerun_no_duplicates.py
 python examples/reliability/02_crash_and_resume.py
 python examples/reliability/03_backfill_same_result.py
 ```
 
-From a source checkout you can skip the `pip install`: the scripts find the code in `backend/` on their own.
+Each script ends with `All checks passed.` or a list of what failed. The scripts
+work in a temporary folder, send nothing over the network and change nothing
+else. They use the same engine as the Run button, the scheduler and backfills.
 
-Each script builds a throwaway Flow home in a temporary folder, prints what it does, and ends with `All checks passed.` (exit code 0) or a list of failures (exit code 1). The scripts send nothing over the network and touch nothing outside that temporary folder. They drive Flow's engine directly, without the web server. The Run button, the scheduler and the backfill API all call this same engine.
+If a check fails for you, please
+[open an issue](https://github.com/revoluzen-io/revoluzen-flow/issues) with the
+output. That is the most useful thing you can send us.
 
-## 1. Re-run a pipeline: no duplicate rows
+## Running a pipeline again
 
-**What Flow does.** A managed table written in **merge** mode (on a key) or **replace** mode ends up the same however many times you run the pipeline. **Append** mode adds the rows again on every run. That is what append means, so Flow flags append destinations as not safe to re-run, and the backfill API refuses them unless you say otherwise.
+- **Merge** (on a key) and **replace** leave the same table however many times
+  you run the pipeline.
+- **Append** adds the rows again on every run. Flow marks append destinations as
+  not safe to run again, and a backfill refuses them unless you allow it.
+- **Messages, webhooks and API calls** are sent again. Flow does not remember
+  which ones it has sent. After a failure, resume the run instead of starting a
+  new one. [Avoiding duplicates](idempotency.md) shows how a pipeline can keep its
+  own list.
 
-**The script** (`01_rerun_no_duplicates.py`) loads 10,000 orders three times in merge mode and three times in replace mode. After each run it checks the row count, checks for duplicate keys, and hashes the table's content. Then it runs append mode twice to show the duplicates, and shows the safety check flagging it.
+Script 1 loads 10,000 orders three times in each mode, then compares the row
+count, the keys and the content of the table:
 
-Output from 17 Dec 2026, Windows 11, Python 3.11:
-
-```
+```text
 Mode: merge — three runs of the same pipeline
   run 1: status=success rows=10000 distinct=10000 hash=b6ecab991e374cd6
   run 2: status=success rows=10000 distinct=10000 hash=b6ecab991e374cd6
   run 3: status=success rows=10000 distinct=10000 hash=b6ecab991e374cd6
   [PASS] table content identical after every run
-...
-Mode: append — what a plain re-run does (shown, not hidden)
-  after 2 runs: rows=20000 distinct=10000
-  [PASS] backfill safety check flags the append sink and would refuse the backfill
 ```
 
-**For messages, webhooks and API calls**, re-running would send them again. Set an `idempotency_key` on the destination and Flow skips any row it has already sent, whichever run sent it. See [idempotency.md](idempotency.md).
+## A crash during a run
 
-## 2. Crash mid-run: the table is never half-written, and the run resumes
+- Replace and merge write to a separate file first. Flow puts it in place in one
+  step, and only when it is complete. If the process stops before that, the old
+  table is not touched.
+- Flow saves the output of each step when the step finishes. When you resume a
+  failed run, it uses the finished steps and runs only the rest.
 
-**What Flow does.**
-- A **replace** or **merge** write goes to a separate staging file first. Only when the file is complete is it swapped in, in one step. If the process dies before that, the old table is untouched.
-- Each step's output is saved as the step finishes. Resuming a failed run reuses the steps that already finished and runs only the rest.
+Script 2 replaces a table of 200,000 rows with 3,000,000 rows and kills the
+process at five different points. Here the kill came in the middle of the write:
 
-**The script** (`02_crash_and_resume.py`) loads a 200,000-row table. Then it starts a run that replaces the table with 3,000,000 rows, in a separate process, and kills that process hard (TerminateProcess on Windows, SIGKILL elsewhere) at five points during the run. After each kill it reads the table and checks that it is the complete old table or the complete new table. Then it resumes the killed run in a fresh process and checks the result.
-
-```
+```text
 Trial 4: kill at about 75% of the run
   after kill: rows=200000 table=old  leftover files=['staging-c2101dfa….parquet']
   [PASS] table is complete (old or new), never partial
@@ -58,15 +78,17 @@ Trial 4: kill at about 75% of the run
   [PASS] after resume the table is the complete new table
 ```
 
-In trial 4 the kill landed during the write itself: the staging file was half-written, and the table still read as the complete old version. The resume reused the two steps that had finished and ran only the write.
+## Backfilling the same dates
 
-## 3. Backfill: the same result every time
+A backfill runs the pipeline once for each period and fills in
+`${param.window_start}` and `${param.window_end}`. Before the first period, Flow
+checks every destination and refuses the backfill if one is not safe to run
+again.
 
-**What Flow does.** A backfill runs the same pipeline once per window, with `${param.window_start}` and `${param.window_end}` filled in for each one. It goes through the same engine as a normal run. Before the first window runs, it checks every destination and refuses if one is not safe to re-run.
+Script 3 backfills one week, day by day, two times. Then it loads the same week
+in one run and compares all three:
 
-**The script** (`03_backfill_same_result.py`) backfills a week of orders one day at a time into a table merged on `order_id`. Then it backfills the same week again, and also loads the whole week in a single run into a second table. All three must match exactly.
-
-```
+```text
 Backfill 1: 1-7 Dec, daily windows
   status=success windows=7 ok=7 rows=14000 hash=0cf3b437d124654c
 Backfill 2: the same week again
@@ -76,43 +98,61 @@ One run over the whole week, into a second table
   [PASS] backfilled table matches a single full run
 ```
 
-## Every run keeps a snapshot of the pipeline
+## Seeing what an old run did
 
-When a run starts, Flow saves a copy of the pipeline as it is at that moment, with the run (`workflow_snapshot`, in `backend/revoluzen_flow/api/execution.py`). If you edit the pipeline tomorrow, yesterday's run still shows what actually ran. **Replay** re-runs a finished run with its own snapshot and the same parameter values, not with today's version of the pipeline.
+Flow saves a copy of the pipeline with every run. If you change the pipeline
+tomorrow, yesterday's run still shows what ran. **Replay** runs that saved copy
+again with the same parameter values.
 
-## What Flow does not do yet
+## Known limits
 
 We would rather you read this here than find it in production.
 
-- **Append is not protected on a plain re-run.** Only backfills refuse append destinations. If you re-run an append pipeline by hand, the rows are added again. Use merge or replace for loads you may need to re-run.
-- **An interrupted write leaves a staging file behind.** It is named `staging-<id>.parquet`, next to the table. Readers never see it, but nothing deletes it later, so repeated crashes waste disk space. You can delete these files by hand while no run is writing. *(Found by script 2; a fix is planned.)*
-- **Replacing a table that has append parts has a short gap.** If a table was written in append mode and is later written in replace or merge mode, Flow swaps in the new file first and then deletes the old append files. A crash between those two steps would leave the old append files visible beside the new data. *(Found by reading the code, not yet reproduced by a script; a fix is planned.)*
-- **The backfill preflight only looks at source steps.** If the window parameters are used in a later step, as in script 3 where a CSV is read and then filtered by date, the preflight reports them as unused. The API then asks you to pass `acknowledge_no_cursor_usage=true`.
-- **External destinations need a key to be safe.** Without an `idempotency_key`, re-running sends emails, webhooks, API calls and Kafka messages again. Backfills refuse these destinations by default.
-- **These scripts cover Flow's managed tables.** Database and warehouse destinations have their own write modes, and they are not yet covered by a public script.
+- **Append is not protected when you run a pipeline by hand.** Only backfills
+  refuse it. Use merge or replace for loads that you may run again.
+- **A killed write leaves a file behind.** It is named `staging-<id>.parquet` and
+  sits next to the table. Readers never see it, but Flow does not delete it. You
+  can delete it when no run is writing. A fix is planned.
+- **There is a short gap when you replace a table that was written with append.**
+  Flow puts the new file in place, then deletes the old ones. A crash between
+  those two steps would leave old rows next to the new ones. We found this by
+  reading the code and have not reproduced it. A fix is planned.
+- **The backfill check looks for the dates in source steps only.** If you use
+  them in a later step, it says they are not used. To continue, pass
+  `acknowledge_no_cursor_usage=true` to the API.
+- **Messages can be sent twice.** A second run sends emails, webhooks, API calls
+  and Kafka messages again. A destination with **Send Each Row Once, by Key** leaves
+  out the rows it sent before, but a run that stops right after a send can still
+  repeat some. See [Avoid sending things twice](idempotency.md).
+- **The scripts test managed tables only.** Databases and warehouses have their
+  own write modes, and no public script covers them yet.
 
-## The automated tests behind this
+## Automated tests
 
-These tests run in CI on every push and pull request, as part of the backend test suite (`.github/workflows/ci.yml`). The three scripts above do not run in CI yet. To run the tests yourself, go to the `backend/` folder and run:
+These tests run on every push and pull request. The three scripts above do not
+yet.
 
-```
+| What is tested | File in `backend/tests` |
+|---|---|
+| A failed replace keeps the old data, and parallel writes keep the right row count | `test_local_table_concurrent.py` |
+| Replace, append and merge | `test_local_table_node.py` |
+| Resume uses the finished steps | `test_executor_resume.py` |
+| Backfill periods | `test_backfill.py` |
+| Backfills refuse unsafe destinations | `test_backfill_api.py`, `test_backfill_preflight.py` |
+| A backfill resumes from the period that failed | `test_backfill_resume.py` |
+| Which errors are tried again, and when that stops | `test_engine_retry_policy.py`, `test_executor_retry_policy_integration.py` |
+| Stopping a run | `test_stop_run.py` |
+| Two servers do not start the same schedule twice | `test_scheduler_lease.py` |
+
+To run them, go to the `backend` folder:
+
+```bash
 python -m pytest -q tests/test_local_table_concurrent.py tests/test_local_table_node.py \
   tests/test_executor_resume.py tests/test_backfill.py tests/test_backfill_api.py \
-  tests/test_backfill_preflight.py tests/test_backfill_resume.py tests/test_sink_idempotency.py \
+  tests/test_backfill_preflight.py tests/test_backfill_resume.py \
   tests/test_engine_retry_policy.py tests/test_executor_retry_policy_integration.py \
   tests/test_stop_run.py tests/test_scheduler_lease.py
 ```
 
-On 17 Dec 2026: 186 passed.
-
-| What | Tests |
-|---|---|
-| A failed replace keeps the old data; parallel writers leave a true row count | `test_local_table_concurrent.py` |
-| Replace, append and merge modes | `test_local_table_node.py` |
-| Resume reuses finished steps and continues from the first failure | `test_executor_resume.py` |
-| Backfill windows, the safety check on destinations, and the API refusing unsafe ones | `test_backfill.py`, `test_backfill_api.py`, `test_backfill_preflight.py` |
-| Resuming a backfill from the window that failed | `test_backfill_resume.py` |
-| Skipping rows already sent to external destinations | `test_sink_idempotency.py` |
-| Retry policy: which errors are retried, and when retries stop | `test_engine_retry_policy.py`, `test_executor_retry_policy_integration.py` |
-| Stopping a run part-way | `test_stop_run.py` |
-| Only one scheduler fires a schedule, even with two instances | `test_scheduler_lease.py` |
+The outputs on this page are from 17 December 2026, on Windows 11 with Python
+3.11.

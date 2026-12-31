@@ -1,5 +1,8 @@
 # Backfill / incremental / idempotency UX — 1.2 design
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 ## What the reviewer asked for
 
 > "If Revoluzen Flow wants to be taken seriously as ETL, users must configure:

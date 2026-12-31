@@ -1,5 +1,8 @@
 # Revoluzen Flow Functional Acceptance
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Scope: Apache-2.0 OSS, local single-user development. Revoluzen Flow Enterprise certification
 is separate. Updated 2026-09-17. Overall status: NOT COMPLETE.
 

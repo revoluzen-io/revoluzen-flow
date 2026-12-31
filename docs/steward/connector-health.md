@@ -1,7 +1,6 @@
-# Revoluzen Flow Steward — Connector health
+# Connection problems
 
-The first **connector-level** Steward detector. Activates four
-FindingKinds that had been contract-only in 1.1:
+Steward tells you when a connection keeps failing, and why. One short failure is not enough.
 
 | FindingKind | When it fires |
 |---|---|
@@ -10,19 +9,14 @@ FindingKinds that had been contract-only in 1.1:
 | `connector_rate_limit` | 429 / "throttled" / "too many requests" / "quota exceeded" |
 | `credential_near_expiry` | Recorded credential expiry is within 7 days from now |
 
-Goal: when a connection has been failing for a sustained period — not
-a momentary flap — Steward turns the eye icon red with the right
-diagnosis, not just "something broke."
-
 ## How health gets recorded
 
-Three ways:
+Two ways:
 
 | Source | When |
 |---|---|
-| **The built-in Test Connection button** (`POST /api/connections/{id}/test`) | Every time a user clicks Test, the result is automatically piped into Steward's health-state sidecar. Zero user effort — Steward learns from existing workflow. |
+| **The built-in Test Connection button** (`POST /api/connections/{id}/test`) | Every time a user clicks Test, the result goes to Steward too. |
 | **`POST /api/steward/connector-health`** | External CI runners, monitoring tools, or scheduled health probes push results in directly. Body: `{"connection_id": "...", "ok": true/false, "error_message": "...", "latency_ms": 250, "credential_expires_at": "..."}` |
-| **Future**: pipeline runs | The executor records connector outcomes on every read/write. Not shipped in 1.1.x — but the storage path will absorb run outcomes without schema change. |
 
 ## The state machine
 
@@ -115,18 +109,7 @@ The findings themselves appear at `GET /api/steward/findings` alongside Archeolo
 - **Steward never tests a connection on its own.** It reads the results of tests that already happened. No outbound probes from the Steward scan loop — that would risk noisy false positives on healthy connections during temporary network blips, plus introduce timing+rate-limit concerns.
 - **Steward never mutates the connection.** Read-only Rule 1 still holds. Dismiss / resolve / approve a fix-note all work; the connection record itself is untouched.
 
-## What needs Plus
-
-OSS gets the full detector + recording + API. Plus will add:
-
-- A **connector-health dashboard** in the UI rendering per-connection latency / streak / last-error trends
-- **Scheduled probes** the platform runs against connections on a cadence (not relying on user clicks of Test)
-- **External alerting integrations** (PagerDuty / Opsgenie routing)
-
-The detector and the storage format stay identical between OSS and Plus.
-
 ## See also
 
-- [`overview.md`](overview.md) — the 7-level Steward contract this fits into
+- [`overview.md`](overview.md)
 - [`custom-rules.md`](custom-rules.md) — admins can layer additional connector checks on top of these built-ins
-- [`positioning.md`](positioning.md) — the 4-pillar product framing

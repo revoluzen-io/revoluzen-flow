@@ -159,7 +159,7 @@ need LAN binding.
 > Fix it by trusting your org's root CA (`pip config set global.cert
 > <corp-ca.pem>` plus `REQUESTS_CA_BUNDLE`), or as a quick unblock add
 > `--trusted-host pypi.org --trusted-host files.pythonhosted.org` to the pip
-> command. Full note in the README Quick-start.
+> command. See [Company network](install/troubleshooting.md#company-network).
 
 ### One-click shortcut with the Revoluzen Flow logo (optional)
 
@@ -218,10 +218,10 @@ $env:REVOLUZEN_FLOW_PORT          = 8010
 ```powershell
 .\stop.bat        # dev launcher
 .\stop.ps1        # dev launcher (PowerShell native)
-revoluzen-flow stop       # packaged install (any OS)
+revoluzen stop            # installed with pip or a package
 ```
 
-All three read **the same** `.revoluzen-flow/runtime/instance.json` and stop **only** the PIDs Revoluzen Flow itself recorded — and only after three independent signals all agree (PID still alive, still listening on the recorded port, command line still matches the uvicorn / Vite signature). They will never kill a foreign process on those ports, even with `--force` (which only skips the "stop previous instance?" prompt, never the safety checks). The packaged CLI and the dev scripts share the same on-disk format, so you can `start.ps1` your dev backend then later `revoluzen-flow stop` it from any other terminal and the second tool finds the first tool's instance correctly.
+All three read **the same** `.revoluzen-flow/runtime/instance.json` and stop **only** the PIDs Revoluzen Flow itself recorded — and only after three independent signals all agree (PID still alive, still listening on the recorded port, command line still matches the uvicorn / Vite signature). They will never kill a foreign process on those ports, even with `--force` (which only skips the "stop previous instance?" prompt, never the safety checks). The packaged CLI and the dev scripts share the same on-disk format, so you can `start.ps1` your dev backend then later `revoluzen stop` it from any other terminal and the second tool finds the first tool's instance correctly.
 
 > Two Revoluzen Flow instances side-by-side? Just run `.\start.bat` a second time. The second instance sees the first one's runtime file, offers to either reuse those ports (after stopping the first) or auto-pick a new pair and run alongside it.
 
@@ -263,53 +263,37 @@ The execution log streams at the bottom; rows in/out and timing per node appear 
 3. Fill in host, port, database, username, password. Click **Test** to verify.
 4. Save. The connection is available to any pipeline in the same project.
 
-The connector catalog (37 built-in) is at [`connectors.md`](connectors.md). Status badges (Certified / Beta / Revoluzen Flow Enterprise) tell you what to expect.
+The connector list is at [`connectors.md`](connectors.md). A **Beta** mark means that the connector works but has known gaps.
 
 ## Schedule it
 
 1. Save the pipeline (top right).
-2. Open **Scheduling** from the top nav.
+2. Open **Pipelines** and click **+ Schedule** on its row.
 3. Add a schedule — interval (e.g. every 60 minutes), daily at a specific time, or a custom expression for advanced patterns like "every Monday at 9 AM" (uses standard cron syntax).
 
 ## Use the AI agent
 
-Open the **Flow Assistant** from the bottom-right corner. The agent has 21 read tools (part of 26 total) to summarize your workspace, inspect connections, query metrics, and explain failures. To enable it:
+Open the **Flow Assistant** from the bottom-right corner. The agent can summarize your workspace, inspect connections, query metrics, and explain failures. To enable it:
 
-- **Local AI (recommended):** install [Ollama](https://ollama.com/), pull `qwen2.5:7b` (4.7 GB, ~6 GB RAM at Q4_K_M, 30–60 s per turn on CPU — the reliable tool-use floor as of 2026-05-19). Smaller Qwen 2.5 models advertise tool support but can't drive the agent loop.
+- **Local AI (recommended):** install [Ollama](https://ollama.com/), pull `qwen2.5:7b` (4.7 GB, ~6 GB RAM at Q4_K_M, 30–60 s per turn on CPU). Smaller models cannot use tools reliably.
 - **Cloud AI:** open **Insights → AI Provider** and configure Anthropic, OpenAI, OpenRouter, or another provider with your own API key.
 
 See [AI guide](ai.md) for details.
 
-## Meet the Steward
+## Meet Steward
 
-Once you have 3+ pipelines, look at the **violet eye icon** in the
-header (immediately to the left of the DEV / PROD toggle). That's the
-**Revoluzen Flow Steward** — Revoluzen Flow's read-only background reliability +
-learning layer.
+When you have a few pipelines, click the **eye icon** at the top of the page. Steward shows
+problems that it found, such as two pipelines that read the same data.
 
-Click it to see findings:
-
-- **Duplicate source** — two or more pipelines reading the same
-  source object into different destinations (consolidation opportunity).
-- **Duplicate pipeline** — two pipelines with the same source + sink
-  shape (often "two engineers built the same flow" by accident).
-
-Each finding lets you `Mark resolved` or `Dismiss (intentional)`
-(with an optional reason — DR replication, data-vault layering, etc.).
-The **Memory** tab in the dropdown shows the audit trail; the
-**Settings** tab tunes the bell-integration and escalation thresholds.
-
-The Steward never modifies your pipelines on its own. New + escalated
-findings also ping the notification bell with strict de-duplication
-so re-scans never spam you. Full design rationale in
-[steward/architecture.md](steward/architecture.md).
+You can mark a finding as resolved, or dismiss it when it is intended. Steward never
+changes your pipelines. See [Steward](steward/overview.md).
 
 ## Next steps
 
-- **Nodes** tab in this Help page — full reference for all 45 nodes
+- **Nodes** tab in this Help page — full reference for all 47 nodes
 - **18 sample pipelines** — see `samples/free-api-pipelines/` for ready-to-import demos covering REST APIs, joins, SCD2, pivot/unpivot, conditional routing, XML ingest, and more. Run `pwsh ./import.ps1` (or `.\import.ps1` on Windows PowerShell 5) to land them all as drafts.
 - [Connector catalog](connectors.md) — what works, what's beta
 - [Pipelines guide](user-guides/pipelines.md) — covers scheduling, dependencies, and backfills
 - [Steward overview](steward/overview.md) — read-only background reliability + learning layer (eye icon in header)
 - [Vertical scaling](scaling.md) — tune for larger workloads
-- [Revoluzen Flow vs Revoluzen Flow Enterprise](editions.md) — when to upgrade
+- [Free and Enterprise](editions.md)

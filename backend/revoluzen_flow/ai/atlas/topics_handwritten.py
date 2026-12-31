@@ -1097,7 +1097,7 @@ _EDITIONS: tuple[Topic, ...] = (
         ),
         body=(
             "**Revoluzen Flow** is the free, open-source, single-user, single-tenant "
-            "build. Includes: visual pipeline editor, 45 node types, 68 "
+            "build. Includes: visual pipeline editor, 47 node types, 76 "
             "connectors, scheduling, starting a pipeline from another application, "
             "alerts (pipeline-level), templates, Flow Assistant with its full tool "
             "set, basic eval harness, vertical "

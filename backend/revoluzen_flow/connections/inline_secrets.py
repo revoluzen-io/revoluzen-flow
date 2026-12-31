@@ -30,6 +30,7 @@ from __future__ import annotations
 import logging
 import re
 from typing import Any, Callable
+from urllib.parse import quote, quote_plus
 
 from revoluzen_flow.security.encryptor import _ENC_PREFIX, _SENSITIVE_FIELD_NAMES
 
@@ -224,6 +225,23 @@ def masked_connection(data: dict[str, Any]) -> dict[str, Any]:
 def connection_response(connection) -> dict[str, Any]:
     """``model_dump`` for a response body, with the secrets masked."""
     return masked_connection(connection.model_dump(mode="json"))
+
+
+def holds_a_secret(text: str, config: Any, conn_type: str | None) -> bool:
+    """Whether ``text``, such as a driver's error message, repeats a password or
+    key of the connection, as typed or as it is written in an address."""
+    if isinstance(config, (list, tuple)):
+        return any(holds_a_secret(text, value, conn_type) for value in config)
+    if not isinstance(config, dict):
+        return False
+    for name, value in config.items():
+        if isinstance(value, (dict, list, tuple)):
+            if holds_a_secret(text, value, conn_type):
+                return True
+        elif value and is_secret_field(name, conn_type):
+            if any(form in text for form in {str(value), quote(str(value), safe=""), quote_plus(str(value))}):
+                return True
+    return False
 
 
 def keep_unchanged_secrets(incoming: dict[str, Any], stored: dict[str, Any]) -> dict[str, Any]:

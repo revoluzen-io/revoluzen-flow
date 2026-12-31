@@ -1,28 +1,23 @@
-# AI guide
+# AI in Flow
 
-Revoluzen Flow has an embedded AI agent (the **Flow Assistant**) and inline AI helpers throughout the editor. Both work with local LLMs (Ollama) or cloud providers — your choice.
+Flow works without AI. If you want help, **Flow Assistant** can build pipelines from a
+description, explain errors and answer questions about your workspace. Use a model on
+your own computer or a cloud provider with your own key.
 
-## Two surfaces
+## What it can do
 
-### Inline helpers
+### Help inside the editor
 
-Specific UI moments where the agent augments a single action:
+- Write or fix SQL from a description
+- Check a pipeline before you publish it
+- Explain why a step failed and suggest a fix
+- Describe what a run did
 
-- **SQL helper** — describe what you want, get a working SQL transform
-- **Pre-publish card** — checks your pipeline against best practices before deploy
-- **Diagnose error** — given a failure, suggests root cause + fix
-- **Post-run summary** — natural-language description of what just ran
-- **Cost estimate** — predicts row count + duration + LLM tokens for the next run
-- **Anomaly detect** — flags unusual rows in output
-- **Pre-run validate** — schema + connection sanity checks
+### Flow Assistant
 
-### Flow Assistant dock
-
-Docked in the Editor, and behind the button in the bottom-right corner on every other page. Opens to a full conversation with 37 tools the agent can call (per `backend/revoluzen_flow/ai/tools/`):
-
-| Read tools (24) | Draft / Write tools (8) |
-|---|---|
-| `get_user_role`, `get_workspace_overview`, `list_pipelines`, `list_projects`, `list_schedules`, `list_alerts`, `list_executions`, `list_storage`, `inspect_connections`, `list_catalog`, `list_templates`, `summarize_pipeline`, `validate_pipeline`, `explain_step`, `inspect_step_columns`, `test_pipeline_draft`, `query_metrics`, `recall_history`, `lookup_help_topic`, `get_running_executions`, `get_next_scheduled`, `get_installation_health`, `get_security_posture`, `list_steward_findings` | `draft_pipeline_from_intent`, `apply_pipeline_draft` (always confirms), `modify_pipeline_step`, `draft_alert_rule`, `compose_report`, `draft_connector_from_openapi`, `draft_connector_from_samples`, `test_connection` |
+Open it in the editor, or with the button in the bottom right corner of every other page.
+It has 37 tools: 29 only read, 7 make small changes such as saving a draft, and 1 has a
+bigger effect. The code is in `backend/revoluzen_flow/ai/tools/`.
 
 Asked to build a pipeline, Flow Assistant first asks where the data comes from and where it goes, offering your real connections, uploaded files and managed tables. A connection you don't have yet can be created in the chat.
 
@@ -32,9 +27,9 @@ One message can hold several steps: "Load orders.csv, keep rows where amount > 1
 
 Slash commands: `/fix`, `/explain`, `/optimize`, `/test`. Type `/` to see them.
 
-## Local LLM setup (recommended)
+## Use a model on your own computer
 
-The May 3 2026 lock makes **local-only LLM the Revoluzen Flow default** — your data never leaves your machine.
+Nothing is sent out with this setup.
 
 ### 1. Install Ollama
 
@@ -42,44 +37,39 @@ The May 3 2026 lock makes **local-only LLM the Revoluzen Flow default** — your
 
 ### 2. Pull a recommended model
 
-| Model | Size | RAM | Best for |
+| Model | Download | Memory | Good for |
 |---|---|---|---|
-| **`qwen2.5:7b`** | 4.7 GB | 8 GB | **CPU pick (floor)** — reliable tool-use, ~30–60 s per turn on CPU |
-| `llama3.1:8b` | 4.9 GB | 8 GB | Alternative at the floor — strong tool-use |
-| `phi-4` | 9.0 GB | 12 GB | 14B equivalent perf; needs more RAM |
-| `mistral-nemo` | 7.1 GB | 10 GB | Tool-capable, 12B params, GPU recommended |
-| `qwen2.5:1.5b` / `qwen2.5:3b` | 0.9 / 1.9 GB | 2 / 3 GB | **Below tool-use floor** — advertises tool support but returns greetings instead of calling tools. Not recommended. |
-| `phi3` | 2.3 GB | 4 GB | Smallest, **text-only** (no agent tool support) |
+| `qwen2.5:7b` | 4.7 GB | 8 GB | Most computers. 30 to 60 seconds for an answer without a graphics card. |
+| `llama3.1:8b` | 4.9 GB | 8 GB | The same |
+| `mistral-nemo` | 7.1 GB | 10 GB | Computers with a graphics card |
+| `phi-4` | 9.0 GB | 12 GB | Computers with more memory |
 
-> **Floor revision (2026-05-19):** the older `qwen2.5:1.5b` / `:3b` picks were demoted after they failed to drive the agent's tool-use loop reliably — the model would silently reply with greetings or empty text instead of calling a tool. The reliable floor is now ~7B (~6 GB RAM at Q4_K_M).
+Smaller models, such as `qwen2.5:3b`, cannot use tools reliably. `phi3` can only chat. See
+[Supported models](supported-models.md).
 
 ```bash
 ollama pull qwen2.5:7b
 ```
 
-You can also pull from inside Revoluzen Flow: open **Insights → AI Provider** and click **Pull** next to the recommended model. Streams progress inline. The first-launch banner also catches you if you're on a sub-floor model and offers a one-click upgrade.
+You can also pull from inside Revoluzen Flow: open **Insights → AI Provider** and click **Pull** next to the recommended model.
 
-### 3. Verify
+### 3. Try it
 
-Flow Assistant's status banner should show `ollama / qwen2.5:7b · 37 tools · 0% of daily cap`. Type "give me a quick overview of my workspace" — expect a response in 30–60 seconds on CPU at the floor.
-
-If it times out, you're likely on a model heavier than 7B on a CPU-only host. Switch back to `qwen2.5:7b` or pick a cloud provider for faster responses.
+Ask Flow Assistant: "Give me a quick overview of my workspace."
 
 ## Cloud providers
 
 Open **Insights → AI Provider** to configure:
 
-- **Anthropic** (Claude Haiku / Sonnet) — recommended cloud default
-- **OpenAI** (GPT-4o, GPT-4o-mini) — function-calling support
-- **OpenRouter** (100+ models behind one API key) — try multiple providers cheaply
-- **Google Gemini** (Gemini 2.0 Flash) — fast, strong reasoning
-- **DeepSeek**, **Groq**, **Mistral**, **Azure OpenAI**, **Custom** (any OpenAI-compatible endpoint)
+- Anthropic, OpenAI, Google Gemini, Azure OpenAI, Mistral, DeepSeek or Groq
+- OpenRouter, which has many models behind one key
+- Any service that works like the OpenAI API
 
 ### The model check
 
 "Test connection" only shows that the provider answers. After it, and after saving, Flow asks the model five short questions: write a small pipeline, call a tool, say when a file is missing, ignore an instruction hidden in data, and find a fact in a log of 450 lines. The page then names the Flow Assistant features the model is not a good fit for, why, and what to choose instead. A wrong key, a rate limit or a slow answer is shown as "Not fully checked", never as a bad model. The check blocks nothing. It uses a small number of the provider's tokens (`POST /api/ai/config/check`, `backend/revoluzen_flow/ai/model_check.py`).
 
-Your API key is **stored encrypted on this machine** (Fernet — AES-128-CBC + HMAC-SHA256, per `backend/revoluzen_flow/security/encryptor.py`). It is never sent to any service except the provider you chose.
+Your API key is **stored encrypted on this machine**. It is never sent to any service except the provider you chose.
 
 The provider price comparison table on the AI Provider page shows live per-token rates from OpenRouter.
 
@@ -97,35 +87,31 @@ When a request to Flow Assistant, or any pipeline draft (the Editor's or Flow As
 - `--drafter live` drafts through the configured provider, the same planner call the Editor and Flow Assistant use. It costs money, so it runs on demand (`intent-eval-live.yml`), and `--record` keeps each draft.
 - `--drafter replay --replay FILE` scores recorded drafts again with no model. Recordings committed under `eval/intent/recorded/` are re-scored on every release, which catches a later change that breaks what a model drafted.
 
-## Governance & safety
+## Safety
 
-OSS Free is single-user, so role-based gating doesn't apply — everything below runs against the bootstrap user. The protections are still active:
+- **You confirm changes.** Flow Assistant shows what it will do and waits for you.
+- **New tools start with a trial.** The first 3 uses of a tool that makes changes only
+  show what would happen.
+- **Private data is hidden** before a request goes out. See
+  [Trust and your data](trust.md#what-is-sent-to-a-cloud-provider).
+- **There is a daily limit** of 1,000,000 tokens for a person and 10,000,000 for the
+  workspace. See [Performance](performance.md#limits-for-flow-assistant).
+- **Every request is recorded.** Open **Insights → Activity**, or **History** in Flow
+  Assistant.
+- **You can switch off parts of it.** Flow Assistant's tools fall into four roles, each switched on or off per workspace by an admin in **Settings → Flow Assistant roles** (`GET/PUT /api/v1/ai/roles`): **Discover** (read connections, the catalog, pipelines, storage, a step's columns, specs and rule sets; suggest join keys), **Build** (draft and change pipelines, connectors, alert rules and reports), **Test** (validate a draft, test-run it on sample rows, test a connection) and **Operate** (runs, schedules, incidents, health and findings; start or stop a run). All are on by default. A role that is off takes its tools out of Flow Assistant's hands in that workspace, including the quick actions that run, stop or test something, and Flow Assistant is told which roles are off so it says so when asked. Help, the workspace overview, history recall and the user's own role stay available. Roles only narrow what Flow Assistant may do: what it does for a person is still limited by that person's own rank.
 
-- **Tool tiering** — every agent tool is classified `read` / `safe_write` / `high_impact_write`. Confirmation cards + dry-run-by-default attach to the write tiers regardless of who's logged in.
-- **Sanitization gateway** — PII and credentials are redacted before any payload reaches the LLM (per the [AI boundary contract](ai-boundary-contract.md)).
-- **Idempotency cache** — write tools never duplicate side effects on retry.
-- **Dry-run-by-default** — the first 3 runs of a new write tool are forced to dry-run mode.
-- **Confirmation card** — every write tool shows what it'll do and waits for explicit confirmation.
-- **Trace store** — every agent run is persisted with replay-safe step records (open the **History** toggle in Flow Assistant to browse).
-- **Wallet caps** — daily token cap (default 100K user / 1M workspace) prevents denial-of-wallet attacks.
-- **Prompt signing** — system prompt is HMAC-signed; the agent refuses to run if it's been tampered with.
-- **Flow Assistant roles** (2026-11-11) — Flow Assistant's tools fall into four roles, each switched on or off per workspace by an admin in **Settings → Flow Assistant roles** (`GET/PUT /api/v1/ai/roles`): **Discover** (read connections, the catalog, pipelines, storage, a step's columns, specs and rule sets; suggest join keys), **Build** (draft and change pipelines, connectors, alert rules and reports), **Test** (validate a draft, test-run it on sample rows, test a connection) and **Operate** (runs, schedules, incidents, health and findings; start or stop a run). All are on by default. A role that is off takes its tools out of Flow Assistant's hands in that workspace, including the quick actions that run, stop or test something, and Flow Assistant is told which roles are off so it says so when asked. Help, the workspace overview, history recall and the user's own role stay available. Roles only narrow what Flow Assistant may do: what it does for a person is still limited by that person's own rank.
+## If something goes wrong
 
-Revoluzen Flow Enterprise adds: **4-role agent RBAC** (`viewer` / `developer` / `admin` / `super_admin`) so different team members see different tool tiers, **Llama-Guard safety classifier** on every turn, **cross-session conversational memory**, **proactive trend detection**, and **federated retrieval across workspaces**.
+| What you see | What to do |
+|---|---|
+| An answer stops after 5 minutes | The model is too big for your computer. Use `qwen2.5:7b` or a cloud provider. |
+| Flow Assistant only greets you | The model is too small. Use `qwen2.5:7b` or larger. |
+| "Text only" next to the model | It cannot use tools. Choose another model. |
+| "0 tokens" on every answer | Check the API key and its limits on the AI Provider page. |
+| `Reached max iterations` | Start a new chat and ask for one thing at a time. |
 
-## Troubleshooting
+## Read next
 
-| Symptom | Likely cause | Fix |
-|---|---|---|
-| Agent times out at ~300 s on local | Model heavier than the floor on CPU | Stay at `qwen2.5:7b`, or move to cloud |
-| Flow Assistant returns greetings instead of acting | Model below the tool-use floor (e.g. `qwen2.5:1.5b`, `:3b`) | Pull `qwen2.5:7b` from the banner |
-| "Text-only" badge on chat | Model isn't tool-trained (e.g. `phi3`, `mistral`, `codellama`) | Pull `qwen2.5:7b` or `llama3.1:8b` |
-| "0 tokens" on every response | API key invalid or rate-limited | Check the AI Provider page; rotate the key |
-| Tools never get called | Model is text-only; agent runs in chat-only mode | Use a tool-capable model |
-| `Reached max iterations` | Agent looped on a tool call | Refresh chat; report the trace via Flow Assistant **History** |
-
-## See also
-
-- [Trust posture](trust.md) — what we do and don't do with your data
-- [AI boundary contract](ai-boundary-contract.md) — the 10 architecture invariants the agent code is required to satisfy
-- [Performance budgets](performance.md) — latency budgets per tool
+- [Trust and your data](trust.md)
+- [Supported models](supported-models.md)
+- [Use Flow from another AI app](mcp.md)

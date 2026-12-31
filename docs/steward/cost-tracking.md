@@ -1,12 +1,10 @@
-# Revoluzen Flow Steward — Cost / movement tracking
+# Rows read and written
 
-P5 of the reviewer audit. Event-driven recording surface for per-run
-cost / movement metrics. Activates the **WAREHOUSE_WASTE** detector
-(cost-level), which fires when a source has been read N times in a
-row producing zero output rows downstream — "we're paying the read
-cost but nothing's flowing through."
+After each complete run, Flow tells Steward how many rows each step read and wrote. Steward
+then warns you about a source that is read again and again while nothing comes out, and about
+a step that keeps giving no rows. You can also send the numbers of other tools.
 
-## What ships today (1.1.x)
+## The API
 
 | Endpoint | Purpose |
 |---|---|
@@ -14,20 +12,12 @@ cost but nothing's flowing through."
 | `GET /api/steward/cost-summary` | Per-source rollup: total rows / bytes / run count, first_seen / last_seen |
 | (automatic) `_run_scan` | Surfaces open WAREHOUSE_WASTE + EMPTY_OUTPUT findings via `/findings` |
 
-**Two detectors activate from the same recording surface:**
+**What Steward finds with these numbers:**
 
 | Detector | Level | Fires when |
 |---|---|---|
 | `WAREHOUSE_WASTE` | cost | Last 3 events with same `source_signature` had `rows_read > 0` AND `rows_written = 0` |
 | `EMPTY_OUTPUT` | node | Last 3 events with same `(workflow_id, node_id)` had `rows_written = 0` — catches a specific broken filter/join/transform that produces nothing even when upstream is fine |
-
-## What's deliberately deferred to 1.3 Cost Steward
-
-| FindingKind | Why deferred |
-|---|---|
-| `cost_drift` | Needs the same statistical baseline machinery Rule 6 expects (running variance, seasonality awareness). Ship it once, ship it right. |
-| `cost_recommendation` | Optimizer-class output ("you'd save $N/mo by switching this pipeline to incremental"). Belongs in the 2.0 Optimizer module. |
-| `redundant_transfer` | Same shape as Archeologist's duplicate-source finding, just cost-flavored. Adding a third detector for the same pattern would double-fire; defer until Cost Steward owns the whole layer. |
 
 ## Recording a cost event
 
@@ -141,9 +131,7 @@ external dashboard.
 ## Suppression
 
 Per-source — dismissing a WAREHOUSE_WASTE finding silences future
-warehouse-waste warnings on that specific `source_signature`. Other
-cost findings (cost_drift in 1.3, cost_recommendation in 2.0) won't
-be silenced when they ship.
+warehouse-waste warnings on that specific `source_signature`.
 
 ## What does NOT happen
 
@@ -158,24 +146,9 @@ be silenced when they ship.
   bytes, the summary endpoint shows `bytes_read: 0` — honest absence
   is better than a fake estimate.
 
-## What Plus adds
-
-OSS gets the full recording surface, the rollup endpoint, the
-WAREHOUSE_WASTE detector. Plus will add:
-
-- A built-in **Revoluzen Flow executor cost recorder** that auto-POSTs after
-  every run (no manual instrumentation)
-- The **Cost Steward module** with `cost_drift` baseline detection
-- A **cost dashboard** rendering per-source trends, top-N spenders,
-  and projected monthly movement
-- Integration with cloud-billing APIs (Snowflake credit, BigQuery
-  bytes-processed) to translate row counts into dollar estimates
-
-Storage format stays identical between OSS and Plus.
-
 ## See also
 
-- [`overview.md`](overview.md) — the 7-level Steward contract
+- [`overview.md`](overview.md)
 - [`schema-drift.md`](schema-drift.md) — event-driven companion
 - [`quality-checks.md`](quality-checks.md) — event-driven companion
 - [`custom-rules.md`](custom-rules.md) — admins can layer additional

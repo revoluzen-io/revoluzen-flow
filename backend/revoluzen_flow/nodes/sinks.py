@@ -29,13 +29,10 @@ from revoluzen_flow.intelligence.schema_policy import (
     evaluate_policy,
     schema_policy_param,
 )
+from revoluzen_flow.nodes import _s3_settings
 from revoluzen_flow.nodes.base import BaseNode, ExecutionContext
 from revoluzen_flow.nodes.registry import register
-from revoluzen_flow.sinks.dedupe_store import (
-    DEFAULT_TTL_SECONDS as _IDEMP_DEFAULT_TTL,
-    get_dedupe_store as _get_dedupe_store,
-)
-from revoluzen_flow.sinks.idempotency_helper import should_skip as _should_skip
+from revoluzen_flow.sinks.send_once import SEND_ONCE_PARAMS, SendOnce
 from revoluzen_flow.security.ssrf import (
     check_url as _ssrf_check_url,
     SsrfBlockedError as _SsrfBlockedError,
@@ -59,134 +56,12 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         )
 
 
-def _no_redirect_opener() -> "urllib.request.OpenerDirector":
-    return urllib.request.build_opener(_NoRedirectHandler())
-
-
-# ── Idempotency-key params shared by every external sink ─────────────
-#
-# Two parameters that every external sink (email, webhook, api, kafka,
-# slack) exposes via param_schema(). Centralised so the UI labels and
-# descriptions stay identical across sinks — users learn the concept
-# once and recognise the same control on every sink card.
-_IDEMPOTENCY_KEY_PARAM = {
-    "name": "idempotency_key",
-    "type": "text",
-    "label": "Idempotency Key Template",
-    "tier": "optional",
-    "placeholder": "{user_id}|{event_id}",
-    "description": (
-        "Per-row template that uniquely identifies a side-effect target. "
-        "Supports {column_name} substitution. When set, rows whose hash "
-        "has already been sent for this sink (within the TTL) are "
-        "SKIPPED on re-run, retry, or backfill. Leave empty to keep "
-        "today's no-dedupe behaviour."
-    ),
-}
-
-_IDEMPOTENCY_TTL_PARAM = {
-    "name": "idempotency_ttl_days",
-    "type": "number",
-    "label": "Idempotency TTL (days)",
-    "tier": "optional",
-    "default": 30,
-    "description": (
-        "How long the dedupe marker is honoured before the row can be "
-        "re-sent. Only used when Idempotency Key Template is set."
-    ),
-}
-
-
-def _partition_for_idempotency(
-    ctx: ExecutionContext,
-    params: dict,
-    records: list[dict],
-) -> tuple[list[dict], int, str, str]:
-    """Split ``records`` into (to_send, skipped_count, pipeline_id, sink_step_id).
-
-    Centralised pre-fire filter used by every external sink. When the
-    user has set ``idempotency_key`` on the sink, we:
-
-      1. Resolve the dedupe store from the module singleton (wired to
-         the SQLite DB at app startup; defensive no-op in tests that
-         don't wire it).
-      2. Render + sha256 the key template against each row.
-      3. Ask the store ``seen()`` for each hash; rows that come back
-         True are dropped from the to_send list.
-
-    Returns the rows we should actually fire side effects for, plus a
-    count of how many were skipped — the caller folds the count into
-    its return log so the run history shows "Sent 8 / Skipped 12".
-
-    When ``idempotency_key`` is empty/unset, returns ``(records, 0,
-    pipeline_id, sink_step_id)`` — i.e. no rows are dropped, and the
-    caller sees behaviour identical to today.
-
-    The pipeline_id + sink_step_id are also returned so the caller can
-    pass them straight to ``dedupe_store.record(...)`` for each row it
-    successfully sends, without re-deriving them from ctx + params.
-    """
-    key_expression = (params.get("idempotency_key") or "").strip()
-    pipeline_id = ctx.workflow_id or ""
-    sink_step_id = params.get("_step_id", "") or ""
-
-    if not key_expression:
-        return list(records), 0, pipeline_id, sink_step_id
-
-    store = _get_dedupe_store()
-    to_send: list[dict] = []
-    skipped = 0
-    for row in records:
-        skip, _hash = _should_skip(
-            pipeline_id=pipeline_id,
-            sink_step_id=sink_step_id,
-            row=row,
-            key_expression=key_expression,
-            dedupe_store=store,
-        )
-        if skip:
-            skipped += 1
-        else:
-            to_send.append(row)
-    return to_send, skipped, pipeline_id, sink_step_id
-
-
-def _record_idempotency(
-    params: dict,
-    pipeline_id: str,
-    sink_step_id: str,
-    row: dict,
-) -> None:
-    """Best-effort: write the dedupe marker for a row we just sent.
-
-    Called once per successfully-fired side effect. Hashes the row +
-    template the same way ``_partition_for_idempotency`` did the
-    seen() check so the stored key matches the lookup key exactly.
-
-    No-op when ``idempotency_key`` is empty (the per-row dedup wasn't
-    in play in the first place). All failures are swallowed by the
-    underlying store — a marker write that fails simply means the next
-    run may send a duplicate, which is the same failure mode as
-    before this feature existed.
-    """
-    key_expression = (params.get("idempotency_key") or "").strip()
-    if not key_expression:
-        return
-    from revoluzen_flow.sinks.idempotency_helper import compute_row_hash
-    key_hash = compute_row_hash(row, key_expression)
-    if not key_hash:
-        return
-    ttl_days = params.get("idempotency_ttl_days", 30)
-    try:
-        ttl_seconds = int(ttl_days) * 86400 if ttl_days else _IDEMP_DEFAULT_TTL
-    except (TypeError, ValueError):
-        ttl_seconds = _IDEMP_DEFAULT_TTL
-    _get_dedupe_store().record(
-        pipeline_id=pipeline_id,
-        sink_step_id=sink_step_id,
-        key_hash=key_hash,
-        ttl_seconds=ttl_seconds,
-    )
+def _no_redirect_opener(context: Any = None) -> "urllib.request.OpenerDirector":
+    """``context``: for a connection saved with Verify SSL turned off."""
+    handlers: list[Any] = [_NoRedirectHandler()]
+    if context is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=context))
+    return urllib.request.build_opener(*handlers)
 
 
 # ── Helpers ──
@@ -627,9 +502,7 @@ class S3SinkNode(BaseNode):
 
         bucket = self.params.get("bucket", "")
         key = self.params.get("key", "")
-        endpoint = self.params.get("endpoint", "")
-        access_key = self.params.get("access_key", "")
-        secret_key = self.params.get("secret_key", "")
+        endpoint, access_key, secret_key = _s3_settings.own_sign_in(self.params)
         region = self.params.get("region", "us-east-1")
         # The step's settings save `file_format`, and a connection saves `endpoint_url`.
         # Reading only the older names wrote Parquet whatever was chosen, and sent data
@@ -647,14 +520,27 @@ class S3SinkNode(BaseNode):
                 access_key = config.get("access_key", access_key)
                 secret_key = config.get("secret_key", secret_key)
                 region = config.get("region", region)
-                bucket = config.get("bucket", bucket)
+                bucket = config.get("bucket") or bucket
 
         if not bucket or not key:
             raise ValueError("S3 Sink: bucket and key are required")
+        if str(self.params.get("write_mode") or "").strip().lower() == "append":
+            # Offered by the form until 2026-12-29, never done: S3 cannot add to a file.
+            import logging
+            logging.getLogger(__name__).warning(
+                "S3 Sink: this step was saved with Write Mode append, but an S3 file cannot be added to. "
+                "s3://%s/%s is replaced.", bucket, key)
 
         # Write to temp file first
-        suffix_map = {"parquet": ".parquet", "csv": ".csv", "json": ".json", "jsonl": ".jsonl"}
-        suffix = suffix_map.get(file_format, ".parquet")
+        file_format = str(file_format or "").strip().lower()
+        file_format = {"": "parquet", "auto": "parquet", "xlsx": "excel"}.get(file_format, file_format)
+        suffix_map = {"parquet": ".parquet", "csv": ".csv", "json": ".json", "jsonl": ".jsonl",
+                      "excel": ".xlsx", "xml": ".xml"}
+        suffix = suffix_map.get(file_format)
+        if suffix is None:
+            # Any other choice used to be written as Parquet without a word.
+            raise ValueError(f"S3 Sink: the file format '{file_format}' is not one this step writes. Choose "
+                             "parquet, csv, json, jsonl, excel or xml.")
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             tmp_path = tmp.name
@@ -667,6 +553,9 @@ class S3SinkNode(BaseNode):
                 ctx.conn.sql(f"COPY __s3_sink_data TO '{tmp_path}' (FORMAT JSON, ARRAY true)")
             elif file_format == "jsonl":
                 ctx.conn.sql(f"COPY __s3_sink_data TO '{tmp_path}' (FORMAT JSON)")
+            elif file_format in ("excel", "xml"):
+                from revoluzen_flow.nodes.file_node import FileSinkNode
+                FileSinkNode(dict(self.params))._write(ctx, source, tmp_path, file_format)
             else:
                 ctx.conn.sql(f"COPY __s3_sink_data TO '{tmp_path}' (FORMAT PARQUET)")
 
@@ -685,20 +574,11 @@ class S3SinkNode(BaseNode):
                 access_key: str, secret_key: str, region: str):
         """Upload file to S3/MinIO."""
         try:
-            import boto3
+            s3 = _s3_settings.client(endpoint, access_key, secret_key, region)
         except ImportError:
             raise ValueError(
                 "S3 Sink: boto3 is required for upload. Install it: pip install boto3"
             )
-
-        client_kwargs: dict[str, Any] = {"region_name": region}
-        if endpoint:
-            client_kwargs["endpoint_url"] = endpoint
-        if access_key and secret_key:
-            client_kwargs["aws_access_key_id"] = access_key
-            client_kwargs["aws_secret_access_key"] = secret_key
-
-        s3 = boto3.client("s3", **client_kwargs)
         s3.upload_file(local_path, bucket, key)
 
     @staticmethod
@@ -724,7 +604,7 @@ class S3SinkNode(BaseNode):
             {"name": "secret_key", "type": "password", "label": "Secret Key"},
             {"name": "region", "type": "text", "label": "Region", "default": "us-east-1"},
             {"name": "format", "type": "select", "label": "File Format",
-             "options": ["parquet", "csv", "json"], "default": "parquet"},
+             "options": ["parquet", "csv", "json", "jsonl", "excel", "xml"], "default": "parquet"},
         ]
 
 
@@ -764,7 +644,7 @@ class FtpSinkNode(BaseNode):
             from revoluzen_flow.nodes.db_source import _get_connection_config
             result = _get_connection_config(connection_id)
             if result:
-                config, _ = result
+                config, conn_type = result
                 host_key_config.update(config)
                 host = config.get("host", host)
                 port = config.get("port", port)
@@ -773,6 +653,8 @@ class FtpSinkNode(BaseNode):
                 private_key = config.get("private_key", private_key)
                 if config.get("protocol"):
                     protocol = str(config["protocol"]).strip().lower()
+                elif conn_type == "sftp":
+                    protocol = "sftp"
 
         if not host:
             raise ValueError("FTP/SFTP Sink: host is required")
@@ -960,8 +842,9 @@ class KafkaSinkNode(BaseNode):
             registry = SchemaRegistry.from_settings(settings, who)
         writer = MessageWriter(fmt, topic, list(source.columns), [str(t) for t in source.types],
                                key_column, headers_column, registry, who=who)
-        kafka_client.write(settings, topic, [writer.message(r) for r in records], batch_size,
-                           compression, who=who)
+        SendOnce(ctx, self.params, list(source.columns), who).send(
+            records, lambda rows: kafka_client.write(settings, topic, [writer.message(r) for r in rows],
+                                                     batch_size, compression, who=who))
         return source
 
     @staticmethod
@@ -996,10 +879,113 @@ class KafkaSinkNode(BaseNode):
              "description": "How messages are compressed on the way to Kafka."},
             {"name": "batch_size", "type": "number", "label": "Batch Size", "default": 500,
              "description": "Messages sent before the step waits for Kafka to confirm them."},
+            *SEND_ONCE_PARAMS,
         ]
 
 
 # ── API Sink ──
+
+def _step_sign_in(params: dict) -> dict[str, str]:
+    """The headers of the sign-in chosen in the step's own form (Auth Type)."""
+    from revoluzen_flow.connections.http_auth import request_auth
+
+    kind = str(params.get("auth_type") or "none").strip().lower()
+    # The webhook form has no sign-in fields, so what is there is left over.
+    if kind == "none" or params.get("connector_type") == "webhook":
+        return {}
+    if kind not in ("bearer", "basic", "api_key"):
+        raise ValueError(f"API Sink: the auth type '{kind}' is not one this step has. Choose none, bearer, "
+                         "basic or api_key.")
+    headers, _ = request_auth({
+        "auth_type": kind, "token": params.get("api_key_value" if kind == "api_key" else "bearer_token"),
+        "username": params.get("username"), "password": params.get("password"),
+        "api_key_header": params.get("api_key_header") or "X-API-Key",
+    })
+    return headers
+
+
+#: The ways to sign in that connections/http_auth.py knows.
+_CONNECTION_SIGN_INS = frozenset({
+    "none", "bearer", "api_key", "api_key_query", "basic", "oauth2_cc", "custom_header",
+})
+
+
+def _connection_sign_in(config: dict, replaced: bool) -> tuple[dict[str, str], dict[str, str]]:
+    """The headers and query values of a saved connection's sign-in, as its Test
+    sends them. ``replaced``: the step has its own sign-in, so only the
+    connection's Custom Headers are used."""
+    from revoluzen_flow.connections.http_auth import request_auth
+
+    config = dict(config)
+    if replaced:
+        config["auth_type"] = "none"
+    elif str(config.get("auth_type") or "").strip().lower() not in _CONNECTION_SIGN_INS:
+        config.pop("auth_type", None)  # a token still goes as Bearer, as before
+    return request_auth(config, allow_private_env=_HTTP_ALLOW_PRIVATE_ENV)
+
+
+_WEBHOOK_CONTENT_TYPES = ("application/json", "application/x-www-form-urlencoded", "text/plain")
+
+
+def _webhook_body(params: dict, records: list[dict]) -> tuple[bytes, str]:
+    """The body and Content-Type a webhook step sends for these rows.
+
+    ``{row_count}`` and ``{data}`` (the rows as JSON) are filled in in the
+    Payload Template. Without one the body is the rows, or for a form one
+    field named ``data`` that holds them.
+    """
+    kind = str(params.get("content_type") or "application/json").strip().lower()
+    if kind not in _WEBHOOK_CONTENT_TYPES:
+        raise ValueError(f"Webhook: the content type '{kind}' is not one this step sends. Choose "
+                         f"{', '.join(_WEBHOOK_CONTENT_TYPES)}.")
+    template = str(params.get("payload_template") or "").strip()
+    values = {"row_count": str(len(records)), "data": json.dumps(records, default=str)}
+    if kind == "application/x-www-form-urlencoded":
+        from revoluzen_flow.nodes.flow_control import HttpRequestNode
+        try:
+            text = HttpRequestNode._form_body(template or "data={data}", values)
+        except ValueError:
+            raise ValueError("Webhook: the Payload Template of a form is name=value&name=value, or a JSON "
+                             "object of names and values. Nothing was sent.") from None
+        return text.encode("utf-8"), kind
+    text = template or "{data}"
+    for name, value in values.items():  # the rows last, so nothing in them is filled in
+        text = text.replace(f"{{{name}}}", value)
+    return text.encode("utf-8"), "text/plain; charset=utf-8" if kind == "text/plain" else kind
+
+
+def _webhook_signature(secret: str, body: bytes) -> dict[str, str]:
+    """The Standard Webhooks headers for one message; none without a key."""
+    if not secret.strip():
+        return {}
+    import time
+    import uuid
+
+    from revoluzen_flow.triggers.webhook_signing import ID_HEADER, SIGNATURE_HEADER, TIMESTAMP_HEADER, sign
+
+    message_id, now = f"msg_{uuid.uuid4().hex}", int(time.time())
+    try:
+        signature = sign(secret, message_id, now, body)
+    except ValueError:
+        raise ValueError("Webhook: the Signing Key cannot be used, so nothing was sent. It is base64 text of at "
+                         "least 16 bytes, usually after whsec_, as the receiver shows it.") from None
+    return {ID_HEADER: message_id, TIMESTAMP_HEADER: str(now), SIGNATURE_HEADER: signature}
+
+
+def _rows_per_request(params: dict) -> int:
+    """Batch Size. 0 or empty: all rows in one request, as before the setting worked."""
+    value = params.get("batch_size")
+    if value in (None, "") or params.get("connector_type") == "webhook":
+        return 0
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        size = -1
+    if size < 0:
+        raise ValueError(f"API Sink: Batch Size must be a whole number of rows, not '{value}'. "
+                         "Nothing was sent.")
+    return size
+
 
 @register(StepType.API_SINK)
 class ApiSinkNode(BaseNode):
@@ -1008,30 +994,45 @@ class ApiSinkNode(BaseNode):
     category = "output"
     description = "POST data to a REST API endpoint"
 
+    # Set from the step's saved connection when it runs.
+    _ssl_context: Any = None
+
     def execute(self, ctx: ExecutionContext) -> duckdb.DuckDBPyRelation:
         source = _get_input(ctx, self.params)
 
-        url = self.params.get("url", "")
+        webhook = self.params.get("connector_type") == "webhook"
+        # Steps from the older Webhook Sink hold their address as webhook_url.
+        url = self.params.get("url") or (self.params.get("webhook_url") if webhook else "") or ""
         method = self.params.get("method", "POST").upper()
-        headers_extra = self.params.get("headers", {})
+        typed_headers = self.params.get("headers") or {}
+        step_headers = _step_sign_in(self.params)
+        connection_headers: dict[str, str] = {}
+        query: dict[str, str] = {}
         batch_mode = self.params.get("batch_mode", "bulk")
+        batch_size = _rows_per_request(self.params)
         connection_id = self.params.get("connection_id", "")
 
         if connection_id:
             from revoluzen_flow.nodes.db_source import _get_connection_config
             result = _get_connection_config(connection_id)
             if result:
+                from revoluzen_flow.connections.http_auth import (
+                    connection_base_url, connection_url, ssl_context_for, with_query,
+                )
                 config, _ = result
-                base_url = config.get("base_url", "").rstrip("/")
-                path = self.params.get("path", "")
+                # A Slack connection holds its address as webhook_url.
+                base_url = connection_base_url(config) or str(config.get("webhook_url") or "").strip()
+                path = str(self.params.get("path") or "")
+                connection_headers, query = _connection_sign_in(config, bool(step_headers))
+                full = url.strip().lower().startswith(("http://", "https://"))
                 if path:
-                    url = f"{base_url}{path}" if path.startswith("/") else f"{base_url}/{path}"
-                elif not url:
-                    url = base_url
-                if config.get("api_key"):
-                    headers_extra.setdefault("Authorization", f"Bearer {config['api_key']}")
-                elif config.get("token"):
-                    headers_extra.setdefault("Authorization", f"Bearer {config['token']}")
+                    url = f"{base_url.rstrip('/')}/{path.lstrip('/')}"
+                elif base_url and (not full or connection_headers or query):
+                    # Refuses another site, so the sign-in does not go there.
+                    url = connection_url(base_url, url)
+                self._ssl_context = ssl_context_for(config)
+                if url:
+                    url = with_query(url, query)
 
         if not url:
             raise ValueError("API Sink: URL is required")
@@ -1041,18 +1042,42 @@ class ApiSinkNode(BaseNode):
         headers = {
             "Content-Type": "application/json",
             "User-Agent": "Revoluzen Flow/0.6.0",
+            # As in HTTP Request: the step's sign-in wins over the
+            # connection's, and a typed header wins over both.
+            **connection_headers,
+            **step_headers,
+            **typed_headers,
         }
-        headers.update(headers_extra)
+
+        def send(rows: Any) -> None:
+            if not webhook:
+                self._send_request(url, method, headers, json.dumps(rows, default=str).encode("utf-8"))
+                return
+            body, content_type = _webhook_body(self.params, rows if isinstance(rows, list) else [rows])
+            self._send_request(url, method, {
+                **headers, "Content-Type": content_type,
+                **{k: v for k, v in typed_headers.items() if k.lower() == "content-type"},
+                **_webhook_signature(str(self.params.get("secret") or ""), body),
+            }, body)
+
+        once = SendOnce(ctx, self.params, list(source.columns), "API Sink")
+        if once.active:
+            records = [records[i] for i in once.unsent(records)]
+            if not records:
+                return source  # every row was sent before
 
         if batch_mode == "bulk":
-            # Send all records in a single request
-            body = json.dumps(records, default=str).encode("utf-8")
-            self._send_request(url, method, headers, body)
+            # A list of rows in each request; with no rows, one empty list.
+            size = batch_size or len(records) or 1
+            for start in range(0, len(records) or 1, size):
+                batch = records[start:start + size]
+                send(batch)
+                once.remember(batch)
         else:
             # Send one request per record
             for record in records:
-                body = json.dumps(record, default=str).encode("utf-8")
-                self._send_request(url, method, headers, body)
+                send(record)
+                once.remember([record])
 
         return source
 
@@ -1071,7 +1096,15 @@ class ApiSinkNode(BaseNode):
         except _SsrfBlockedError as exc:
             raise ValueError(f"API Sink: URL blocked by SSRF policy: {exc}") from exc
 
-        opener = _no_redirect_opener()
+        opener = _no_redirect_opener(self._ssl_context)
+        # A run keeps its errors. The path of a webhook address is often the
+        # secret, and a key can travel in a query string.
+        from http.client import HTTPException, InvalidURL
+        from urllib.parse import urlsplit
+
+        from revoluzen_flow.connections.http_auth import without_query
+        webhook = self.params.get("connector_type") == "webhook"
+        shown = (urlsplit(url).hostname or "the webhook address") if webhook else without_query(url)
         last_error = None
         for attempt in range(max_retries + 1):
             try:
@@ -1087,13 +1120,22 @@ class ApiSinkNode(BaseNode):
                         wait = float(retry_after) if retry_after else retry_delay * (2 ** attempt)
                         _time.sleep(min(wait, 60))
                         continue
-                raise ValueError(f"API Sink: HTTP {exc.code} from {url}: {exc.reason}") from exc
+                raise ValueError(f"API Sink: HTTP {exc.code} from {shown}: {exc.reason}") from exc
             except urllib.error.URLError as exc:
                 last_error = exc
                 if attempt < max_retries:
                     _time.sleep(retry_delay * (2 ** attempt))
                     continue
-                raise ValueError(f"API Sink: cannot reach {url}: {exc.reason}") from exc
+                raise ValueError(f"API Sink: cannot reach {shown}: {exc.reason}") from exc
+            except (ValueError, HTTPException) as exc:
+                if isinstance(exc, HTTPException) and not isinstance(exc, InvalidURL):
+                    raise  # a broken reply; it names nothing we sent
+                # Python's own message quotes the header or the address,
+                # so a key would end up in the run's error.
+                raise ValueError(
+                    f"API Sink: the request to {shown.split()[0]} could not be made, so nothing was sent. Look for "
+                    "a space or a line break in the address, a header, or the key, token or password."
+                ) from None
 
         raise ValueError(f"API Sink: failed after {max_retries} retries: {last_error}")
 
@@ -1101,9 +1143,8 @@ class ApiSinkNode(BaseNode):
     def default_params() -> dict[str, Any]:
         return {
             "connection_id": "", "url": "", "path": "", "method": "POST",
-            "headers": {}, "batch_mode": "bulk",
+            "headers": {}, "auth_type": "none", "batch_mode": "bulk", "batch_size": 0,
             "max_retries": 3, "retry_delay": 1, "timeout": 30,
-            "on_error": "fail",
         }
 
     @staticmethod
@@ -1119,19 +1160,40 @@ class ApiSinkNode(BaseNode):
              "tab": "Target",
              "placeholder": "/v1/data",
              "description": "Appended to the connection's base_url."},
+            {"name": "content_type", "type": "select", "label": "Content Type",
+             "options": list(_WEBHOOK_CONTENT_TYPES), "default": "application/json", "tab": "Target",
+             "show_when": {"connector_type": ["webhook"]}},
+            {"name": "secret", "type": "password", "label": "Signing Key", "tab": "Target",
+             "show_when": {"connector_type": ["webhook"]},
+             "description": "Signs each request in the Standard Webhooks format (webhook-signature header)."},
+            {"name": "payload_template", "type": "code", "label": "Payload Template", "tab": "Target",
+             "show_when": {"connector_type": ["webhook"]},
+             "description": "{row_count} and {data} (the rows as JSON) are filled in. Empty: the rows."},
             {"name": "method", "type": "select", "label": "HTTP Method",
              "options": ["POST", "PUT", "PATCH"], "default": "POST",
              "tab": "Target"},
             {"name": "headers", "type": "key_value", "label": "Extra Headers",
              "tab": "Target"},
+            {"name": "auth_type", "type": "select", "label": "Auth Type",
+             "options": ["none", "bearer", "basic", "api_key"], "default": "none", "tab": "Target",
+             "description": "The step's own sign-in. It is used in place of the connection's."},
+            {"name": "bearer_token", "type": "password", "label": "Bearer Token", "tab": "Target",
+             "show_when": {"auth_type": ["bearer"]}},
+            {"name": "username", "type": "text", "label": "Username", "tab": "Target",
+             "show_when": {"auth_type": ["basic"]}},
+            {"name": "password", "type": "password", "label": "Password", "tab": "Target",
+             "show_when": {"auth_type": ["basic"]}},
+            {"name": "api_key_header", "type": "text", "label": "API Key Header", "default": "X-API-Key",
+             "tab": "Target", "show_when": {"auth_type": ["api_key"]}},
+            {"name": "api_key_value", "type": "password", "label": "API Key Value", "tab": "Target",
+             "show_when": {"auth_type": ["api_key"]}},
             {"name": "batch_mode", "type": "select", "label": "Batch Mode",
              "options": ["bulk", "per_record"], "default": "bulk",
              "tab": "Behavior",
-             "description": "bulk = single request with all records, per_record = one request per row."},
-            {"name": "on_error", "type": "select", "label": "On Error",
-             "options": ["fail", "continue"], "default": "fail",
-             "tab": "Behavior",
-             "description": "fail = abort, continue = log error and keep going (per_record mode)."},
+             "description": "bulk = a list of rows in each request, per_record = one request per row."},
+            {"name": "batch_size", "type": "number", "label": "Batch Size (rows per request)",
+             "default": 0, "tab": "Behavior", "show_when": {"batch_mode": ["bulk"]},
+             "description": "0 = all rows in one request."},
             {"name": "max_retries", "type": "number", "label": "Max Retries",
              "default": 3, "tab": "Reliability",
              "description": "Retry on 429/5xx errors with exponential backoff."},
@@ -1139,6 +1201,7 @@ class ApiSinkNode(BaseNode):
              "default": 1, "tab": "Reliability"},
             {"name": "timeout", "type": "number", "label": "Request Timeout (seconds)",
              "default": 30, "tab": "Reliability"},
+            *({**p, "tab": "Reliability"} for p in SEND_ONCE_PARAMS),
         ]
 
 
@@ -1239,6 +1302,26 @@ class WebhookSinkNode(BaseNode):
 
 # ── Email Sink ──
 
+# The names the step's form saves, and the names it read until 2026-12-31.
+_OLDER_EMAIL_NAMES = {"username": "smtp_user", "password": "smtp_password", "body": "body_text",
+                      "attachment_format": "attach_format"}
+_EMAIL_ATTACHMENTS = {
+    "csv": (".csv", "text/csv"),
+    "json": (".json", "application/json"),
+    "xlsx": (".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    "parquet": (".parquet", "application/octet-stream"),
+    "none": ("", ""),
+}
+
+
+def _email_setting(params: dict, name: str) -> str:
+    """A setting by the name the form saves, or by its older name."""
+    value = params.get(name)
+    if value is None:
+        value = params.get(_OLDER_EMAIL_NAMES[name])
+    return "" if value is None else str(value)
+
+
 @register(StepType.EMAIL_SINK)
 class EmailSinkNode(BaseNode):
     """Send data via email using SMTP."""
@@ -1249,40 +1332,61 @@ class EmailSinkNode(BaseNode):
     def execute(self, ctx: ExecutionContext) -> duckdb.DuckDBPyRelation:
         source = _get_input(ctx, self.params)
 
-        smtp_host = self.params.get("smtp_host", "")
-        smtp_port = self.params.get("smtp_port", 587)
-        smtp_user = self.params.get("smtp_user", "")
-        smtp_password = self.params.get("smtp_password", "")
-        use_tls = self.params.get("use_tls", True)
-        from_addr = self.params.get("from_address", "")
+        # The mail server typed in the step. Older pipelines have one; the
+        # form asks for a saved connection, which is used in place of it.
+        smtp_port = int(self.params.get("smtp_port") or 587)
+        smtp = {
+            "host": self.params.get("smtp_host", ""), "port": smtp_port,
+            "user": _email_setting(self.params, "username"),
+            "password": _email_setting(self.params, "password"),
+            "from": self.params.get("from_address", ""),
+            "security": "ssl" if smtp_port == 465 else ("tls" if self.params.get("use_tls", True) else "none"),
+        }
         to_addrs = self.params.get("to_addresses", [])
-        subject = self.params.get("subject", "Revoluzen Flow Pipeline Output")
-        body_text = self.params.get("body_text", "")
-        attach_format = self.params.get("attach_format", "csv")
+        subject = str(self.params.get("subject", "Revoluzen Flow Pipeline Output"))
+        body_text = _email_setting(self.params, "body")
+        attach_format = _email_setting(self.params, "attachment_format").strip().lower() or "csv"
         connection_id = self.params.get("connection_id", "")
 
         if connection_id:
             from revoluzen_flow.nodes.db_source import _get_connection_config
             result = _get_connection_config(connection_id)
             if result:
-                config, _ = result
-                smtp_host = config.get("host", smtp_host)
-                smtp_port = int(config.get("port", smtp_port))
-                smtp_user = config.get("username", smtp_user)
-                smtp_password = config.get("password", smtp_password)
-                use_tls = config.get("use_tls", use_tls)
-                from_addr = config.get("from_address", from_addr)
+                from revoluzen_flow.nodes.flow_control import SendEmailNode
+                own_sender = smtp["from"]
+                smtp = SendEmailNode._smtp_from_connection(*result)
+                smtp["from"] = smtp["from"] or own_sender
 
-        if not smtp_host:
+        if not smtp["host"]:
             raise ValueError("Email Sink: SMTP host is required")
         if not to_addrs:
             raise ValueError("Email Sink: at least one recipient address is required")
         if isinstance(to_addrs, str):
             to_addrs = [addr.strip() for addr in to_addrs.split(",") if addr.strip()]
+        if attach_format not in _EMAIL_ATTACHMENTS:
+            raise ValueError(f"Email Sink: the attachment format '{attach_format}' is not one this step makes. "
+                             f"Choose {', '.join(_EMAIL_ATTACHMENTS)}. Nothing was sent.")
+
+        # The email holds the rows as one attachment, so rows that were sent
+        # before are taken out of it. With none left there is no email.
+        given, once, rows = source, SendOnce(ctx, self.params, list(source.columns), "Email Sink"), []
+        if once.active:
+            table = ctx.scoped_name("__email_sink_rows")
+            ctx.conn.register("__email_sink_input", source)
+            ctx.conn.execute(f'CREATE OR REPLACE TEMP TABLE "{table}" AS '
+                             "SELECT *, row_number() OVER () - 1 AS __row_no FROM __email_sink_input")
+            source = ctx.conn.sql(f'SELECT * EXCLUDE (__row_no) FROM "{table}" ORDER BY __row_no')
+            rows = _relation_to_dicts(ctx.conn, source, "__email_sink_export")
+            keep = once.unsent(rows)
+            if not keep:
+                return given
+            rows = [rows[i] for i in keep]
+            wanted = ", ".join(map(str, keep))
+            source = ctx.conn.sql(f'SELECT * EXCLUDE (__row_no) FROM "{table}" '
+                                  f"WHERE __row_no IN ({wanted}) ORDER BY __row_no")
 
         # Build attachment
-        suffix_map = {"csv": ".csv", "json": ".json", "parquet": ".parquet"}
-        suffix = suffix_map.get(attach_format, ".csv")
+        suffix, mime_type = _EMAIL_ATTACHMENTS[attach_format]
 
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             tmp_path = tmp.name
@@ -1291,56 +1395,60 @@ class EmailSinkNode(BaseNode):
             ctx.conn.register("__email_sink_data", source)
             if attach_format == "json":
                 ctx.conn.sql(f"COPY __email_sink_data TO '{tmp_path}' (FORMAT JSON, ARRAY true)")
-                mime_type = "application/json"
             elif attach_format == "parquet":
                 ctx.conn.sql(f"COPY __email_sink_data TO '{tmp_path}' (FORMAT PARQUET)")
-                mime_type = "application/octet-stream"
-            else:
+            elif attach_format == "xlsx":
+                from revoluzen_flow.nodes.file_node import FileSinkNode
+                FileSinkNode({})._write(ctx, source, tmp_path, "excel")
+            elif attach_format == "csv":
                 ctx.conn.sql(f"COPY __email_sink_data TO '{tmp_path}' (FORMAT CSV, HEADER)")
-                mime_type = "text/csv"
+
+            row_count = ctx.conn.sql("SELECT count(*) FROM __email_sink_data").fetchall()[0][0]
+            columns = source.columns
+
+            def fill(text: str) -> str:
+                from datetime import date
+                return text.replace("{row_count}", str(row_count)).replace("{date}", date.today().isoformat())
 
             # Build email
             msg = EmailMessage()
-            msg["Subject"] = subject
-            msg["From"] = from_addr or smtp_user
+            msg["Subject"] = fill(subject)
+            msg["From"] = smtp["from"] or smtp["user"]
             msg["To"] = ", ".join(to_addrs)
 
-            row_count = len(ctx.conn.sql("SELECT * FROM __email_sink_data").fetchall())
-            columns = source.columns
-
             if body_text:
-                msg.set_content(body_text)
+                msg.set_content(fill(body_text))
             else:
+                attached = "" if attach_format == "none" else f"\n\nData is attached as {attach_format.upper()}."
                 msg.set_content(
                     f"Revoluzen Flow Pipeline Output\n\n"
                     f"Rows: {row_count}\n"
-                    f"Columns: {', '.join(columns)}\n\n"
-                    f"Data is attached as {attach_format.upper()}."
+                    f"Columns: {', '.join(columns)}{attached}"
                 )
 
-            # Attach file
-            with open(tmp_path, "rb") as f:
-                attachment_data = f.read()
+            if attach_format != "none":
+                with open(tmp_path, "rb") as f:
+                    attachment_data = f.read()
 
-            maintype, subtype = mime_type.split("/")
-            msg.add_attachment(
-                attachment_data,
-                maintype=maintype,
-                subtype=subtype,
-                filename=f"pipeline_output{suffix}",
-            )
+                maintype, subtype = mime_type.split("/")
+                msg.add_attachment(
+                    attachment_data,
+                    maintype=maintype,
+                    subtype=subtype,
+                    filename=f"pipeline_output{suffix}",
+                )
 
             # Send
-            if use_tls:
-                server = smtplib.SMTP(smtp_host, int(smtp_port), timeout=30)
+            connect = smtplib.SMTP_SSL if smtp["security"] == "ssl" else smtplib.SMTP
+            server = connect(smtp["host"], smtp["port"], timeout=30)
+            if smtp["security"] == "tls":
                 server.starttls()
-            else:
-                server = smtplib.SMTP(smtp_host, int(smtp_port), timeout=30)
 
-            if smtp_user and smtp_password:
-                server.login(smtp_user, smtp_password)
+            if smtp["user"] and smtp["password"]:
+                server.login(smtp["user"], smtp["password"])
 
             server.send_message(msg)
+            once.remember(rows)
             server.quit()
         finally:
             try:
@@ -1348,15 +1456,15 @@ class EmailSinkNode(BaseNode):
             except OSError:
                 pass
 
-        return source
+        return given
 
     @staticmethod
     def default_params() -> dict[str, Any]:
         return {
             "connection_id": "", "smtp_host": "", "smtp_port": 587,
-            "smtp_user": "", "smtp_password": "", "use_tls": True,
+            "username": "", "password": "", "use_tls": True,
             "from_address": "", "to_addresses": [], "subject": "Revoluzen Flow Pipeline Output",
-            "body_text": "", "attach_format": "csv",
+            "body": "", "attachment_format": "csv",
         }
 
     @staticmethod
@@ -1367,9 +1475,9 @@ class EmailSinkNode(BaseNode):
             {"name": "smtp_host", "type": "text", "label": "SMTP Host", "required": True,
              "placeholder": "smtp.gmail.com"},
             {"name": "smtp_port", "type": "number", "label": "SMTP Port", "default": 587},
-            {"name": "smtp_user", "type": "text", "label": "Username",
+            {"name": "username", "type": "text", "label": "Username",
              "placeholder": "user@example.com"},
-            {"name": "smtp_password", "type": "password", "label": "Password"},
+            {"name": "password", "type": "password", "label": "Password"},
             {"name": "use_tls", "type": "boolean", "label": "Use TLS", "default": True},
             {"name": "from_address", "type": "text", "label": "From Address",
              "placeholder": "pipeline@example.com",
@@ -1379,10 +1487,13 @@ class EmailSinkNode(BaseNode):
              "description": "Comma-separated email addresses."},
             {"name": "subject", "type": "text", "label": "Subject",
              "default": "Revoluzen Flow Pipeline Output"},
-            {"name": "body_text", "type": "code", "label": "Email Body",
-             "description": "Plain text email body. Leave empty for auto-generated summary."},
-            {"name": "attach_format", "type": "select", "label": "Attachment Format",
-             "options": ["csv", "json", "parquet"], "default": "csv"},
+            {"name": "body", "type": "code", "label": "Email Body",
+             "description": "Plain text. {row_count} and {date} are filled in, also in the subject. "
+                            "Leave empty for a summary of the rows."},
+            {"name": "attachment_format", "type": "select", "label": "Attachment Format",
+             "options": list(_EMAIL_ATTACHMENTS), "default": "csv",
+             "description": "none = an email without the rows."},
+            *SEND_ONCE_PARAMS,
         ]
 
 
@@ -1603,7 +1714,23 @@ class WarehouseSinkNode(BaseNode):
         # below runs against its columns. No-op when the Mapping tab
         # hasn't been touched.
         from revoluzen_flow.nodes._column_mapping import apply_column_mapping
-        source = apply_column_mapping(source, self.params)
+        flag = str(self.params.get("tombstone_column") or "").strip()
+        skipped = list(self.params.get("skipped_columns") or [])
+        self._flag, self._flag_skipped = "", False
+        if flag and self._mode() == "merge":
+            if flag not in source.columns:
+                raise ValueError(
+                    f"Warehouse Sink: the Tombstone Column '{flag}' is not in this step's input, so nothing was "
+                    f"written. Columns: {', '.join(source.columns)}.")
+            # A flag skipped on the Mapping tab still marks the deletes; it is
+            # only not written.
+            self._flag_skipped = flag.lower() in {str(c).lower() for c in skipped}
+            self._flag = flag if self._flag_skipped else (self.params.get("column_mappings") or {}).get(flag, flag)
+            skipped = [c for c in skipped if str(c).lower() != flag.lower()]
+        source = apply_column_mapping(
+            source, {**self.params, "skipped_columns": skipped,
+                     "column_mappings": {k: v for k, v in (self.params.get("column_mappings") or {}).items()
+                                         if not (self._flag_skipped and k == flag)}})
 
         table = self.params.get("table_name") or self.params.get("table") or ""
         schema_name = self.params.get("schema", "public")
@@ -1814,6 +1941,12 @@ class WarehouseSinkNode(BaseNode):
                 f"Warehouse Sink: merge mode needs an installed bulk loader "
                 f"for '{conn_type}'. Install the driver, or use append mode."
             )
+        rows, deleted = source, []
+        flag = getattr(self, "_flag", "")
+        if flag:
+            from revoluzen_flow.engine.bulk_load.deletes import check_can_delete, split_deleted
+            check_can_delete(dialect)
+            rows, deleted = split_deleted(ctx, source, flag, merge_key, keep_flag=not self._flag_skipped)
         req = BulkLoadRequest(
             conn_type=dialect,
             config=config,
@@ -1821,11 +1954,14 @@ class WarehouseSinkNode(BaseNode):
             schema_name=schema_name if schema_name is not None else "public",
             mode="merge",
             primary_key=merge_key,
-            relation=source,
+            relation=rows,
             duckdb_conn=ctx.conn,
-            columns=list(source.columns),
+            columns=list(rows.columns),
         )
         loader.load(req)
+        if deleted:
+            from revoluzen_flow.engine.bulk_load.deletes import delete_rows
+            delete_rows(loader, req, deleted)
         return source
 
     def _write_real(self, ctx: ExecutionContext, source: duckdb.DuckDBPyRelation,
@@ -2234,22 +2370,14 @@ class WarehouseSinkNode(BaseNode):
                             "the key are updated. Warn: the destination should have "
                             "a unique index on these columns, or an upsert may "
                             "overwrite multiple rows."},
-            # B4 (2026-06-08, docs/design/backfill-ux-1.2.md) - tombstone
-            # column for soft-delete propagation on merge. When set, rows
-            # whose tombstone column is truthy are deleted at the
-            # destination instead of upserted (see sinks/tombstone.py for
-            # the partition helper). Per-dialect DELETE codegen wire-in is
-            # the deferred B4.1 integration.
             {"name": "tombstone_column", "type": "text",
-             "label": "Tombstone Column (soft-delete propagation)",
+             "label": "Tombstone Column",
              "tab": "Target",
              "placeholder": "is_deleted",
              "show_when": {"mode": ["merge"]},
-             "description": "Optional. Column flagging soft-deletes (e.g. "
-                            "is_deleted / deleted_at). On merge, rows with this "
-                            "column set are deleted at the destination instead of "
-                            "upserted. Requires a merge key. For hard-delete "
-                            "tracking use the CDC connector (Plus)."},
+             "description": "Optional. A column that marks deleted rows, such as is_deleted or "
+                            "deleted_at. A row is deleted from the destination when it is true, "
+                            "not 0, or filled in. Not available for BigQuery."},
             schema_policy_param(),
             {"name": "auto_evolve", "type": "boolean", "label": "Auto Schema Evolution (legacy)",
              "default": True, "tab": "Schema",

@@ -1,99 +1,59 @@
-# Revoluzen Flow vs Airbyte
+# Flow and Airbyte
 
-A frank, side-by-side comparison for teams evaluating Revoluzen Flow against Airbyte. They look similar from a distance — both are open-source data-integration projects — but they're built for **different jobs**, and that's the most important thing to internalise before picking.
+Both are data integration tools you can run yourself, but they do different jobs.
 
-> **Scope of this comparison.** Unless explicitly noted, the "Airbyte" column refers to **Airbyte's open-source release** (the self-hosted, Elastic-licensed product) — *not* Airbyte Cloud. Airbyte Cloud is a paid SaaS that adds scheduling-via-Temporal, alerts, hardened observability, and managed connector updates on top of the OSS. Where a feature exists in Cloud but not in self-hosted OSS, we say so explicitly. Our goal is precision, not advocacy — if you spot a factual error, please open a PR.
+**Airbyte** copies data from many systems into a warehouse. You change the data there
+with another tool, such as dbt, and often use a third tool to run it all.
 
-## In one sentence
+**Flow** reads, changes, checks and writes data in one place, on one computer, and
+also runs the schedule and the alerts.
 
-> **Most data tools observe execution. Revoluzen Flow adds a workspace-level
-> reliability + memory layer above it, with read-only boundaries and
-> operator-approved learning.** That's the only sentence you need to
-> walk away with. The rest of this page is a careful per-dimension
-> comparison for evaluators who want to verify the claim.
+## Choose Airbyte if
 
-## Summary
+- You need many SaaS sources. Airbyte has hundreds of connectors.
+- You copy very large amounts of data into a warehouse every day.
+- You already use dbt and an orchestrator, and want a tool that only loads data.
+- You want a cloud service that somebody else runs. Flow does not have one.
+- You need a product with years of use in many companies. Flow is new.
 
-> Airbyte is a **warehouse-centric Extract-Load (EL) platform** designed to move data from many sources into a warehouse at scale, with transformations pushed to dbt and orchestration pushed to Airflow / Dagster / Prefect.
->
-> Revoluzen Flow is a **single-tool end-to-end data orchestrator** designed to do extract + load + transform + schedule + alert in one binary, on a laptop or VM.
->
-> If you're moving large volumes from many SaaS sources into a warehouse and have a team to run a stack, Airbyte is the better fit. If you want one tool that handles the whole pipeline on one machine without operating a four-component stack, Revoluzen Flow is the better fit. They serve different buyers.
+## Choose Flow if
 
-## Airbyte support inside Revoluzen Flow
+- You want one tool instead of three or four.
+- You need to join, clean or total the data before you write it.
+- Your sources are mostly databases, files and a few APIs.
+- One computer is enough for your data.
+- You need the Apache 2.0 license.
 
-Revoluzen Flow has an `airbyte` connection type, but it is **not connector parity with Airbyte**. It is an integration-metadata catalog provider that calls an existing Airbyte API and lists configured Airbyte sources and connections. It does not bundle Airbyte's hundreds of connectors, and it does not execute Airbyte sync jobs inside Revoluzen Flow.
+## Side by side
 
-Use Airbyte when you need Airbyte's connector breadth and replication runtime. Use Revoluzen Flow beside it when you need local ETL workflows, transformations, scheduling, alerting, reporting pipelines, or Steward checks around the broader workspace.
-
-## Side-by-side
-
-| Dimension | Airbyte | Revoluzen Flow |
+|  | Airbyte (self-hosted) | Flow (free edition) |
 |---|---|---|
-| **License (core)** | Elastic License 2.0 (BSL-style, source-available, not OSI-approved) | Apache License 2.0 (OSI-approved) |
-| **License (connectors)** | MIT for community connectors | Apache 2.0 |
-| **Primary model** | Extract-Load (EL) — transform via dbt downstream | End-to-end ETL — E + L + T in one engine |
-| **Transformation engine** | None native; relies on dbt-on-warehouse | DuckDB vectorised, in-process |
-| **First-party connectors** | Many hundreds (Airbyte's docs are the canonical count) | 37 first-party + open framework to author more |
-| **Connector framework** | Connector Development Kit (CDK), Python, community-driven | OpenAPI-to-manifest generator (no-compile), Python tester for custom auth, derivation path for upstream OSS |
-| **Single-pipeline scope** | Move records from source → destination | Source → transform → destination, plus control flow (foreach / conditional / router) |
-| **Deployment** | Docker Compose for dev; Kubernetes recommended for production | Single service — `pip install` or one Docker container |
-| **Scheduler** | Per-connection cron schedule built in (basic); complex DAG-level orchestration typically delegated to Airflow / Dagster / Prefect | Built-in workspace-level cron + "Quick Schedule" UI |
-| **Alerts** | Webhook + email alerts on sync failure in recent OSS releases; richer routing in Airbyte Cloud | Email / Slack / Teams / webhook destinations + alert-rule conditions in OSS |
-| **Run history + lineage** | Sync history + status per connection in OSS; deeper observability + dashboards in Airbyte Cloud | Queryable execution DB, per-step row counts + duration, DAG lineage view, alert emails render the DAG |
-| **Multi-user / RBAC** | OSS limited; full in Cloud / Enterprise | One account per free install; team workspaces + RBAC in Enterprise |
-| **Cross-pipeline reliability layer** | Airbyte's observability is connection-scoped (sync status, history, error logs per connection). We're not aware of an equivalent workspace-level duplicate-detection / cross-pipeline learning surface in either Airbyte OSS or Cloud as of writing. | **Revoluzen Flow Steward** ships in OSS: duplicate-source / duplicate-pipeline detection, time-clamped severity escalation, rebound detection, dismiss-with-reason + secret-sanitizer for tribal-knowledge capture, **Revoluzen Flow Memory Layer** (durable approved lessons, propose → approve → revalidate lifecycle), notification-bell with strict de-dup, per-workspace isolation. See [steward/overview.md](steward/overview.md) |
-| **Durable team-knowledge surface** | Operators typically maintain runbooks externally (Confluence, Notion, internal wikis) — no in-product approved-lesson store we're aware of. | **Revoluzen Flow Memory Layer**: typed lessons (source quirks, failure-fix pairs, retry rules) with explicit propose → approve → revalidate workflow + lesson-search API (auto-invocation on failure lands in 1.2). YAML on disk, hand-editable. See [steward/memory-layer.md](steward/memory-layer.md) |
-| **Managed cloud option** | Airbyte Cloud (paid) | None today; Revoluzen Flow Plus on roadmap |
-| **Audience** | Data-eng teams with warehouses + stack-operating capacity | Mid-market / small teams wanting one tool, no stack |
-| **Production maturity** | Founded ~2020; thousands of installs, large user base | New (1.0-rc); small footprint to date |
-| **Ecosystem** | Large — CDK contributors, integrations with dbt / Airflow / Snowflake / etc. | Building — extensibility framework first, ecosystem next |
+| License | Elastic License 2.0 for the core | Apache 2.0 |
+| Main job | Extract and load | Extract, change and load |
+| Changing data | In the warehouse, often with dbt | In the pipeline, with DuckDB |
+| Connectors | Hundreds | 76, and you can build your own |
+| How you run it | Containers. Kubernetes for production. | One program, or one container |
+| Order of work | Each connection has a schedule | Steps, branches and loops in a pipeline |
+| Finding problems | History and logs for each connection | The same for each step, plus [Steward](steward/overview.md), which looks across all pipelines |
+| Accounts | Check Airbyte's current plans | One. Teams need Enterprise. |
+| Cloud service | Yes, paid | No |
 
-## When Revoluzen Flow is the right call
+## Use both
 
-If any of these are true for your situation, Revoluzen Flow is likely the better fit:
+You can let Airbyte load the data and use Flow for the work after it. Flow has an
+**Airbyte** connection type that lists the sources and connections of your Airbyte
+server. It does not run Airbyte syncs and does not include Airbyte's connectors.
 
-- **You don't want to operate a stack.** "Airbyte + dbt + an orchestrator + a warehouse" is genuinely four things to install, monitor, upgrade, and on-call for. Revoluzen Flow is one binary that handles all four roles.
-- **Your data fits on one machine.** Anywhere from a few GB to a few hundred GB on a fat VM is Revoluzen Flow's sweet spot. DuckDB's vectorised engine streams to disk past RAM.
-- **You need transformations inside the pipeline.** Joins, aggregates, pivots, derived columns, filters, dedup — Revoluzen Flow does these natively in the canvas. With Airbyte you'd land the raw data in a warehouse and run dbt on top.
-- **Apache 2.0 is a hard requirement.** Procurement gates that require OSI-approved open-source licenses pass Revoluzen Flow and reject Airbyte's core (Elastic License 2.0 is not OSI-approved).
-- **You want first-pipeline-running in minutes.** `docker compose up`, click a sample template, run. Versus Airbyte's setup, which requires landing destinations + wiring connectors + scheduling externally.
-- **You're a small team without dedicated data-engineering staff.** Built-in scheduler / alerts / lineage / RBAC means you don't need a separate orchestration person.
-- **You're replacing Talend Open Studio or similar single-machine ETL tools.** Same workload shape, a vectorised analytic engine (DuckDB columnar), modern UI, built-in operations. See [vs-talend.md](vs-talend.md).
-- **You want a watcher, not just a runner.** Airbyte's observability is sync-and-connection scoped (status, history, error logs per connection) — well-suited to its EL focus. We're not aware of an equivalent **workspace-level** cross-pipeline duplicate-detection / regression / dismiss-with-reason loop in either Airbyte OSS or Cloud. Revoluzen Flow's **Steward** is that layer above execution: it watches the workspace and surfaces findings before they become bills or outages. Ships in OSS, not a paywall. See [steward/architecture.md](steward/architecture.md) for the design rationale. (If you can point to a closer Airbyte equivalent, open a PR — we'd rather update this page than overclaim.)
+## Moving from one to the other
 
-## When Airbyte is still the better choice
+Move one pipeline at a time. Build it in the new tool, run both for a week, compare
+the results, then stop the old one.
 
-Honest gaps. These are not points to argue with — if they describe you, use Airbyte:
+Is something here wrong or out of date?
+[Please tell us](https://github.com/revoluzen-io/revoluzen-flow/issues/new/choose).
 
-- **Connector breadth matters more than engine speed.** If your job is "ingest from 200 SaaS sources" and the actual transforms are trivial, Airbyte's larger catalog (and its community-built CDK ecosystem) wins. Revoluzen Flow's open-framework + manifest-authoring path closes the gap one connector at a time, not by parity.
-- **You're at warehouse scale.** Terabyte-per-day flows from many sources into Snowflake / BigQuery / Redshift with bulk-load optimisations. Airbyte is built for that; Revoluzen Flow's single-machine engine is not.
-- **You have a Kubernetes platform team and standard data-stack tooling.** If Airflow + dbt + Snowflake is already in production at your org, Airbyte slots in. Revoluzen Flow asks you to consolidate, which is a bigger lift than addition.
-- **You need an immediately-available managed cloud option.** Airbyte Cloud is shipping today; Revoluzen Flow Plus is on the roadmap but not yet GA.
-- **You're at "thousands of pipelines" scale.** Production maturity (4+ years, many installs) gives Airbyte a "every edge case has been hit" advantage that any new tool — Revoluzen Flow included — can't claim on day one.
+## Read next
 
-## They're aimed at different jobs
-
-The clearest way to think about it: imagine two teams.
-
-**Team A** runs a SaaS company. They have 200 SaaS sources (Salesforce / HubSpot / Stripe / Zendesk / etc.) feeding into Snowflake. They have a data-eng manager, an Airflow cluster, a dbt project with 400 models, and a Looker analyst team downstream. They want a tool whose only job is to move bytes from source to warehouse, reliably, with the most connectors possible. → **Airbyte.**
-
-**Team B** runs a mid-market manufacturer. They have a few internal SQL databases, some CSV/XLSX files dropped by partners, a couple of REST APIs, and need daily reports loaded into a reporting DB plus Excel handoffs to operations. They have no data-eng team — one analyst owns the whole pipeline plus the rest of analytics. They need scheduling, alerts when things break, and someone-can-look-at-it lineage. → **Revoluzen Flow.**
-
-Both are valid jobs. Neither tool is wrong for its intended job. The mistake is assuming there's a single answer.
-
-## Migration thoughts
-
-If you're considering moving between the two, two patterns worth knowing:
-
-- **From Airbyte → Revoluzen Flow.** Usually motivated by operational simplification (drop the stack) or licence-driven (need OSI-approved OSS). One-pipeline-at-a-time migration is the safe path: pick a single Airbyte source-destination pair, rebuild it as an Revoluzen Flow pipeline, run both in parallel for a week, then retire the Airbyte side. The connector-authoring path covers most modern SaaS sources via OpenAPI.
-- **From Revoluzen Flow → Airbyte.** Usually motivated by hitting scale beyond a single machine, or by needing a connector Revoluzen Flow doesn't have. Same one-pipeline-at-a-time pattern in reverse.
-
-There's nothing exclusive about either choice — pipelines in both products can coexist while you migrate.
-
-## See also
-
-- [vs-talend.md](vs-talend.md) — companion comparison for teams evaluating against Talend Open Studio
-- [vs-visual-etl.md](vs-visual-etl.md) — broader comparison against n8n, SSIS, Talend, Airbyte, NiFi, Matillion, Informatica, Hop, and Azure Data Factory
-- [extend/build-a-connector.md](extend/build-a-connector.md) — when Revoluzen Flow doesn't ship the connector you need
-- [connectors.md](connectors.md) — current first-party catalog + cert matrix
+- [Flow and Talend Open Studio](vs-talend.md)
+- [Flow and other tools](vs-visual-etl.md)
+- [What Flow does, and what it does not](capability-matrix.md)

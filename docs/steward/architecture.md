@@ -1,5 +1,8 @@
 # Revoluzen Flow Steward - Architecture and Design
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 In-depth design reference for contributors, reviewers, and operators.
 Audience: people who need to understand WHY the system is shaped the
 way it is, not just WHAT it does.

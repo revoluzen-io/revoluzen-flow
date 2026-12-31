@@ -1,12 +1,7 @@
-# Steward — Automatic Volume-Anomaly Detection (`foreseer`)
+# Unusual row counts
 
-*Ships in Revoluzen Flow. Added 2026-06-08.*
-
-The `foreseer` sub-agent watches how much data each source moves and
-flags runs that break from that source's **own learned baseline** — a
-sudden drop ("yesterday 10k rows, today 0") or spike ("normally 500,
-today 80k"). It activates the `volume_anomaly` finding kind at the
-**data** observability level.
+Steward learns how many rows each source normally gives. It tells you when a run reads far
+fewer or far more. You do not have to set any numbers.
 
 ## Threshold checks vs. automatic detection
 
@@ -25,7 +20,7 @@ never wrote an assertion for. The two are complementary:
 | Basis | Absolute number | The source's own history |
 | Best for | Hard contracts | "Tell me when *anything* shifts" |
 
-## How it decides (Hard Rule 6 — baseline variance, not thresholds)
+## How it decides
 
 For each source, `foreseer` builds a series of `rows_read` over its past
 runs and judges the latest run against it:
@@ -45,10 +40,6 @@ runs and judges the latest run against it:
 - **Valid-empty guard.** A source that is usually empty is **not**
   flagged for being empty again (the "valid empty table" fallacy that
   mutes monitoring). It only fires when a *non-trivial* baseline breaks.
-
-This honours Steward architectural invariant #6: quantitative alerts
-compare against an observed per-signature baseline, never an absolute
-number.
 
 ## Where the data comes from (no extra setup)
 
@@ -76,11 +67,3 @@ signals, which key on `rows_written`.
 
 The in-app finding renders a dedicated baseline→current chip
 (e.g. `DROP  9 950 → 0 rows (−100%)`).
-
-## Roadmap
-
-This is the first cut of `foreseer`. The same baseline machinery is the
-foundation for the rest of its planned data-level kinds (`null_spike`,
-`duplicate_key_spike`, `freshness_miss`) and for `cost_drift` in the
-Cost Steward — each compares against a learned baseline rather than a
-fixed threshold.

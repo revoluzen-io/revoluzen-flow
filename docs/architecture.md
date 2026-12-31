@@ -1,11 +1,14 @@
-# Architecture overview
+# Architecture
 
-Revoluzen Flow is a single-process Python application with a React frontend. Pipelines are described as engine-agnostic IR (intermediate representation) and executed by an in-process DuckDB engine. Everything you need lives in one binary.
+How Flow works inside, for people who want to run it, check it or change it.
+
+Flow is one Python program. It serves the web app, runs the schedules and does the work
+with DuckDB, all in one process.
 
 ```
 +-----------------------------------------------------------------+
 |  Frontend (React 18 + Vite + React Flow + Zustand)              |
-|  Canvas -> ConfigPanel -> PreviewPanel -> Flow Assistant               |
+|  Canvas -> ConfigPanel -> PreviewPanel -> Flow Assistant        |
 +--------------------------+--------------------------------------+
                            | REST API + WebSocket
 +--------------------------v--------------------------------------+
@@ -32,7 +35,7 @@ Revoluzen Flow is a single-process Python application with a React frontend. Pip
 
 ## Key design decisions
 
-- **IR-first.** Every pipeline is an engine-agnostic JSON document with a versioned schema (currently v22). The IR is what's persisted, exported, executed, and audited — the canvas is just one view of it.
+- **A pipeline is a JSON document.** Flow saves, exports and runs that document. The canvas is one way to look at it.
 - **DuckDB execution.** All data processing happens in-process via DuckDB. Fast, zero-config, scales comfortably on a tuned single node. See [scaling](scaling.md).
 - **Rule-based planner.** Natural language to pipeline IR happens via deterministic rules — no LLM required. AI is an optional accelerator.
 - **Per-node preview.** Each node can be executed independently for instant feedback in the editor.
@@ -45,7 +48,7 @@ Revoluzen Flow is a single-process Python application with a React frontend. Pip
 `revoluzen_flow.main:app` boots via FastAPI lifespan in this order:
 
 1. Architecture invariant test (worker-role guard, etc.)
-2. Database open and schema migrate (currently v22)
+2. Database open and schema migrate
 3. Storage layer (Workflow / Project / Schedule / Alert / Execution / User / Variable / Credential / Connection / AI config / Schema contract stores)
 4. Engine layer (Worker Pool + Resource Governor + Execution Manager)
 5. Scheduler + Backup Scheduler
@@ -63,12 +66,12 @@ Top-level directories you'll encounter:
 - `backend/revoluzen_flow/` — Python package: API routes, planner, engine, storage, scheduler, AI subsystem
 - `frontend/` — React 18 + Vite app
 - `docs/` — user and developer documentation (you are here)
-- `tests/` — Python test suite, including architecture-invariant tests
-- `connectors/` — connector manifests and per-connector resources
+- `backend/tests/` — Python test suite, including architecture-invariant tests
+- `samples/` and `examples/` — pipelines and scripts to try
 
 ## Storage schema versioning
 
-Every backwards-incompatible schema change is a numbered migration in `storage/database.py`. The current head is **v22**. Migrations are forward-only and idempotent — running Revoluzen Flow against an old database always upgrades automatically.
+Every schema change is a numbered migration in `storage/database.py`, where `SCHEMA_VERSION` is the current number. A newer Flow upgrades an older database when it starts. It cannot go back, so make a backup before you upgrade.
 
 ## Threading model
 
@@ -86,40 +89,21 @@ Each pipeline gets its own DuckDB connection so concurrent runs don't contend fo
 
 Two reasons:
 
-1. **Simplicity.** Most data teams aren't running petabytes — they're running gigabytes nightly. A single-node engine is faster, easier to debug, and easier to reason about than a distributed cluster.
-2. **DuckDB.** DuckDB is among the fastest single-node analytical engines available. Building on it gives Revoluzen Flow credible performance at any scale below the lakehouse threshold.
+1. **Simplicity.** Many teams move gigabytes each night, not petabytes. For that, one computer is easier to run and to debug than a cluster.
+2. **DuckDB.** DuckDB is fast on one computer and can use the disk when memory is full.
 
-For team and multi-host deployments, Revoluzen Flow Enterprise is a paid extension for teams; see [revoluzen.io/products/flow-enterprise](https://revoluzen.io/products/flow-enterprise) for details.
+To use more than one server, see [Enterprise](editions.md).
 
-## The Steward layer (above execution)
+## Steward
 
-Sitting **above** the executor — never blocking it — is the
-**Revoluzen Flow Steward**: a read-only background reliability + learning
-layer that consumes workflow-store snapshots + the audit log and
-produces findings (duplicate sources, duplicate pipelines, with
-planned sub-agents for failure RCA, schema drift, cost anomalies).
+Steward looks at your pipelines and their history to find problems. It runs beside the
+engine and never blocks a run. It only reads: it cannot change pipelines, connections or
+schedules. The checks are plain code and do not need AI.
 
-The Steward is composed of sub-agents that share a single surface
-(eye-icon header dropdown + notification bell), a single memory
-journal (JSONL at `<data_dir>/steward/<ws>/memory.jsonl`), and a
-single per-workspace settings file. New sub-agents inherit the
-surface, memory, notifications, suppression model, and settings —
-they only have to produce `StewardFinding` records.
-
-Five hard architectural rules:
-1. **Read-only** — never mutates workflows, connections, credentials, schedules.
-2. **Out-of-band** — never blocks the executor.
-3. **Deterministic core, LLM-narration shell** — detection is plain code; LLM only phrases findings, never gates correctness.
-4. **Explicit provenance** — every finding carries the input IDs it inspected.
-5. **OSS-first** — core detection ships in OSS; Plus adds team-scale features around it.
-
-Full design rationale: [steward/architecture.md](steward/architecture.md).
-User-facing docs: [steward/overview.md](steward/overview.md).
+See [what it finds](steward/overview.md) and [how it is built](steward/architecture.md).
 
 ## See also
 
 - [Developer guide](dev-guide.md) — code conventions and how to extend Revoluzen Flow
 - [AI boundary contract](ai-boundary-contract.md) — agent invariants
-- [Editions guide](editions.md) — what's in this build
-- [Steward overview](steward/overview.md) — read-only reliability + learning layer
-- [Steward architecture](steward/architecture.md) — design rationale + extension model
+- [Free and Enterprise](editions.md)

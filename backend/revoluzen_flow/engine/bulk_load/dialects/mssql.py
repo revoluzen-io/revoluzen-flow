@@ -115,10 +115,9 @@ def _build_connection_string(config: dict[str, Any]) -> str:
     else:
         parts.append(f"UID={config['user']}")
         parts.append(f"PWD={config['password']}")
-    encrypt = config.get("encrypt", "yes")
-    trust = config.get("trust_server_certificate", "no")
-    parts.append(f"Encrypt={encrypt}")
-    parts.append(f"TrustServerCertificate={trust}")
+    # The connection form saves true and false, which the driver does not know.
+    from revoluzen_flow.connections.mssql_odbc import encryption_clause
+    parts.append(encryption_clause({"encrypt": "yes", **config}, driver).rstrip(";"))
     return ";".join(parts)
 
 

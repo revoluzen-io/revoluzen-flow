@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 
 
 from revoluzen_flow.ir.schema import StepType
+from revoluzen_flow.nodes import _s3_settings
 from revoluzen_flow.nodes.base import BaseNode, ExecutionContext
 from revoluzen_flow.nodes.registry import register
 from revoluzen_flow.nodes.guardrails import check_file_size, cap_rows
@@ -462,9 +463,7 @@ class S3SourceNode(BaseNode):
     def execute(self, ctx: ExecutionContext) -> duckdb.DuckDBPyRelation:
         bucket = self.params.get("bucket", "")
         key = self.params.get("key", "")
-        endpoint = self.params.get("endpoint", "")
-        access_key = self.params.get("access_key", "")
-        secret_key = self.params.get("secret_key", "")
+        endpoint, access_key, secret_key = _s3_settings.own_sign_in(self.params)
         region = self.params.get("region", "us-east-1")
         # The step's settings save `file_format`, and a connection saves `endpoint_url`.
         file_format = self.params.get("file_format") or self.params.get("format", "auto")
@@ -480,10 +479,11 @@ class S3SourceNode(BaseNode):
                 access_key = config.get("access_key", access_key)
                 secret_key = config.get("secret_key", secret_key)
                 region = config.get("region", region)
-                bucket = config.get("bucket", bucket)
+                bucket = config.get("bucket") or bucket
 
         if not bucket or not key:
             raise ValueError("S3 Source: bucket and key are required")
+        folder = self._reads_folder()
 
         # Try boto3 first
         try:
@@ -494,37 +494,34 @@ class S3SourceNode(BaseNode):
         except ImportError:
             pass
 
+        if folder:
+            raise ValueError("S3 Source: reading a folder needs the boto3 package. Install it with: pip install boto3")
         # Fallback: httpx/urllib with presigned-style URL
         return self._read_with_http(ctx, bucket, key, endpoint, file_format)
 
     def _read_with_boto3(self, ctx: ExecutionContext, bucket: str, key: str,
                           endpoint: str, access_key: str, secret_key: str,
                           region: str, file_format: str) -> duckdb.DuckDBPyRelation:
-        """Read S3 object using boto3."""
-        import boto3
+        """Read one object, or with Read folder every matching file in a folder."""
+        s3 = _s3_settings.client(endpoint, access_key, secret_key, region)
+        if self._reads_folder():
+            pattern = str(self.params.get("file_pattern") or "").strip() or "*"
+            keys = _s3_settings.matching_files(s3, bucket, key, pattern)
+            return _s3_settings.read_folder(
+                ctx, s3, bucket, keys, lambda path, name: self._open_file(ctx, path, name, file_format))
 
-        client_kwargs: dict[str, Any] = {"region_name": region}
-        if endpoint:
-            client_kwargs["endpoint_url"] = endpoint
-        if access_key and secret_key:
-            client_kwargs["aws_access_key_id"] = access_key
-            client_kwargs["aws_secret_access_key"] = secret_key
-
-        s3 = boto3.client("s3", **client_kwargs)
-
-        # Download to temp file
-        suffix = os.path.splitext(key)[-1] or ".tmp"
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            s3.download_fileobj(bucket, key, tmp)
-            tmp_path = tmp.name
-
+        tmp_path = _s3_settings.download(s3, bucket, key)
         try:
             return self._read_file(ctx, tmp_path, key, file_format)
         finally:
-            try:
-                os.unlink(tmp_path)
-            except OSError:
-                pass
+            _s3_settings.remove(tmp_path)
+
+    def _reads_folder(self) -> bool:
+        operation = str(self.params.get("operation") or "").strip().lower()
+        if operation == "list_objects":
+            raise ValueError("S3 Source: 'List objects' never listed files and is no longer an operation of this "
+                             "step. Open the step and choose 'Read one file' or 'Read all files in a folder'.")
+        return operation == "read_folder"
 
     def _read_with_http(self, ctx: ExecutionContext, bucket: str, key: str,
                          endpoint: str, file_format: str) -> duckdb.DuckDBPyRelation:
@@ -555,40 +552,47 @@ class S3SourceNode(BaseNode):
             except OSError:
                 pass
 
-    @staticmethod
-    def _read_file(ctx: ExecutionContext, local_path: str, key: str,
+    @classmethod
+    def _read_file(cls, ctx: ExecutionContext, local_path: str, key: str,
                     file_format: str) -> duckdb.DuckDBPyRelation:
-        """Materialize a download before the caller removes its temp file."""
-        if file_format == "auto":
+        """The rows of a download, which the caller deletes as soon as this returns."""
+        return ctx.conn.table(_s3_settings.keep_table(cls._open_file(ctx, local_path, key, file_format)))
+
+    @staticmethod
+    def _open_file(ctx: ExecutionContext, local_path: str, key: str,
+                   file_format: str) -> duckdb.DuckDBPyRelation:
+        """Open a local file in the chosen format, or by the extension of its name."""
+        fmt = str(file_format or "auto").strip().lower()
+        if fmt == "auto":
             ext = os.path.splitext(key)[-1].lower()
             fmt_map = {
-                ".csv": "csv", ".tsv": "csv", ".json": "json",
+                ".csv": "csv", ".tsv": "tsv", ".json": "json", ".jsonl": "jsonl", ".ndjson": "jsonl",
                 ".parquet": "parquet", ".pq": "parquet",
+                ".avro": "avro", ".orc": "orc", ".xlsx": "excel", ".xls": "excel", ".xml": "xml",
             }
-            file_format = fmt_map.get(ext, "csv")
+            fmt = fmt_map.get(ext, "csv")
 
-        if file_format == "parquet":
-            relation = ctx.conn.read_parquet(local_path)
-        elif file_format == "json":
-            relation = ctx.conn.read_json(local_path)
-        else:
-            delimiter = "\t" if key.endswith(".tsv") else ","
-            relation = ctx.conn.read_csv(local_path, delimiter=delimiter, header=True)
-
-        # DuckDB file relations are lazy. Both download paths unlink the
-        # temporary file in finally, so a returned file scan cannot be used
-        # by the next node. Give each download its own materialized table;
-        # the execution connection owns its lifetime and spill behaviour.
-        import uuid
-        table = f"__s3_download_{uuid.uuid4().hex}"
-        relation.create(table)
-        return ctx.conn.table(table)
+        if fmt == "parquet":
+            return ctx.conn.read_parquet(local_path)
+        if fmt in ("json", "jsonl", "ndjson"):
+            return ctx.conn.read_json(local_path)
+        if fmt in ("csv", "tsv"):
+            delimiter = "\t" if fmt == "tsv" or key.lower().endswith(".tsv") else ","
+            return ctx.conn.read_csv(local_path, delimiter=delimiter, header=True)
+        if fmt in ("avro", "orc", "excel", "xlsx", "xml"):
+            # The File step's readers, so a format reads the same everywhere.
+            from revoluzen_flow.nodes.file_node import FileSourceNode
+            fmt = "excel" if fmt == "xlsx" else fmt
+            return FileSourceNode({"format": fmt})._read_by_format(ctx, local_path, fmt, "utf-8")
+        raise ValueError(f"The file format '{file_format}' is not one this step reads. Choose csv, tsv, json, jsonl, "
+                         "parquet, avro, orc, excel or xml.")
 
     @staticmethod
     def default_params() -> dict[str, Any]:
         return {
             "connection_id": "", "bucket": "", "key": "", "endpoint": "",
             "access_key": "", "secret_key": "", "region": "us-east-1", "format": "auto",
+            "operation": "read_file", "file_pattern": "*",
         }
 
     @staticmethod
@@ -598,8 +602,15 @@ class S3SourceNode(BaseNode):
              "description": "Select a saved S3/MinIO connection, or fill fields below."},
             {"name": "bucket", "type": "text", "label": "Bucket", "required": True,
              "placeholder": "my-data-bucket"},
+            {"name": "operation", "type": "select", "label": "Operation",
+             "options": ["read_file", "read_folder"], "default": "read_file",
+             "description": "read_folder reads every matching file in one folder as one table."},
             {"name": "key", "type": "text", "label": "Object Key", "required": True,
-             "placeholder": "raw/2024/sales.parquet"},
+             "placeholder": "raw/2024/sales.parquet",
+             "description": "With read_folder, the folder: raw/2024/, or / for the top of the bucket."},
+            {"name": "file_pattern", "type": "text", "label": "File Pattern", "default": "*",
+             "placeholder": "*.parquet", "show_when": {"operation": ["read_folder"]},
+             "description": "Which file names to read. Folders inside the folder are not read."},
             {"name": "endpoint", "type": "text", "label": "Endpoint URL",
              "placeholder": "http://localhost:9000",
              "description": "Required for MinIO. Leave empty for AWS S3."},
@@ -608,8 +619,8 @@ class S3SourceNode(BaseNode):
             {"name": "secret_key", "type": "password", "label": "Secret Key"},
             {"name": "region", "type": "text", "label": "Region", "default": "us-east-1"},
             {"name": "format", "type": "select", "label": "File Format",
-             "options": ["auto", "csv", "json", "parquet"], "default": "auto",
-             "description": "Auto-detects from file extension."},
+             "options": ["auto", "csv", "tsv", "json", "jsonl", "parquet", "avro", "orc", "excel", "xml"],
+             "default": "auto", "description": "Auto-detects from file extension."},
             # X3 (2026-05-30) â€” sync_mode declarative marker. S3 listings
             # support modified_after server-side via the LIST API's
             # `--query` filter (boto3) â€” the operator embeds {cursor}
@@ -824,7 +835,7 @@ class FtpSourceNode(BaseNode):
             from revoluzen_flow.nodes.db_source import _get_connection_config
             result = _get_connection_config(connection_id)
             if result:
-                config, _ = result
+                config, conn_type = result
                 host_key_config.update(config)
                 host = config.get("host", host)
                 port = config.get("port", port)
@@ -833,6 +844,8 @@ class FtpSourceNode(BaseNode):
                 private_key = config.get("private_key", private_key)
                 if config.get("protocol"):
                     protocol = str(config["protocol"]).strip().lower()
+                elif conn_type == "sftp":
+                    protocol = "sftp"
 
         if not host:
             raise ValueError("FTP/SFTP Source: host is required")

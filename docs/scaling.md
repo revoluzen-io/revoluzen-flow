@@ -26,7 +26,7 @@ All tunable via environment variables. Restart the backend to apply changes — 
 | `REVOLUZEN_FLOW_MAX_CONCURRENT_RUNS` | `4` in prod, `0` in dev | Number of pipelines that can execute simultaneously. Each gets its own DuckDB connection. `0` = unlimited, which is the dev-mode default. |
 | `REVOLUZEN_FLOW_DUCKDB_MEMORY_LIMIT` | `4GB` | Per-worker memory ceiling. Forces spill-to-disk instead of OOM. |
 | `REVOLUZEN_FLOW_DUCKDB_THREADS` | half of CPUs | Caps DuckDB so it doesn't starve FastAPI/scheduler/WebSocket. |
-| `REVOLUZEN_FLOW_DUCKDB_TEMP_DIR` | `./data/duckdb_spill` | Spill target. **Must be SSD/NVMe** — wrong disk turns 30s into 30min. |
+| `REVOLUZEN_FLOW_DUCKDB_TEMP_DIR` | `./data/duckdb_spill` | Spill target. **Must be SSD/NVMe** — wrong disk turns 30s into 30min. Each run makes a folder of its own in it and removes it at the end. Do not choose a folder inside one that pipelines read files from. |
 
 ## Reference configurations
 

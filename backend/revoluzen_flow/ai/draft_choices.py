@@ -615,9 +615,9 @@ def _file_columns(path: str, file_format: str) -> list[dict[str, str]]:
     from revoluzen_flow.security import sql_sandbox
     if sql_sandbox.is_protected_file(path, app_state.get("data_dir")):
         return []
-    import duckdb
 
-    con = duckdb.connect(":memory:")
+    from revoluzen_flow.engine import spill_folder
+    con = spill_folder.connect()
     try:
         rows = con.execute(f"DESCRIBE SELECT * FROM {reader}(?)", [path]).fetchall()
     finally:

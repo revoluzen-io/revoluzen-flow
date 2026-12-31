@@ -212,10 +212,10 @@ def example_failures(workflow: Workflow, step: Any, ctx: Any) -> Iterator[None]:
 
 def example_failure(workflow: Workflow, step_id: str) -> StepRunResult:
     """The same example as a step result, for a preview that runs no steps."""
-    import duckdb
 
     label = next((s.label or s.type.value for s in workflow.steps if s.id == step_id), step_id)
-    with duckdb.connect(":memory:") as conn:
+    from revoluzen_flow.engine import spill_folder
+    with spill_folder.connect() as conn:
         row = failure_row(conn, step_id=step_id, label=label, error="Example: the error message",
                           error_type="unknown", pipeline=workflow.name, run_id="preview")
         sample = [dict(zip(row.columns, values)) for values in row.fetchall()]

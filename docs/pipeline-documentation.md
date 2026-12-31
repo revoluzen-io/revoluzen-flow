@@ -1,25 +1,18 @@
-# Self-documenting pipelines
+# Describe a pipeline
 
-Revoluzen Flow pipelines carry their own documentation. On top of the versioning,
-change-notes, and ownership that every workflow already has, four
-first-class fields make a pipeline explain itself — and one endpoint turns
-that into a shareable Markdown document. No external wiki, no drift.
+You can keep the description of a pipeline inside the pipeline: why it exists, who looks
+after it and what to know. Flow can turn that into a Markdown document.
 
 ## What's on a pipeline
 
 | Field | Meaning |
 |-------|---------|
-| `name`, `description` | Existing — the title and a short blurb. |
-| `owner_id` / `owner_name` | Existing — who created and maintains it. |
-| version history + `change_summary` | Existing — every save is a version with a "what changed" note. |
-| **`business_purpose`** | **New** — the *why*, one line. Required before a pipeline can be published (see the gate below). |
-| **`readme`** | **New** — freeform Markdown shown beside the canvas and folded verbatim into the generated doc. |
-| **`tags`** | **New** — a first-class, filterable list (promoted out of the freeform `metadata` blob). |
-
-All three new fields are optional and default empty, so pipelines created
-before they existed round-trip unchanged — no migration, no forced re-save.
-A workflow that previously stashed tags in `metadata["tags"]` has them
-hoisted to the first-class `tags` list automatically on the next load.
+| `name`, `description` | The title and a short blurb. |
+| `owner_id` / `owner_name` | Who created and maintains it. |
+| version history + `change_summary` | Every save is a version with a "what changed" note. |
+| **`business_purpose`** | Why it exists, in one line. Required before a pipeline can be published (see the gate below). |
+| **`readme`** | Markdown text shown beside the canvas and folded verbatim into the generated doc. |
+| **`tags`** | Words to filter by. |
 
 ### Setting them
 
@@ -37,12 +30,8 @@ POST /api/workflows/{id}/publish
 → 400  "A business purpose is required before publishing."   (when business_purpose is empty)
 ```
 
-The check fires **at the publish action only** — it never re-validates
-pipelines that are already published, so existing pipelines keep working;
-it is the *next* publish that must carry a purpose. (Backfill-safe by
-construction: the field was added optional and is enforced on new
-publishes.) Publishing still also requires a passing test, exactly as
-before.
+Pipelines that are already published keep running. The next publish needs a purpose, and
+still needs a test that passed.
 
 ## Markdown doc export
 
@@ -50,8 +39,7 @@ before.
 GET /api/workflows/{id}/docs
 ```
 
-Synthesizes a Markdown document from the pipeline IR alone — deterministic,
-no LLM, safe in an air-gap:
+Makes a Markdown document from the pipeline. It does not use AI:
 
 - title + **business purpose**
 - a metadata table (status, version, owner, tags, node/input counts, last updated)

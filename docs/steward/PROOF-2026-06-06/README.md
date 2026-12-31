@@ -1,4 +1,7 @@
-# F-Pulse Steward — Solid Proof of Operation
+# Flow Steward — Solid Proof of Operation
+
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../../readme.md).
 
 This directory contains hard evidence that every Steward behaviour
 described in `docs/steward/overview.md` works end-to-end against the
@@ -107,7 +110,7 @@ These are real overlaps in a live test workspace. Detector produced them determi
 
 ### The format-handling bug fixed today
 
-The Archeologist was hard-coded for React Flow node format (`node.data.stepType`) but F-Pulse stores workflows in step format (`step.type` at top level). This meant every production scan returned 0 findings even when duplicates existed. Fixed in `archeologist.py::_step_type_and_params()` with 2 new regression tests:
+The Archeologist was hard-coded for React Flow node format (`node.data.stepType`) but Flow stores workflows in step format (`step.type` at top level). This meant every production scan returned 0 findings even when duplicates existed. Fixed in `archeologist.py::_step_type_and_params()` with 2 new regression tests:
 
 - `test_detector_handles_fpulse_step_format`
 - `test_detector_handles_mixed_format_workspaces`

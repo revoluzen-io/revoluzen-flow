@@ -1,27 +1,7 @@
-# Revoluzen Flow — Node Reference
+# Step reference
 
-In-depth, code-grounded reference for every node in the visible OSS palette. Each
-entry is derived directly from the node's `execute()`, `param_schema()`,
-`default_params()`, `display_name`, and `description` — not from marketing copy.
-
-Generated 2026-06-15. When a node changes, regenerate the affected section from code.
-
-> **ADF-alignment update (2026-06-15).** Names + control-flow semantics were aligned to Azure Data Factory. Some section headers below still carry their old labels — the current palette names are:
-> | Section header (old) | Current palette name | Note |
-> |---|---|---|
-> | Conditional Split (`conditional_split`) | **Switch** | the multi-output brancher |
-> | Switch (`switch_case`) | *retired* | hidden; superseded by Switch above |
-> | If Condition (`if_condition`) | **If Condition** | now a **True/False** brancher (was a filter) |
-> | For Each (Run Pipeline) (`foreach_pipeline`) | **ForEach** | the one ForEach |
-> | ForEach (Batch) (`foreach_loop`) | **Batch Rows** | Advanced |
-> | Exec Pipeline (`execute_pipeline`) | **Execute Pipeline** | |
-> | Wait / Delay (`wait_delay`) | **Wait** | |
-> | Retry / Error (`retry_handler`) | **Retry** | |
-> | Flatten / Explode (`flatten_explode`) | **Flatten** | Split Out tile removed (use explode mode) |
-> | Lookup (`lookup`) | **Lookup Join** | enrichment join |
-> | Lookup (Activity) (`lookup_activity`) | **Lookup** | ADF Lookup activity |
->
-> The Appendix security/honest-config items have since been **fixed** — see the Appendix for status.
+Every setting of every step, and what the step does inside. It is long and technical. For a
+short list of the steps, see [Steps](nodes.md).
 
 - [Execution model — how data, parameters & variables are handled](#execution-model)
 - [Data Movement](#data-movement)
@@ -30,7 +10,7 @@ Generated 2026-06-15. When a node changes, regenerate the affected section from 
 - [Control Flow](#control-flow)
 - [Action](#action)
 - [AI / Semantic](#ai--semantic)
-- [Appendix — known implementation gaps & caveats](#appendix--known-implementation-gaps--caveats)
+- [Known limits](#known-limits)
 
 ---
 
@@ -78,7 +58,7 @@ relies on, so the per-node sections can stay short on the shared parts.
 - A run-scoped dict on `ExecutionContext.vars`. Written by:
   - **Set Variable** — a scalar per entry (`MAX(updated_at)`, `'prod'`, `42`).
   - **Lookup (Activity)** — `{ firstRow, rows, count, isEmpty }`.
-  - **Append Variable** — pushes onto an array (hidden from the OSS palette).
+  - **Append Variable** — pushes onto an array (hidden from the step panel).
 - Read anywhere via `{{ $vars.NAME }}` (or `{{ $vars.NAME.firstRow.col }}` etc.).
 
 ### Where a field accepts what
@@ -91,10 +71,9 @@ row — that is a separate mechanism, noted per node.
 
 ### Multi-output (branch routing)
 A brancher emits a `_split_output` text column; the executor routes each row to the
-named output port/handle of the same name. The branchers in OSS are
-**Conditional Split**, **Data Quality** (reject mode → `pass`/`reject`), and
-**Deduplicate** (emit-duplicates → `unique`/`duplicate`). `If` and `Switch` are
-single-output **filters**, not branchers.
+output of the same name. The steps that do this are **If Condition** (`true` and
+`false`), **Switch**, **Data Quality** in reject mode (`pass` and `reject`) and
+**Deduplicate** when it keeps the duplicates (`unique` and `duplicate`).
 
 ### Config UI
 The config panel is rendered from `param_schema()`. Required fields are shown
@@ -218,7 +197,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 ### Transform (SQL) — `transform`
 **Purpose.** Reshape data with raw SQL against the upstream relation, exposed as `source_table` (and `input`). ADF Data Flow custom SQL / a SQL/Code node.
-**Design.** Resolves routed inputs, registers the first as both `source_table` and `input`, and (2026-06-10 hardening) registers ONLY directly-wired inputs as additional named tables — by sanitized step-id and by sanitized node label — then returns `ctx.conn.sql(expression)` verbatim.
+**Design.** Resolves routed inputs, registers the first as both `source_table` and `input`, and registers ONLY directly-wired inputs as additional named tables — by sanitized step-id and by sanitized node label — then returns `ctx.conn.sql(expression)` verbatim.
 **Inputs.** One or more; `inputs[0]` is the primary `source_table`; others addressable by step-id/label inside the SQL.
 **Input fields.**
 
@@ -271,7 +250,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 | Field | Type | Required | Default | What it does |
 |---|---|---|---|---|
-| `sort_by` | `column_list` | yes | `[]` | Entries `'<column> [ASC|DESC] [NULLS FIRST|LAST]'` or dicts (alias: `sort_rules`). |
+| `sort_by` | `column_list` | yes | `[]` | Entries `<column>, then ASC or DESC, then NULLS FIRST or NULLS LAST` or dicts (alias: `sort_rules`). |
 | `direction` | `select` (`ASC`,`DESC`) | no | `ASC` | Default direction for entries without an inline one. |
 
 **Output.** Same columns, reordered rows. Single `output` port.
@@ -306,7 +285,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 |---|---|---|---|---|
 | `key` | `column_list` | yes | `[]` | Columns defining uniqueness (alias `columns`). |
 | `strategy` | `select` (`keep_first`,`keep_last`) | no | `keep_first` | Which row per key survives, by `order_by`. |
-| `order_by` | `text` | no | `""` | `'<column> [ASC|DESC]'` ordering within each key partition. |
+| `order_by` | `text` | no | `""` | `<column>, then ASC or DESC,` ordering within each key partition. |
 | `emit_duplicates` | `boolean` | no | `False` | Dual-output: tag rows `unique`/`duplicate` instead of dropping. |
 
 **Output.** Normal: deduped rows. Dual-output: all rows + `_split_output` routed to **Unique** + **Duplicate** ports. Without `order_by`, the survivor is engine-arbitrary.
@@ -337,7 +316,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 | Field | Type | Required | Default | What it does |
 |---|---|---|---|---|
 | `rules` | `rule_list` | yes, or `rule_sets` | `[]` | `{column,op,value}` checks. Empty with no `rule_sets` → pass-through (the editor refuses it before Run). A rule the step cannot use stops the run (see Fails when). |
-| `rule_sets` | `rule_set_list` | no | `[]` | Ids of shared quality rule sets (`/api/quality-rule-sets`, 2026-11-11). Their rules run with the step's own, as each set is at run time; the run's copy of the step records `_rule_set_versions` ({id: version}), so an edited set also re-runs the step under **Rerun from here**. A set that no longer exists, or that checks a column the input does not have, stops the run naming the set. |
+| `rule_sets` | `rule_set_list` | no | `[]` | Ids of shared quality rule sets (`/api/quality-rule-sets`). Their rules run with the step's own, as each set is at run time; the run's copy of the step records `_rule_set_versions` ({id: version}), so an edited set also re-runs the step under **Rerun from here**. A set that no longer exists, or that checks a column the input does not have, stops the run naming the set. |
 | `mode` | `select` (`drop`,`fail`,`tag`,`reject`,`split`) | no | `drop` | What happens to failing rows. |
 | `quality_threshold` | `number` | no | `0` | If >0, treat below-threshold pass rate as failure per mode. |
 | `include_score` | `boolean` | no | `False` | Add `__dq_score` (0–100) per row. |
@@ -568,8 +547,8 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 
 ## Control Flow
 
-### If Condition — `if_condition`  *(palette: **If Condition**)*
-**Purpose.** A true ADF-style two-way branch (2026-06-15): routes each row to a **True** or **False** output by a condition.
+### If Condition — `if_condition`
+**Purpose.** A true ADF-style two-way branch: routes each row to a **True** or **False** output by a condition.
 **Design.** Reads the single routed input, registers `__if_input`, runs `SELECT *, CASE WHEN ({condition}) THEN 'true' ELSE 'false' END AS _split_output FROM __if_input`. The executor routes rows to the True/False port and strips the tag. `condition` falls back to legacy `expression`, then `1=1`. `default_branch_port = 'true'`; legacy `output`-port edges are migrated to `true` (migrate_legacy_node_types), so old keep-matching-rows pipelines behave identically.
 **Inputs.** Exactly one (routed by port).
 **Input fields.**
@@ -582,10 +561,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 **Variables & parameters.** `condition` resolves `${param.x}` / `{{ }}`. Reads/writes no `$vars`.
 **Fails when.** No input; invalid SQL / unknown columns in `condition`.
 
-### ~~Switch~~ (retired) — `switch_case`
-**Status.** Retired from the palette (2026-06-15). "Switch" is now `conditional_split` (the real multi-output brancher, below). The backend `switch_case` node stays registered for back-compat with old pipelines (single-case filter; case values are now SQL-escaped). Do not use for new pipelines.
-
-### Switch — `conditional_split`  *(palette: **Switch**)*
+### Switch — `conditional_split`
 **Purpose.** The true multi-output brancher (ADF Switch): tags each row with a `_split_output` label naming the matched condition, so the executor routes rows to named output ports.
 **Design.** Registers `__split_input`. No conditions → `SELECT *, '{default_output}' AS _split_output`. Default mode builds `CASE WHEN {cond} THEN '{name}' … ELSE '{default_output}' END AS _split_output` (first match wins). `filter` mode with `active_output` returns only that branch's rows (`WHERE {cond}`, or `WHERE NOT (cond1 OR cond2 …)` for the default). `mode`/`active_output` have legacy fallbacks. (Docstring mentions an `all_match` mode that is not implemented.)
 **Inputs.** Exactly one.
@@ -633,7 +609,7 @@ The Data Movement nodes move rows between storage systems and the in-pipeline Du
 **Fails when.** No input. (Duration is hard-capped, not rejected.)
 
 ### Set Variable — `set_variable`
-**Purpose.** Evaluate each `{name, expression}` once and store the scalar on `ctx.vars[name]`, read downstream as `{{ $vars.NAME }}`; input passes through unchanged. ADF Set Variable. Repurposed 2026-06-15 — it no longer appends columns (use Derived Column for that).
+**Purpose.** Evaluate each `{name, expression}` once and store the scalar on `ctx.vars[name]`, read downstream as `{{ $vars.NAME }}`; input passes through unchanged. ADF Set Variable.
 **Design.** Reads the routed input (optional). Per entry: `SELECT ({expr}) AS __v FROM __setvar_input LIMIT 1` (with input, so expressions can reference columns / aggregates) or `SELECT ({expr}) AS __v` (no input); the first cell is written to `ctx.vars[name]`. Returns the input unchanged (or an empty relation when no input).
 **Inputs.** Zero or one.
 **Input fields.**
@@ -788,7 +764,7 @@ These nodes perform side effects (HTTP, email/Slack, file ops, SQL, deletes) or 
 
 | Field | Type | Required | Default | What it does |
 |---|---|---|---|---|
-| connection_id | connection_picker | No | "" | SMTP connection; empty → inline fields. |
+| connection_id | connection_picker | No | "" | SMTP or SendGrid connection; empty → inline fields. |
 | to | text | Yes | "" | Recipients (comma-separated); `{column}` per-row. |
 | cc | text | No | "" | CC recipients. |
 | bcc | text | No | "" | BCC (envelope only, not headers). |
@@ -958,29 +934,9 @@ These nodes perform side effects (HTTP, email/Slack, file ops, SQL, deletes) or 
 
 ---
 
-## Appendix — known implementation gaps & caveats
+## Known limits
 
-Surfaced while documenting from code, then triaged 2026-06-15 (each claim re-verified against the code — several were stale). ✅ = fixed, ⚠️ = open, ❌ = false alarm (no issue).
-
-**Schema/UI exposure gaps** (param read by `execute()` but missing from `param_schema()`):
-- ✅ **Data Profile** — WAS double-defined (correcting the earlier triage): a stale 2-field `default_params`/`param_schema` pair appeared *after* the real 4-field pair in the same class, so Python's later-binding rule shadowed it — hiding `include_columns`/`exclude_columns` from the UI. Fixed 2026-06-15 (C2): removed the stale pair (now exposes all four) and added `passthrough_data` for dual-output.
-- ❌ **Embedder** — already exposes `dim`/`output_column`/`batch_size`/`model`. No issue.
-- ✅ **Semantic Router** — `model`/`dim`/`output_column` added to the schema.
-- ✅ **LLM Guardrail** — `profanity_words` added to the schema.
-
-**Security-relevant:**
-- ✅ **Slack / Teams** — now runs the SSRF `check_url` guard (raises on loopback/private/metadata hosts), matching HTTP Request.
-- ✅ **Switch / Conditional Split (+ retired `switch_case`)** — user-supplied labels/case values are now SQL-escaped (`'`→`''`, identifiers `"`→`""`). (Conditions stay raw SQL by design — author-only, never row data.)
-- ⚠️ **Code / Script** is explicitly **not a sandbox** — runs in-process via `exec`; `pd`/`np` still expose host I/O; a timed-out script keeps running on an un-killed daemon thread. Disable with `REVOLUZEN_FLOW_DISABLE_CODE_SCRIPT=1`. (Open — real sandbox is a separate Plus item.)
-- ⚠️ **Execute SQL** puts `{column}` values into the SQL text, escaped or refused by where they stand; it is not true parameter binding.
-
-**Declared-but-unused params:**
-- ✅ **Execute Pipeline** — `wait_for_completion` removed (it always runs synchronously).
-- ✅ **Get Metadata** — schema trimmed to `[]`; the file/directory + field/size toggles `execute()` never read are gone (it profiles the upstream relation, fixed output).
-- ✅ **ForEach / Batch Rows** — the fake `mode=parallel` removed from Batch Rows (always sequential). ForEach (Run Pipeline) gained a real `max_parallel` on 2026-11-11.
-- ⚠️ **Switch (`conditional_split`)** — docstring still mentions an `all_match` mode that isn't implemented (docstring-only; not in schema).
-- ⚠️ **Retry** — docstring lists a `last_good` `on_exhausted` option not exposed in the schema (docstring-only).
-
-**Naming / ADF alignment:**
-- ✅ Control-flow names aligned to ADF (If Condition True/False, Switch, ForEach, Execute Pipeline, Lookup, Wait, Retry) and the two ForEach variants collapsed (ForEach + Batch Rows). See the banner at the top.
-- ✅ **Lookup ("Lookup", the ADF Lookup activity)** — now self-contained: set `source_mode=connection` + a `connection_id` + `query` and it fetches its own reference data (no upstream wiring), exactly like ADF. Without a connection it still reads the wired upstream (back-compat). Driver matrix shared with Execute SQL via `_run_connection_sql`. Output gained an ADF `value` alias (= `rows`).
+- **Code Script** is off by default and is not isolated from the computer. Turn it on only if
+  you trust everyone who can edit pipelines.
+- **Execute SQL** puts `{column}` values into the SQL text. It escapes or refuses them, but it
+  does not use real query parameters. Conditions that you write are used as they are.

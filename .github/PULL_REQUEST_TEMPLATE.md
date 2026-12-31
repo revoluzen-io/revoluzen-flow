@@ -1,26 +1,18 @@
-# Summary
-
-<!-- One paragraph: what does this PR do, and why? -->
-
-# Changes
-
-<!-- Bullet list of concrete changes. -->
-
-# Testing
-
 <!--
-How did you verify this works?
-- Unit tests added / modified?
-- Manual test steps?
-- Screenshots for UI changes?
+We cannot merge code from outside yet, because the contributor agreement is still a
+draft. See CONTRIBUTING.md. An issue with your idea or fix is welcome.
 -->
 
-# Checklist
+## What changes, and why?
 
-- [ ] Code passes `pytest -q` from `backend/`
-- [ ] Frontend builds with `npm run build` (if frontend touched)
-- [ ] Architecture invariants pass: `pytest backend/tests/test_architecture_invariants.py`
-- [ ] changelog.md updated under the unreleased section (for user-visible changes)
-- [ ] No competitor product names in user-visible text or comments (ADF / SSIS / Talend / n8n etc.) — describe behavior plainly
-- [ ] If this touches the open-core boundary: OSS code does not import `revoluzen-flow.plus.*` (the architecture test will fail otherwise)
-- [ ] I understand external PRs are paused for v1.0.0 while the CLA clears legal review (see CONTRIBUTING.md) — this PR may sit until then
+## How did you test it?
+
+## Checklist
+
+- [ ] The tests for the changed part pass
+- [ ] There is a test for the change
+- [ ] `ruff check .` in `backend` finds no problems
+- [ ] `npm run build` in `frontend` works, if the frontend changed
+- [ ] `backend/tests/architecture/test_invariants.py` passes
+- [ ] CHANGELOG.md has a line, if users will notice the change
+- [ ] Screenshots, if the screen changed

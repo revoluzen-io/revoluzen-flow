@@ -1,8 +1,11 @@
 # Revoluzen Flow AI Boundary Contract
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 **Status:** Locked 2026-04-29. Source of truth for what the AI layer may see, what it must never see, and how trust boundaries are enforced.
 
-This contract is enforced by `backend/tests/architecture/test_invariants.py` (10 rules) and supported by the [Trust posture](TRUST.md) and [Performance budgets](PERFORMANCE.md) documents.
+This contract is enforced by `backend/tests/architecture/test_invariants.py` (10 rules) and supported by the [Trust posture](trust.md) and [Performance budgets](performance.md) documents.
 
 ---
 

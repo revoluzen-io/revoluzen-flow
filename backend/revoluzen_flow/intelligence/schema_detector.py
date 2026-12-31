@@ -360,8 +360,8 @@ class SchemaDetector:
 
     def _detect_csv_file(self, file_path: str) -> DetectedSchema:
         """Use DuckDB to sniff and detect CSV schema."""
-        import duckdb  # method-scoped (Stage 2.5b)
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         try:
             rel = conn.read_csv(file_path)
             return self._analyze_duckdb_relation(conn, rel, "csv")

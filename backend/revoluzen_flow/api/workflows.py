@@ -1890,9 +1890,9 @@ def _run_wrangler_preview(
     )
 
     # Reconstruct the predecessor relation from its sample_data.
-    import duckdb
     from revoluzen_flow.security import sql_sandbox
-    conn = duckdb.connect(":memory:")
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     sql_sandbox.lock_scratch(conn)  # recipe steps can carry SQL; no files here
     try:
         # DuckDB infers schema from the list-of-dicts. We use a registered

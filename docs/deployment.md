@@ -152,7 +152,7 @@ python -m revoluzen_flow uninstall-service   # remove it (data is left intact)
 Under **Docker** you don't need this — `docker compose up -d` is already
 detached and the compose file's restart policy brings the container back on
 reboot/crash. Full walkthrough + per-OS table:
-[README → "Run it in the background"](../README.md#run-it-in-the-background-as-a-service).
+[Install and run: Run in the background](install/readme.md#run-in-the-background).
 
 ### 2.5 Servers without internet access (air-gapped)
 
@@ -241,7 +241,7 @@ docker exec revoluzen-flow-ollama ollama pull qwen2.5:7b
 ```
 
 Models are independent of both Revoluzen Flow and Ollama versions. The
-`qwen2.5:7b` default is the 2026-05-19 tool-use floor — ~6 GB RAM at
+`qwen2.5:7b` default is the smallest model that uses tools reliably: ~6 GB RAM at
 Q4_K_M, 30–60 s per agent turn on CPU. Sub-7B models advertise tool
 schemas but can't reliably drive the agent loop; the in-app banner
 catches that and offers a one-click upgrade. Switch to `llama3.1:8b`
@@ -388,12 +388,10 @@ guardrail.
 
 ---
 
-## 8. Revoluzen Flow Enterprise deltas
+## 8. Enterprise
 
-The Plus deployment adds PostgreSQL, splits API and worker, and adds a
-worker-role guard (`REVOLUZEN_FLOW_WORKER_PLACEHOLDER_ACK`). The pinning
-discipline, three-component-update model, and backup procedure are
-identical — see the Plus deployment guide for the worker-specific bits.
+Enterprise adds PostgreSQL for its own data, separate workers and more than one server. See
+[Free and Enterprise](editions.md).
 
 ---
 

@@ -1,21 +1,10 @@
-# Revoluzen Flow — Secure Deployment Guide
+# Security for a server
 
-**Audience:** operators putting Revoluzen Flow on a network reachable by anyone
-who is not them. If Revoluzen Flow only listens on `127.0.0.1` for your own
-laptop, you can skip this document — the defaults are safe.
+Read this before other computers can reach Flow. If only you use it, on your own computer,
+the defaults are safe and you can skip this page.
 
-This covers the things Revoluzen Flow cannot enforce alone: TLS termination,
-header forwarding, the security-relevant environment variables, master
-key file permissions, and CSP overrides for iframe embedding.
-
-For install, upgrade, backup, and disaster recovery see
-[`deployment.md`](deployment.md). That is the operator runbook; this is
-the hardening checklist.
-
-If you only have time for one section, read **§3 Security-relevant
-environment variables** and **§4 File-system permissions**.
-
----
+To install, back up and upgrade a server, see [Run it on a server](deployment.md). If you
+have little time, read sections 3 and 4.
 
 ## 1. Network topology
 
@@ -92,7 +81,7 @@ Caddy auto-provisions Let's Encrypt; nothing else to configure for TLS.
 ## 3. Security-relevant environment variables
 
 These are the variables Revoluzen Flow actually reads. Anything not listed
-here is read by Revoluzen Flow Enterprise and does not apply to OSS.
+here is only for Enterprise.
 
 | Variable | Purpose | Default |
 |---|---|---|
@@ -201,15 +190,11 @@ at the proxy layer (though it does no harm if you do):
 - `Server: revoluzen-flow` (the original uvicorn/Starlette identifier is
   stripped; `X-Powered-By` is dropped entirely)
 
-A clean Nessus / OWASP ZAP / Mozilla Observatory scan of an Revoluzen Flow
-install behind a TLS proxy should report no missing security-header
-findings out of the box.
-
 ## 9. See also
 
 - [Deployment guide](deployment.md) — install, three-component upgrade
   flow, backup, disaster recovery
 - [Scaling guide](scaling.md) — capacity planning
-- `security.md` at the repository root — vulnerability disclosure policy
-- [Trust posture](TRUST.md) — what Revoluzen Flow sends to LLM providers, and
+- [Security policy](../SECURITY.md) — how to report a problem
+- [Trust and your data](trust.md) — what Revoluzen Flow sends to LLM providers, and
   what it never sends

@@ -193,6 +193,27 @@ class IdempotencyDedupeStore:
                 pipeline_id, sink_step_id, exc,
             )
 
+    def record_many(self, pipeline_id: str, sink_step_id: str, key_hashes: list[str],
+                    ttl_seconds: int = DEFAULT_TTL_SECONDS) -> None:
+        """``record`` for several rows at once. Also removes this step's
+        markers that have run out, so the table does not grow for ever."""
+        if self._db is None or not (pipeline_id and sink_step_id and key_hashes):
+            return
+        now = datetime.now(timezone.utc)
+        expires = (now + timedelta(seconds=int(ttl_seconds))).isoformat()
+        try:
+            self._db.executemany(
+                "INSERT OR REPLACE INTO sink_idempotency "
+                "(pipeline_id, sink_step_id, key_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+                [(pipeline_id, sink_step_id, key, now.isoformat(), expires) for key in key_hashes])
+            self._db.execute(
+                "DELETE FROM sink_idempotency WHERE pipeline_id = ? AND sink_step_id = ? AND expires_at < ?",
+                (pipeline_id, sink_step_id, now.isoformat()))
+            self._db.commit()
+        except Exception as exc:  # noqa: BLE001 - the rows are sent; failing now would send them again
+            logger.warning("Sent rows could not be remembered for pipeline=%s step=%s, so the next run may "
+                           "send them again: %s", pipeline_id, sink_step_id, exc)
+
     # ── Stats ────────────────────────────────────────────────────────
 
     def stats(self, pipeline_id: str) -> dict[str, Any]:

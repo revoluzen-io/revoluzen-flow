@@ -1878,7 +1878,7 @@ class SendEmailNode(BaseNode):
                     f"Send Email: could not load the SMTP connection '{conn_id}'. "
                     "Check that it still exists, or fill in the SMTP fields instead."
                 )
-            return self._smtp_from_connection(resolved[0])
+            return self._smtp_from_connection(*resolved)
         return {
             "host": self.params.get("smtp_host", ""),
             "port": int(self.params.get("smtp_port", 587)),
@@ -1889,14 +1889,26 @@ class SendEmailNode(BaseNode):
         }
 
     @staticmethod
-    def _smtp_from_connection(config: dict) -> dict:
+    def _smtp_from_connection(config: dict, kind: str = "smtp") -> dict:
         """Map an SMTP connection's settings onto what ``_send_one`` uses.
 
         The Connections form saves ``username``, ``from_address`` and a
         ``tls`` switch (STARTTLS, on by default); connections made through
         the API may use ``user``, ``from``/``sender`` or an explicit
         ``security`` of tls / ssl / none. Port 465 means implicit TLS.
+
+        A SendGrid connection holds only an API key. SendGrid's mail server
+        takes that key as the password of the user ``apikey``.
         """
+        if kind == "sendgrid":
+            from email.utils import formataddr
+
+            sender, name = str(config.get("from_email") or ""), str(config.get("from_name") or "")
+            return {
+                "host": "smtp.sendgrid.net", "port": 587, "user": "apikey",
+                "password": config.get("api_key", ""),
+                "from": formataddr((name, sender)) if name and sender else sender, "security": "tls",
+            }
         port = int(config.get("port") or 587)
         security = str(config.get("security") or "").strip().lower()
         if security not in ("tls", "ssl", "none"):
@@ -2502,9 +2514,7 @@ class CopyDataNode(BaseNode):
         elif conn_type in ("mssql", "synapse"):
             import pyodbc  # type: ignore
             from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
-            conn = pyodbc.connect(build_mssql_odbc_conn_str(
-                {"host": config.get("host"), "port": config.get("port") or 1433, "database": config.get("database"),
-                 "user": config.get("user") or config.get("username"), "password": config.get("password")}, pyodbc))
+            conn = pyodbc.connect(build_mssql_odbc_conn_str(config, pyodbc))
             try:
                 conn.cursor().execute(sql)
                 conn.commit()

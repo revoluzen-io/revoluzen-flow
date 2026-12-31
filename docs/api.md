@@ -515,8 +515,8 @@ A stored Slack, Teams or webhook address is encrypted and comes back as eight bu
 | POST | `/connections/{id}/test` | Test connection |
 | GET | `/connections/{id}/versions` | Kept versions, newest first: each one's settings, who made it and what changed, plus the settings now and the pipelines that use the connection. Each password or key appears as `{"secret": true, "tag": "…"}`; the same tag means the same secret, and the value is never kept |
 | POST | `/connections/{id}/versions/{n}/restore` | Make the settings what they were in version `n`, saved as a new version. Body `{"secrets": {"password": "…"}}` gives old passwords typed in; any other secret keeps today's value. Returns which secrets kept today's value (`kept_secrets`), which the connection has none for (`missing_secrets`), and a linked credential, project or environment kept because the version's is gone (`kept_settings`) |
-| POST | `/connections/{id}/reports` | Create parameterized report |
-| POST | `/connections/{id}/reports/{report_id}/run` | Run report |
+| POST | `/connections/{id}/reports` | Create a report. `{{name}}` in the query stands for the value of a parameter, never for a table or column name |
+| POST | `/connections/{id}/reports/{report_id}/run` | Run a report on PostgreSQL, MySQL, SQL Server, SQLite or a REST API. Body `{"params": {"name": "value"}}`. A report that fails answers 400 with the reason in `detail`, never with rows |
 
 ## Intelligence
 
@@ -545,17 +545,14 @@ A stored Slack, Teams or webhook address is encrypted and comes back as eight bu
 
 ## Steward
 
-Read-only background reliability layer. Detects duplicate sources,
-duplicate pipelines, and (in later sub-agent releases) failure
-patterns + schema drift. Ships in OSS — full design rationale in
-[steward/architecture.md](steward/architecture.md). All endpoints
-auth-gated, all responses workspace-scoped.
+Findings about your pipelines. Steward only reads. [Steward](steward/overview.md) explains
+what it finds. Every call needs a sign-in and works on one workspace.
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/steward/findings?status=open` | Run a fresh scan and return findings matching `status` (`open` default; pass `status=all` to include dismissed / resolved / stale). Sub-50ms on typical OSS workspaces. |
+| GET | `/steward/findings?status=open` | Run a fresh scan and return findings matching `status` (`open` default; pass `status=all` to include dismissed / resolved / stale). Sub-50ms on most workspaces. |
 | POST | `/steward/scan` | Force a re-scan. Backs the UI "Re-scan" button. Same detection path as `GET /findings`, returns `{scanned: true, count: N}`. |
-| POST | `/steward/findings/{id}/dismiss` | Mark a finding as intentional and permanently suppress its signature. Optional body `{"reason": "..."}` is recorded in the memory journal for the future Curator sub-agent. Also marks related notification-bell rows as read. |
+| POST | `/steward/findings/{id}/dismiss` | Mark a finding as intentional and permanently suppress its signature. Optional body `{"reason": "..."}` is recorded in the memory journal. Also marks related notification-bell rows as read. |
 | POST | `/steward/findings/{id}/resolve` | Close a finding because action was taken. Does NOT permanently suppress (if the pattern recurs, it re-emits as `(rebounded)`). Also marks related notification-bell rows as read. |
 | GET | `/steward/settings` | Per-workspace settings (enabled, min_severity, scan_on_save, auto_stale_days, escalate_after_n_occurrences, notify_on_finding, notify_min_severity). |
 | PUT | `/steward/settings` | Partial-update friendly — pass only fields to change. Server merges, re-validates, persists to `<data_dir>/steward/<ws>/settings.json`. |

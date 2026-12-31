@@ -43,6 +43,7 @@ function categorize(path: string): Category {
   if (
     path === 'readme.md' ||
     path === 'quickstart.md' ||
+    path === 'user-guide.md' ||
     path === 'faq.md' ||
     path === 'customer-faq.md'
   ) {
@@ -63,10 +64,10 @@ function categorize(path: string): Category {
   if (path.startsWith('steward/')) {
     return 'Core Concepts';
   }
-  if (path.startsWith('user-guides/') && !path.endsWith('users-and-access.md')) {
+  if (path.startsWith('user-guides/')) {
     return 'User Guides';
   }
-  if (path === 'dashboard-metrics.md' || path === 'storage.md') {
+  if (path === 'dashboard-metrics.md' || path === 'storage.md' || path === 'NODE_REFERENCE.md') {
     return 'User Guides';
   }
   if (path === 'connectors.md' || path === 'connector-authoring.md') {
@@ -81,6 +82,7 @@ function categorize(path: string): Category {
   }
   if (
     path === 'ai.md' ||
+    path === 'mcp.md' ||
     path === 'eval-harness.md' ||
     path === 'ai-boundary-contract.md' ||
     path === 'ai-ops-contract.md' ||
@@ -93,6 +95,7 @@ function categorize(path: string): Category {
   // how to run, what shipped, what's coming.
   if (
     path === 'scaling.md' ||
+    path === 'RELIABILITY.md' ||
     path === 'deployment.md' ||
     path === 'performance.md' ||
     path === 'changelog.md' ||
@@ -113,7 +116,7 @@ function categorize(path: string): Category {
   if (path === 'trust.md' || path === 'compliance.md' || path === 'security-deployment.md') {
     return 'Trust & Compliance';
   }
-  if (path === 'user-guides/users-and-access.md' || path.startsWith('admin/')) {
+  if (path.startsWith('admin/')) {
     return 'Admin & Plus';
   }
   return 'Other';

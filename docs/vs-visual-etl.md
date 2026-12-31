@@ -1,96 +1,47 @@
-# Revoluzen Flow vs visual ETL and automation tools
+# Flow and other tools
 
-This page positions Revoluzen Flow against common visual ETL, ELT, dataflow, and automation products.
+No tool is best for everything. This page says which one we would look at first for
+each kind of work, including when it is not Flow.
 
-The short version: Revoluzen Flow should not fight the market on connector count. That is Airbyte, n8n, Informatica, Talend, and Matillion's battlefield. Revoluzen Flow wins with a sharper wedge:
+## Where Flow fits
 
-> **Revoluzen Flow is the anti-stack visual ETL tool for the messy middle: one local-first OSS product that lets a small team build, run, fix, schedule, inspect, and remember data pipelines without buying an enterprise platform or operating a warehouse-first data stack.**
+Flow is a good choice when:
 
-That is the commercial claim. Not "lighter ETL." Not "yet another canvas." Revoluzen Flow sells the moment when a team says: **we need real pipelines this week, but we do not want Airbyte + dbt + Airflow + warehouse ceremony, and n8n is too app-automation-shaped for serious tabular ETL.**
+- your data comes from databases, files and APIs
+- you need to join, clean and check it, then load it or make a report
+- one computer is enough
+- one person looks after it, without a data platform team
+- the data must stay on your own computers
 
-## Market wedge
+## When to look at another tool first
 
-The buyer is not the enterprise data-platform team with a seven-figure Informatica program. The buyer is the operator, founder, analyst, IT lead, or lean data engineer who owns the pipeline and the business outcome.
+| If you mostly need | Look at |
+|---|---|
+| Copies of data from hundreds of SaaS products | Airbyte |
+| To connect apps, such as "when a form is sent, add a contact" | n8n |
+| Packages that live in SQL Server, with Visual Studio | SSIS |
+| Events that flow all the time, at high volume | Apache NiFi |
+| Work that runs fully inside a cloud warehouse | Matillion |
+| A managed service in Azure | Azure Data Factory |
+| Company-wide catalog, master data and governance | Informatica or Qlik Talend |
+| Visual jobs that can run on Spark or Flink | Apache Hop |
 
-Revoluzen Flow should lead with this:
+## Questions that help you choose
 
-- **Pipeline ownership without platform ownership.** Build and operate useful data pipelines without becoming the admin for four separate systems.
-- **Local-first trust.** Run on a laptop, VM, or private server before data leaves the building.
-- **Transformation is first-class.** Joins, filters, dedup, derived columns, pivots, loads, schedules, and alerts belong in the same workflow.
-- **Operational memory is part of the product.** Steward is not a dashboard afterthought; it is the product learning how pipelines fail, rebound, duplicate work, and recover.
-- **OSS as adoption weapon.** `pip install revoluzen-flow` is the wedge. Enterprises can arrive later; the first user should not need procurement.
+1. **How much data is in one run?** If one computer can hold it on disk, Flow is
+   likely to work. See [Scaling](scaling.md).
+2. **How fast must it be?** Flow runs in batches. A delay of a minute or more is
+   fine. Milliseconds are not possible.
+3. **Which systems do you use?** Check [the connector list](connectors.md) before
+   anything else.
+4. **How many people will work in it?** The free edition has one account.
+5. **Who will run it?** Flow is one program. Some of the others need several
+   services, or a cloud account.
 
-## Current position
+Products change. Check each tool's own website before you decide.
 
-| Product | Strongest lane | Where it beats Revoluzen Flow today | Where Revoluzen Flow is stronger |
-|---|---|---|---|
-| Airbyte | Warehouse-centric EL/replication from many SaaS sources | Connector breadth, managed Cloud option, replication maturity, large ecosystem | Revoluzen Flow collapses the small-team stack: source, transform, schedule, alert, inspect, and repair in one local product |
-| n8n | App automation, workflow glue, AI/app integrations | App integration count, webhook/action automation, low-code business workflows | Revoluzen Flow treats tabular data pipelines as the main job, not as a side effect of app automation |
-| SSIS | Microsoft enterprise ETL | SQL Server/Windows enterprise integration, mature package runtime, Visual Studio/SSIS Catalog ecosystem | Revoluzen Flow gives modern teams a browser-based OSS path without Visual Studio, SQL Server licensing gravity, or desktop-era packaging |
-| Qlik Talend / Talend Cloud | Enterprise data integration, quality, CDC, governance | Enterprise connectors, CDC, data quality/governance, commercial support and scale | Revoluzen Flow is the fast-start alternative for teams that need outcomes before enterprise platform rollout |
-| Apache NiFi | FlowFile-based streaming/dataflow operations | High-throughput flow management, backpressure, provenance, edge/streaming patterns | Revoluzen Flow is easier to sell for analyst-owned batch ETL, reporting, and tabular transformations |
-| Matillion | Cloud data warehouse pipelines | Cloud warehouse pushdown, CDC, managed orchestration, large connector library | Revoluzen Flow does not require a cloud warehouse strategy before the first useful pipeline |
-| Informatica IDMC | Enterprise data management platform | Catalog, governance, MDM, DQ, enterprise controls, cloud-scale data integration | Revoluzen Flow is adoption-first: small footprint, OSS extension points, and direct pipeline ownership |
-| Apache Hop | Open-source visual data orchestration | Mature visual ETL lineage from Kettle/PDI ideas, multi-runtime execution via Beam/Spark/Flink | Revoluzen Flow packages the local web app, Python/DuckDB runtime, and Steward reliability loop as a product, not only a toolkit |
-| Azure Data Factory / Fabric Data Factory | Azure-native cloud orchestration | Azure-native connectors, managed cloud scale, enterprise identity and monitoring | Revoluzen Flow works when the team is not ready to bet the workflow on Azure or a cloud control plane |
+## Read next
 
-## Airbyte connector validation
-
-Revoluzen Flow's Airbyte support is intentionally narrow:
-
-- Connection type: `airbyte`
-- Category: `integration_metadata`
-- Catalog behavior: lists configured Airbyte **sources** and **connections**
-- API path used: `{base_url}/api/v1/sources/list` and `{base_url}/api/v1/connections/list`
-- Required config: `base_url` and `workspace_id`
-- Optional auth: bearer token via `api_key`, `token`, or `access_token`
-
-This means Revoluzen Flow can inventory an Airbyte workspace, but Revoluzen Flow does not import Airbyte's connector definitions or run Airbyte sync jobs. Product messaging should say **Airbyte-compatible metadata browsing**, not **Airbyte connector parity**.
-
-## Messaging guidance
-
-Lead with this positioning:
-
-> Revoluzen Flow is the anti-stack visual ETL tool for small teams that need real data pipelines now: local-first, open-source, browser-based, transform-native, and opinionated about operational memory.
-
-Support it with these proof points:
-
-- Installable with `pip install revoluzen-flow`
-- Runs locally on port `8001` by default, with automatic fallback when the port is busy
-- Uses DuckDB for in-process analytical transforms
-- Ships scheduling, alerts, lineage, execution history, and Steward in the OSS product
-- Lets teams author missing API connectors instead of waiting for a vendor roadmap
-
-Do not make the pitch sound like "we are cheaper and simpler." The sharper pitch is: **we remove the stack tax for the teams who were never trying to build a data platform in the first place.**
-
-Avoid these claims:
-
-- "Revoluzen Flow has Airbyte's connectors"
-- "Revoluzen Flow beats Airbyte on connector breadth"
-- "Revoluzen Flow replaces NiFi for streaming/high-throughput event flow"
-- "Revoluzen Flow is enterprise governance parity with Informatica or Qlik Talend"
-- "Revoluzen Flow replaces n8n for app automation"
-
-## Best-fit buyer
-
-Revoluzen Flow fits teams with departmental data workflows: databases, files, APIs, daily reporting, local/VM deployments, analyst-owned pipelines, founder-led operations, and IT teams asked to deliver data outcomes without a dedicated data-platform group.
-
-It is not yet the best default for organizations whose primary need is hundreds of SaaS replication connectors, enterprise CDC/governance, cloud warehouse pushdown at scale, or app-action automation across thousands of SaaS apps. That is fine. Revoluzen Flow should win the wedge before chasing the entire map.
-
-## Selling line
-
-Use this externally:
-
-> **Revoluzen Flow is visual ETL without the data-stack tax. Install it, connect your data, transform it, schedule it, and keep the operational memory in the same OSS product.**
-
-## Evidence links
-
-- Airbyte connector catalog: https://airbyte.com/connectors
-- Airbyte documentation: https://docs.airbyte.com/
-- n8n integrations catalog: https://n8n.io/integrations
-- Microsoft SSIS documentation: https://learn.microsoft.com/en-us/sql/integration-services/sql-server-integration-services?view=sql-server-ver17
-- Apache NiFi overview: https://nifi.apache.org/nifi-docs/overview.html
-- Qlik Talend Data Integration and Quality: https://www.qlik.com/us/products/qlik-talend-data-integration-and-quality
-- Matillion Data Productivity Cloud connectivity: https://www.matillion.com/data-productivity-cloud/connect
-- Informatica IDMC platform: https://www.informatica.com/platform.html
-- Apache Hop: https://hop.apache.org/
+- [Flow and Airbyte](vs-airbyte.md)
+- [Flow and Talend Open Studio](vs-talend.md)
+- [What Flow does, and what it does not](capability-matrix.md)

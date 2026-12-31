@@ -327,13 +327,9 @@ def _basic_insert(dialect_name: str, cfg: dict, table: str, cols: list[str], row
 
     if dialect_name == "mssql":
         import pyodbc
-        driver = cfg.get("driver", "ODBC Driver 18 for SQL Server")
-        conn_str = (
-            f"DRIVER={{{driver}}};SERVER={cfg['host']},{cfg.get('port', 1433)};"
-            f"DATABASE={cfg['database']};UID={cfg['user']};PWD={cfg['password']};"
-            f"TrustServerCertificate=yes;"
-        )
-        conn = pyodbc.connect(conn_str)
+
+        from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+        conn = pyodbc.connect(build_mssql_odbc_conn_str(cfg, pyodbc))
         try:
             write(conn.cursor(), sql)
             conn.commit()

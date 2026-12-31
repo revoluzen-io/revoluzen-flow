@@ -1,230 +1,80 @@
-# Revoluzen Flow v1.0.0 — Developer Guide
+# Developer guide
 
-## Quick Start
+How to run Flow from its source code, and where things are.
 
-```powershell
-# Backend
-cd backend
-pip install -r requirements.txt
-python -m revoluzen_flow serve            # or: revoluzen serve  (after `pip install -e .`)
-# → http://localhost:8001 (API + built UI)
-# → http://localhost:8001/docs (Swagger, when REVOLUZEN_FLOW_ENABLE_API_DOCS=1)
+## Set up
 
-# Frontend
+You need Python 3.11 or newer and Node.js 20 or newer.
+
+```bash
+git clone https://github.com/revoluzen-io/revoluzen-flow.git
+cd revoluzen-flow
+
+python -m venv .venv
+. .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -e ".[dev]"
+
 cd frontend
-npm install
-npm run dev
-# → http://localhost:5173
+npm ci
+cd ..
 ```
 
-## Architecture
+## Run it while you work
 
-```
-Revoluzen Flow v1.0.0
-├── Backend (Python 3.11 + FastAPI)
-│   ├── 13 API Routers (70+ endpoints)
-│   ├── 11 In-Memory Stores
-│   ├── DuckDB Execution Engine
-│   ├── Background Scheduler (threading)
-│   ├── Notification Service (Email/Slack/Teams/Webhook)
-│   ├── Schema Contract System
-│   └── IR Validator
-├── Frontend (React 18 + Vite + Tailwind)
-│   ├── 13 Pages
-│   ├── React Flow Canvas
-│   ├── Zustand State Management
-│   ├── AI Chat (client-side NLP + backend)
-│   └── Global Search (Cmd+K)
-└── Tests (pytest)
-    ├── 170+ Unit Tests
-    ├── 50+ API Integration Tests
-    ├── 20+ Load/Stress Tests
-    └── 25+ E2E Tests
+**Windows:** run `.\start.ps1` in the main folder. It starts the backend and the
+frontend on free ports and prints the address. `.\stop.ps1` stops them.
+
+**macOS and Linux:** use two terminals.
+
+```bash
+python -m revoluzen_flow serve     # terminal 1
+cd frontend && npm run dev         # terminal 2, prints the address to open
 ```
 
-## Backend Structure
+To see the API documentation at `/docs`, set `REVOLUZEN_FLOW_ENABLE_API_DOCS=1` before
+you start the backend.
 
-```
-backend/revoluzen_flow/
-├── main.py              # App entry, state, routes, startup/shutdown
-├── api/                 # FastAPI routers (13 files)
-├── ir/                  # Intermediate Representation
-│   ├── schema.py        # Workflow, Step, StepType models
-│   ├── versioning.py    # WorkflowStore (versioned)
-│   ├── validator.py     # Structural validation
-│   └── lifecycle.py     # Lifecycle event tracking
-├── engine/
-│   ├── executor.py      # WorkflowExecutor (DuckDB)
-│   └── preview.py       # Data preview helpers
-├── nodes/               # Computation nodes
-│   ├── base.py          # BaseNode + ExecutionContext
-│   ├── registry.py      # Node type registry
-│   ├── csv_source.py    # CSV reader
-│   ├── filter_node.py   # SQL WHERE filter
-│   ├── aggregate.py     # GROUP BY aggregation
-│   ├── join.py          # JOIN operation
-│   ├── deduplicate.py   # Deduplication
-│   ├── output.py        # File writer
-│   └── ...
-├── projects/            # Project CRUD
-├── scheduling/          # Pipeline scheduling
-├── alerts/              # Alert rules + notification
-├── monitoring/          # Execution history
-├── auth/                # User auth + sessions
-├── variables/           # Global/project variables
-├── credentials/         # Credential storage
-├── connections/         # Database/API connections
-├── intelligence/        # Schema detection, contracts, suggestions
-└── planner/             # AI/rule-based pipeline generation
-```
+## Where things are
 
-## Key Patterns
+| Folder | What is in it |
+|---|---|
+| `backend/revoluzen_flow/api/` | The REST API |
+| `backend/revoluzen_flow/ir/` | How a pipeline is described, saved and checked |
+| `backend/revoluzen_flow/engine/` | Runs pipelines |
+| `backend/revoluzen_flow/nodes/` | The steps |
+| `backend/revoluzen_flow/connectors/` | Connectors, with their manifests |
+| `backend/revoluzen_flow/connections/` | Saved connections and the tests for them |
+| `backend/revoluzen_flow/scheduling/` | Schedules and triggers |
+| `backend/revoluzen_flow/storage/` | Flow's own database and backups |
+| `backend/revoluzen_flow/ai/` | Flow Assistant |
+| `backend/revoluzen_flow/steward/` | Steward |
+| `backend/tests/` | Backend tests |
+| `frontend/src/components/` | The screens |
+| `frontend/src/stores/` | The state of the editor |
+| `docs/` | These pages. The app also shows many of them under **Help**. |
 
-### App State
-All stores live in `app_state` dict in `main.py`. Routers access them via
-`from revoluzen_flow.main import app_state`.
+## What happens in a run
 
-```python
-app_state["store"]            # WorkflowStore
-app_state["project_store"]    # ProjectStore
-app_state["schedule_store"]   # ScheduleStore
-app_state["alert_store"]      # AlertStore
-app_state["execution_store"]  # ExecutionStore
-app_state["user_store"]       # UserStore
-app_state["variable_store"]   # VariableStore
-app_state["credential_store"] # CredentialStore
-app_state["connection_store"] # ConnectionStore
-app_state["lifecycle_store"]  # LifecycleStore
-app_state["contract_store"]   # SchemaContractStore
-app_state["scheduler"]        # PipelineScheduler
-app_state["notifier"]         # NotificationService
-app_state["data_dir"]         # Data file directory
-```
+1. Flow checks the pipeline: every step has its settings, and there are no loops.
+2. It opens a DuckDB database in memory.
+3. It puts the steps in order and runs them. Each one gets the rows of the steps before
+   it.
+4. It saves the status, row counts and sample rows of each step.
 
-### Store Pattern
-All stores follow the same pattern:
-- In-memory dict/list storage
-- Deep copy on writes (mutation isolation)
-- `updated_at` timestamps on mutations
-- Filtering methods (`list_by_workflow`, `list_by_project`)
-- `model_dump(mode="json")` for serialization
+The code is in `backend/revoluzen_flow/engine/executor.py`. [Architecture](architecture.md)
+has more.
 
-### Execution Flow
-1. Validate workflow (structural)
-2. Open DuckDB in-memory connection
-3. Topological sort steps (Kahn's algorithm)
-4. Execute each step via its registered node class
-5. Collect results with preview data
-6. Close connection
+## Add something
 
-### Node Registration
-```python
-from revoluzen_flow.nodes.base import BaseNode
-from revoluzen_flow.nodes.registry import register
-from revoluzen_flow.ir.schema import StepType
+- [Build a step](extend/build-a-node.md)
+- [Build a connector](extend/build-a-connector.md)
 
-@register(StepType.CSV_SOURCE)
-class CsvSourceNode(BaseNode):
-    display_name = "CSV Source"
-    category = "source"
+## Before you share a change
 
-    def execute(self, ctx):
-        path = os.path.join(ctx.data_dir, self.params["file_path"])
-        return ctx.conn.read_csv(path)
-```
+- Run the [tests](testing.md) for the part you changed.
+- In `backend`, run `ruff check .`
+- In `frontend`, run `npm run build`. It also checks the types.
+- If you changed a page in `docs/`, run `python scripts/stage_docs.py`, so that the app
+  shows the new text.
 
-## Frontend Structure
-
-```
-frontend/src/
-├── main.tsx               # Entry point
-├── App.tsx                # Routing, layout, keyboard shortcuts
-├── api/client.ts          # Centralized API client (70+ endpoints)
-├── stores/
-│   └── workflowStore.ts   # Zustand store (nodes, edges, undo/redo)
-├── ai/
-│   └── pipelineBuilder.ts # Client-side NLP pipeline builder
-├── components/
-│   ├── Canvas.tsx          # React Flow editor
-│   ├── Toolbar.tsx         # Workflow name, import/export
-│   ├── ConfigPanel.tsx     # Node parameter editor
-│   ├── ModulesPanel.tsx    # Node palette (drag-drop)
-│   ├── ChatPanel.tsx       # AI chat interface
-│   ├── PreviewPanel.tsx    # Step result preview (Table/Schema/JSON)
-│   ├── Sidebar.tsx         # Navigation
-│   ├── GlobalSearch.tsx    # Cmd+K search
-│   ├── Toast.tsx           # Notification system
-│   ├── ErrorBoundary.tsx   # React error boundary
-│   ├── nodes/
-│   │   ├── RevoluzenFlowNode.tsx  # Canvas node component
-│   │   ├── CustomEdge.tsx  # Edge renderer
-│   │   └── StickyNote.tsx  # Annotation node
-│   └── pages/
-│       ├── DashboardPage.tsx
-│       ├── ProjectsPage.tsx
-│       ├── PipelinesPage.tsx
-│       ├── ExecutionsPage.tsx
-│       ├── SchedulesPage.tsx
-│       ├── AlertsPage.tsx
-│       ├── CredentialsPage.tsx
-│       ├── VariablesPage.tsx
-│       ├── ConnectionsPage.tsx
-│       ├── SettingsPage.tsx
-│       ├── IntelligencePage.tsx
-│       ├── MonitorPage.tsx
-│       ├── LoginPage.tsx
-│       └── HelpPage.tsx
-└── styles/globals.css
-```
-
-## Running Tests
-
-```powershell
-cd <repo-root>\backend
-
-# Install test dependencies
-pip install pytest httpx
-
-# Run all tests
-python run_tests.py
-
-# Run specific suites
-python run_tests.py --unit
-python run_tests.py --api
-python run_tests.py --load
-python run_tests.py --e2e
-
-# Generate test report
-python run_tests.py --report
-```
-
-## Pipeline Status Lifecycle
-
-```
-DRAFT → TESTING → PUBLISHED
-  ↑        ↓         ↓
-  ↑      FAILED    ARCHIVED
-  ↑                   ↓
-  └── RESTORED ← ─ ─ ┘
-```
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-|----------|--------|
-| Cmd/Ctrl+K | Global search |
-| Cmd/Ctrl+S | Save workflow |
-| Cmd/Ctrl+Z | Undo |
-| Cmd/Ctrl+Y | Redo |
-| Cmd/Ctrl+A | Select all nodes |
-| Cmd/Ctrl+C | Copy selected |
-| Cmd/Ctrl+V | Paste |
-| Delete | Delete selected node |
-| Escape | Deselect / close panel |
-| Arrow Left/Right | Navigate nodes |
-
-## Revoluzen Flow vs Revoluzen Flow Enterprise
-
-Revoluzen Flow Free shipped at v1.0.0. The paid tier (Revoluzen Flow Enterprise) adds team-production capabilities — multi-user RBAC, two-gate approvals, audit log retention, sandbox runs, drift detection, OIDC/SAML, multi-worker scaling, enterprise connectors.
-
-See `edition-matrix.md` at the repository root for the canonical Free vs Plus capability matrix, and the [Editions guide](editions.md) for the user-facing summary.
+[Contributing](../CONTRIBUTING.md) says what we can accept at the moment.

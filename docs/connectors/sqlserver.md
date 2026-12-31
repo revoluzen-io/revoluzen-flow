@@ -1,175 +1,92 @@
-# SQL Server — Revoluzen Flow connector deep-dive
+# SQL Server
 
-P3 of the reviewer audit (2026-06-08): second of the five "deepen
-serious connectors" passes. Everything an operator needs to use
-Revoluzen Flow's SQL Server connector confidently in production, including
-a runnable smoke-test.
+Read from and write to SQL Server and Azure SQL. This connector is marked **Beta**.
 
-> **Status: Beta** (per the cert-matrix at `GET /api/connectors/cert-matrix`).
-> Live-DB smoke test is in the repo; promotion to **Verified** requires
-> a 7-day green streak across the smoke-test in CI plus a named owner,
-> per the OSS connector certification rubric in `docs/connectors.md`.
+## Install the Microsoft driver
 
-## What works in OSS today
+Flow needs Microsoft's ODBC driver on the computer where it runs. Version 18 or 17 both
+work.
 
-| Capability | Node | How |
-|---|---|---|
-| **Source** — read from a SQL Server table or arbitrary T-SQL query | `db_source` | Pick a connection of type `mssql`/`sqlserver`, supply schema + table OR a free T-SQL query |
-| **Sink** — write to a SQL Server table | `db_sink` | Connection + target table; insert/upsert/merge modes per `sync_mode` |
-| **Schema discovery** — `INFORMATION_SCHEMA.COLUMNS` walk | `describe_table_columns()` | Mapping tab → *Import destination schema*; works against any saved SQL Server connection |
-| **Test connection** — protocol-level ping | `POST /api/connections/{id}/test` | Eye-icon button in Connections page; auto-records to Steward's `connector_health` sidecar |
-| **Sample preview** — `SELECT TOP N *` | per-node preview | Right-click any source node → Preview |
-| **Incremental sync** — cursor + watermark column | `db_source.sync_mode` | `incremental` mode reads only rows where `watermark_column > last_watermark` |
-| **Backfill** — re-read full history with safety preflight | preflight modal in canvas | Estimates row count, confirms before any read |
-| **Windows Authentication** | connection config | Set `trusted_connection: yes` and leave username/password blank |
+| System | How to install it |
+|---|---|
+| Windows | [Download it from Microsoft](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server) |
+| Linux | [Microsoft's steps for each distribution](https://learn.microsoft.com/en-us/sql/connect/odbc/linux-mac/installing-the-microsoft-odbc-driver-for-sql-server) |
+| macOS | `brew tap microsoft/mssql-release && brew install msodbcsql18` |
+| Docker | [Build the image with the driver](../install/database-drivers.md#docker) |
 
-## Driver installation
+## Connect
 
-Revoluzen Flow uses [pyodbc](https://pypi.org/project/pyodbc/) — the standard
-Python ODBC driver. You need BOTH the Python wrapper and the system
-ODBC driver:
+1. Open **Connections → New Connection** and choose **SQL Server**.
+2. Enter the server, port (usually 1433) and database.
+3. Enter a user name and password, or use Windows sign-in.
+4. Click **Test**, then **Save**.
 
-```powershell
-# Python wrapper (any platform)
-pip install pyodbc
+With Windows sign-in, Flow connects as the Windows user that runs Flow. If Flow is a
+service, give the service's user the rights in SQL Server.
+
+### Encryption and certificates
+
+Two settings of the connection decide this, with driver 17 and 18:
+
+- **Encrypt** encrypts the connection.
+- **Trust Server Certificate** accepts the server's certificate without a check. Leave
+  it off, and Flow connects only if the certificate is valid.
+
+Many test servers, and new installs of SQL Server, use a certificate that they made
+themselves. An encrypted connection to such a server fails with "The certificate chain
+was issued by an authority that is not trusted". Install the certificate of the
+authority on the computer that runs Flow. If you know the server and accept the risk,
+turn on **Trust Server Certificate**.
+
+Version 1.1.0 and earlier accepted every certificate with driver 18.
+
+## Read
+
+Add a **Source** step and choose the connection. Then choose a table or write a query.
+
+### Read only new rows
+
+Choose **Incremental** and a column that grows with every change, such as a
+`LastModified` time or an identity number. Flow remembers the highest value after each
+successful run, and the next run reads only rows above it.
+
+If a row changes but this column does not, Flow misses the change. Flow does not see
+deleted rows. For late rows, see
+[Rows that arrive late](../reliability-1.2.md#rows-that-arrive-late).
+
+## Write
+
+Add a **Destination** step and choose the connection, the table and how to write:
+
+| Way to write | What happens when you run it again |
+|---|---|
+| Append | The rows are added again |
+| Replace | The table has only the new rows |
+| Merge | Rows with the same key are updated, others are added |
+
+## Check a connection from the command line
+
+This script only reads. You need a copy of the repository.
+
+```bash
+python backend/scripts/sqlserver_smoke_test.py --connection-id <id>
 ```
 
-System ODBC driver — pick one per OS:
+It connects, lists the schemas and tables, and reads a few rows. Add
+`--probe-schema dbo --probe-table Customers` to check one table. To check a server that
+is not saved in Flow, use `--connection-string` with a full ODBC connection string.
 
-| OS | Recommended driver | Install |
-|---|---|---|
-| **Windows 10/11/Server** | ODBC Driver 18 for SQL Server | [Download from Microsoft](https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server). MSI installer; no reboot needed. |
-| **Ubuntu / Debian** | `msodbcsql18` | `curl https://packages.microsoft.com/keys/microsoft.asc \| sudo apt-key add -` then `apt install msodbcsql18` (see Microsoft's Linux quickstart for the full apt source setup) |
-| **RHEL / Fedora** | `msodbcsql18` | `yum install msodbcsql18` after adding the Microsoft RPM repo |
-| **macOS** | `msodbcsql18` | `brew tap microsoft/mssql-release && brew install msodbcsql18` |
+## If something goes wrong
 
-ODBC Driver **17** still works if your platform doesn't have 18 yet;
-just change the driver name in your connection config. Driver 18
-enables TLS-by-default which Driver 17 does not — preferred for new
-deployments.
-
-## Credential model
-
-Two Revoluzen Flow stores are involved, same shape as PostgreSQL:
-
-| Store | What it holds for SQL Server |
+| What you see | What to do |
 |---|---|
-| **ConnectionStore** | server, port (default 1433), database, driver name, encrypt (`yes`/`no`/`strict`), trust_server_certificate, trusted_connection (Windows Auth flag) |
-| **CredentialStore** | username, password (encrypted at rest via the master key) — empty when using Windows Authentication |
+| `The certificate chain was issued by an authority that is not trusted` | See [Encryption and certificates](#encryption-and-certificates). |
+| `IM002: Data source name not found` | The Microsoft driver is not installed, or its name is different. On Windows, `Get-OdbcDriver` lists the drivers. On Linux, `odbcinst -q -d` does. |
+| Windows sign-in fails when Flow is a service | The service runs as a different user. Give that user access, or use a SQL Server login. |
+| The first connection to Azure SQL times out | A serverless database can take a minute to wake up. Try again. |
 
-For **Windows Authentication** (Active Directory) — set
-`trusted_connection: yes` in the connection config; leave username +
-password empty. The Revoluzen Flow process must be running under a Windows
-identity that has the right SQL Server permissions.
+## Read next
 
-For **Azure AD authentication** (Azure SQL / managed identity) — set
-`authentication: ActiveDirectoryServicePrincipal` (or
-`ActiveDirectoryMSI` for managed identity), supply `client_id` /
-`client_secret` in the credential. Production hardening guidance is in
-the cloud-specific section below.
-
-## TLS / encryption — important defaults
-
-Driver 18 changed the defaults vs Driver 17:
-
-| Setting | Driver 17 default | Driver 18 default | Recommendation |
-|---|---|---|---|
-| `Encrypt` | `no` | `yes` | **Always `yes`** for any non-loopback target. Set explicitly. |
-| `TrustServerCertificate` | `no` | `no` | Leave `no` in production; set `yes` only against a dev SQL Server with self-signed cert |
-
-If you're getting "SSL Provider: The certificate chain was issued by
-an authority that is not trusted" errors, the server's TLS cert isn't
-in your machine's trust store. Either install the cert chain, switch
-to `TrustServerCertificate=yes` (dev only), or set `Encrypt=no` (test
-only — never in production).
-
-## Incremental sync — how the cursor works
-
-Same model as PostgreSQL (see `docs/connectors/postgres.md` for the
-full description). When `db_source.sync_mode = "incremental"`:
-
-1. Revoluzen Flow reads the last watermark for `(connection_id, table,
-   watermark_column)` from the incremental sync state store.
-2. Issues `SELECT * FROM <schema>.<table> WHERE <watermark_column> >
-   ? ORDER BY <watermark_column>` (parameterised — pyodbc handles the
-   binding safely).
-3. After the read succeeds, writes the new max watermark back to the
-   state store.
-
-Watermark column must be monotonically non-decreasing — typically a
-`datetime2` / `datetimeoffset` `LastModified` column, or a `bigint`
-identity. SQL Server's `ROWVERSION` (`timestamp`) datatype is also a
-good fit if you have one — it's monotonically increasing per row and
-bumps automatically on UPDATE.
-
-For exact CDC (capture rows DELETED, capture column-level diffs), use
-SQL Server's native CDC feature exposed via the `cdc.*` schema; Revoluzen Flow
-can read those CDC tables via the standard `db_source` node, but the
-Revoluzen Flow-side CDC adapter for SQL Server is on the roadmap (not in
-1.1).
-
-## Smoke test (run this before relying on the connector in production)
-
-```powershell
-# Against a saved Revoluzen Flow connection (uses connection_store + credentials):
-python "<repo>\backend\scripts\sqlserver_smoke_test.py" `
-    --connection-id conn-1234
-
-# Against a raw ODBC connection string (no Revoluzen Flow state needed):
-python "<repo>\backend\scripts\sqlserver_smoke_test.py" `
-    --connection-string "DRIVER={ODBC Driver 18 for SQL Server};SERVER=db.example.com,1433;DATABASE=orders;UID=app;PWD=pass;Encrypt=yes;TrustServerCertificate=no"
-
-# Focus on one specific table:
-python "...sqlserver_smoke_test.py" --connection-string ... `
-    --probe-schema dbo --probe-table Customers
-```
-
-The script runs six checks (connect, version, list_schemas,
-list_tables, describe_table, read_sample), reports PASS/FAIL with
-timing for each, and exits 0 on all-pass / 1 on any failure. **It
-performs only reads** — safe to run against production.
-
-If `REVOLUZEN_FLOW_URL` + `REVOLUZEN_FLOW_TOKEN` are set in the environment AND
-`--connection-id` was used, the final pass/fail is POSTed to
-`/api/steward/connector-health` — the result flows into Steward's
-connector-health detector, giving you "this SQL Server has been red
-for 2 days" alerting without a separate monitoring stack.
-
-## Common pitfalls + how Revoluzen Flow handles them
-
-| Pitfall | Revoluzen Flow behaviour |
-|---|---|
-| Driver name in connection config doesn't match what's installed | The connect step fails clearly: `IM002: Data source name not found and no default driver specified`. Check `Get-OdbcDriver` (Windows) or `odbcinst -q -d` (Linux). |
-| Password contains `;` (breaks ODBC string parser) | Use the saved-connection path (where Revoluzen Flow builds the string from typed fields) rather than passing `--connection-string` by hand. |
-| Windows Auth fails under a service account | The Revoluzen Flow service must run as a domain user with the right SQL Server permissions. Check the service-config user, not the operator's own user. |
-| Azure SQL connection timeouts | Default `LoginTimeout` is 30s; under cold-start Azure SQL serverless that's often too short. Add `Login Timeout=60` to the connection string. |
-| `INSERT EXEC` deadlocks during sink writes | Set isolation level explicitly via `SET TRANSACTION ISOLATION LEVEL READ COMMITTED SNAPSHOT` at session start — covered by a future built-in option; today add it manually via a pre-query step. |
-| Identity-column inserts blocked by `IDENTITY_INSERT` | `db_sink` sets `SET IDENTITY_INSERT <table> ON` automatically when the target table has an identity column being explicitly written. Use the standard sink config; don't try to bypass with a custom T-SQL pre-step. |
-| AlwaysOn / read-replica routing | Connection string `ApplicationIntent=ReadOnly` directs reads to a secondary replica when AlwaysOn is configured. Add it to the saved connection's `extra_options`. |
-
-## What Revoluzen Flow Plus adds on top
-
-| Capability | OSS | Plus |
-|---|---|---|
-| All of the above | ✓ | ✓ |
-| Visual incremental-sync configurator (no manual watermark column entry) | — | ✓ |
-| Native CDC adapter (reads `cdc.*` change tables with row-level granularity) | — | ✓ |
-| Scheduled connection-health probes (separate from user Test clicks) | — | ✓ |
-| Connection pool sharing across workflows | — | ✓ |
-| Bulk-load via `BULK INSERT` / SQL Server bulk-copy API | basic via `INSERT` | bulk-copy path with per-batch tuning |
-| Audit log of every read/write per connection | — | ✓ |
-
-## Reference
-
-- `backend/revoluzen_flow/nodes/db_source.py` — read implementation (shared with PostgreSQL / MySQL / DuckDB)
-- `backend/revoluzen_flow/nodes/activities.py` — `DbSinkNode`, the write implementation
-- `backend/revoluzen_flow/connectors/jdbc_dialects.py` — dialect-specific quoting / type mapping
-- `backend/revoluzen_flow/engine/bulk_load/dialects/` — bulk-load dialect entry point (SQL Server bulk path on roadmap)
-- `backend/scripts/sqlserver_smoke_test.py` — the script described above
-
-## See also
-
-- [`docs/connectors.md`](../connectors.md) — full first-party catalog + cert matrix
-- [`docs/connectors/postgres.md`](postgres.md) — companion deep-dive for PostgreSQL (same shape)
-- [`docs/steward/connector-health.md`](../steward/connector-health.md) — how smoke-test results feed Steward
-- [`docs/extend/build-a-connector.md`](../extend/build-a-connector.md) — write your own connector if Revoluzen Flow doesn't ship the one you need
+- [PostgreSQL](postgres.md)
+- [Database drivers](../install/database-drivers.md)
+- [All connectors](../connectors.md)

@@ -5,24 +5,27 @@ from __future__ import annotations
 import json
 import logging
 import os
-import random
 import re
 import socket
 import sqlite3
 import ssl
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from copy import deepcopy
+from decimal import Decimal
 
 from .inline_secrets import (
     decrypt_config,
     drop_placeholders,
     encrypt_config,
+    holds_a_secret,
     keep_unchanged_secrets,
     mask_config,
 )
 from .models import Connection, ConnectionReport, ReportParameter, RunReportResult
+from .report_query import ReportError, bind_sql, fill_address, parameter_values
 
 logger = logging.getLogger(__name__)
 
@@ -395,224 +398,50 @@ class ConnectionStore:
     # ── Run Report ──
 
     def run_report(self, connection_id: str, report_id: str, params: dict) -> RunReportResult:
-        """Run a report — executes against real DB when available, falls back to sample data."""
-        start = time.time()
+        """Run a report on its own connection.
 
+        A report that cannot run has status ``error`` and the reason, never
+        rows. Until 2026-12-30 a type without reports gave made-up rows, and a
+        failed database query was tried in the server's own DuckDB.
+        """
         connection = self.get(connection_id)
         report = self.get_report(report_id)
 
+        def failed(reason: str) -> RunReportResult:
+            return RunReportResult(
+                connection_id=connection_id, report_id=report_id, status="error", error=reason,
+            )
+
         if not connection or not report:
-            return RunReportResult(
-                connection_id=connection_id,
-                report_id=report_id,
-                status="error",
-                error="Connection or report not found",
-            )
-
+            return failed("Connection or report not found")
         if report.connection_id != connection_id:
-            return RunReportResult(
-                connection_id=connection_id,
-                report_id=report_id,
-                status="error",
-                error="Report does not belong to this connection",
-            )
+            return failed("Report does not belong to this connection")
 
-        # Validate required parameters
-        for p in report.parameters:
-            if p.required and p.name not in params and p.default is None:
-                return RunReportResult(
-                    connection_id=connection_id,
-                    report_id=report_id,
-                    status="error",
-                    error=f"Missing required parameter: {p.name}",
-                )
-
-        # 2026-05-22 — safe parameter substitution + policy gate
-        # (audit H1). Replaces the previous raw str.replace which
-        # took user-supplied param values straight into SQL.
         try:
-            resolved_query = self._safe_substitute_params(
-                report.query_template, params, report.parameters,
-            )
-        except ValueError as exc:
-            return RunReportResult(
-                connection_id=connection_id,
-                report_id=report_id,
-                status="error",
-                error=f"Parameter validation failed: {exc}",
-            )
-
-        # 2026-05-22 — does this connection actually carry a credential
-        # or inline config the driver can use? "Has credential" decides
-        # the real-vs-demo path below (audit H3). A connection with
-        # neither credential_id nor a non-empty config is treated as a
-        # demo / sample connection.
-        has_real_target = bool(
-            connection.credential_id or
-            (isinstance(connection.config, dict) and connection.config)
-        )
-
-        # Try real execution for database connections
-        if connection.type in ("postgresql", "mysql", "sqlite", "mssql"):
-            # Policy gate before we hand the SQL to any driver. Note:
-            # the policy gate runs AFTER substitution so it catches
-            # any disallowed statement that a param value injected,
-            # but we also want a stable error rather than a driver-
-            # specific syntax exception for bad input.
-            try:
-                self._validate_report_sql_policy(resolved_query)
-            except ValueError as exc:
-                return RunReportResult(
-                    connection_id=connection_id,
-                    report_id=report_id,
-                    status="error",
-                    error=f"Report SQL rejected by policy: {exc}",
-                )
-
-            try:
-                result = self._execute_real_query(connection, resolved_query)
-                if result is not None:
-                    columns, rows, duration = result
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="success",
-                        row_count=len(rows),
-                        columns=columns,
-                        sample_data=rows,
-                        duration_ms=max(duration, 1),
-                    )
-                # 2026-05-22 (audit H2): a None result from the real
-                # executor means the driver/credential setup is
-                # incomplete (no DB path, missing host, etc.). Bubble
-                # that up as an honest error instead of substituting
-                # mock data. Previously this silently fell through to
-                # _generate_mock_data and returned status="success"
-                # with fake rows — actively dangerous for operators.
-                if has_real_target:
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="error",
-                        error=(
-                            "Could not run real query — credential or config "
-                            "is incomplete. Open the connection and verify "
-                            "host/database/credentials."
-                        ),
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "Real query failed for connection %s (report %s): %s",
-                    connection_id, report_id, exc,
-                )
-                # H2: real failure surfaces as a real error. No mock
-                # fallback. Operators relying on a report dashboard
-                # need to see "the database is down" not "here's some
-                # fake numbers, all green."
-                if has_real_target:
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="error",
-                        error=f"Query execution failed: {exc}",
-                    )
-
-        # Try REST API execution. 2026-05-23 (T4 + U1): oracle_fusion is
-        # the canonical Oracle REST connector; oracle_api is the legacy
-        # alias kept for back-compat. Both route through the same
-        # generic REST execution path.
-        if connection.type in ("rest_api", "oracle_api", "oracle_fusion") and re.match(r"^(GET|POST)\s+", resolved_query):
-            try:
-                result = self._execute_rest_query(connection, resolved_query)
-                if result is not None:
-                    columns, rows, duration = result
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="success",
-                        row_count=len(rows),
-                        columns=columns,
-                        sample_data=rows,
-                        duration_ms=max(duration, 1),
-                    )
-                if has_real_target:
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="error",
-                        error=(
-                            "Could not run real API request — credential or "
-                            "config is incomplete. Open the connection and "
-                            "verify URL/credentials."
-                        ),
-                    )
-            except Exception as exc:
-                logger.warning(
-                    "REST query failed for connection %s (report %s): %s",
-                    connection_id, report_id, exc,
-                )
-                if has_real_target:
-                    return RunReportResult(
-                        connection_id=connection_id,
-                        report_id=report_id,
-                        status="error",
-                        error=f"REST call failed: {exc}",
-                    )
-
-        # 2026-05-22 (audit H3) — mock path only fires for connections
-        # with neither a credential nor inline config. That's a true
-        # "demo / no-creds preview" surface. Real connections always
-        # get a real error (the H2 branches above). Mock generation
-        # itself is unchanged from earlier behaviour.
-        try:
-            sample_data, columns = self._generate_mock_data(connection, report, params)
-        except Exception as e:
-            return RunReportResult(
-                connection_id=connection_id,
-                report_id=report_id,
-                status="error",
-                error=str(e),
-            )
-
-        duration_ms = int((time.time() - start) * 1000)
+            values = parameter_values(report.parameters, params or {})
+            columns, rows, duration_ms = self._execute_report(connection, report.query_template, values)
+        except ReportError as exc:
+            logger.info("Report %s on connection %s failed: %s", report_id, connection_id, exc)
+            return failed(str(exc))
+        except Exception as exc:  # noqa: BLE001 - its own words can hold the password
+            logger.warning("Report %s on connection %s failed: %s", report_id, connection_id, type(exc).__name__)
+            return failed("The report could not run. Test the connection, then check the query.")
 
         return RunReportResult(
             connection_id=connection_id,
             report_id=report_id,
             status="success",
-            row_count=len(sample_data),
+            row_count=len(rows),
             columns=columns,
-            sample_data=sample_data,
+            sample_data=rows,
             duration_ms=max(duration_ms, 1),
         )
 
-    # ── Real Query Execution ──
+    # ── Report execution ──
 
-    # 2026-05-22 (audit H1) — report query safety policy.
-    #
-    # Previously the report template was rendered with raw `str.replace`
-    # (line 278 of the old run_report), then passed straight to the
-    # DB driver. Two problems:
-    #
-    #   1. SQL injection via user-supplied param values. A template
-    #      like `SELECT * FROM t WHERE id = '{{user_id}}'` and a
-    #      param value `1' OR '1'='1` produced a wildcard query.
-    #   2. No statement-type gate, so a malicious or careless template
-    #      could ship UPDATE / DELETE / DROP through this endpoint.
-    #
-    # Defence layers (cheap to expensive, applied in this order):
-    #   * Length cap   — refuse silly-long queries up front.
-    #   * Statement gate — top-level must be SELECT / WITH / SHOW /
-    #     PRAGMA (sqlite read-only introspection).
-    #   * Multi-statement gate — strip trailing ; then forbid ;
-    #     mid-statement to prevent stacked queries.
-    #   * Safe substitution — every parameter is type-validated and
-    #     quoted per its declared type before it lands in the SQL.
-    #     Numeric types are coerced via int/float and rejected on
-    #     non-numeric input; strings are single-quote doubled; date /
-    #     boolean values are formatted with their canonical literal
-    #     form. (Driver-native parameter binding is the right long-
-    #     term answer; this is the smallest landable fix.)
+    # A report only reads: one SELECT, WITH, SHOW or PRAGMA. The rule is checked
+    # on the saved query. The values of its parameters are not part of that text:
+    # the driver sends them beside it (report_query.py).
     _MAX_QUERY_LEN = 16 * 1024
     _ALLOWED_LEADING_KEYWORDS = ("select", "with", "show", "pragma")
 
@@ -659,75 +488,6 @@ class ConnectionStore:
                 "Multi-statement SQL is not allowed in reports. "
                 "Submit one SELECT (or WITH/SHOW/PRAGMA) per report."
             )
-
-    @staticmethod
-    def _safe_substitute_params(
-        template: str,
-        params: dict,
-        parameter_specs: "list",
-    ) -> str:
-        """Type-validate and literal-escape parameters before splicing
-        them into the SQL.
-
-        This is a stopgap. The proper fix is driver-native parameter
-        binding — see the TODO at the top of _execute_real_query. The
-        stopgap is still a large step up from raw str.replace because:
-          * integer / float types reject anything that doesn't parse
-          * boolean types map to TRUE/FALSE literals
-          * date / datetime types format to ISO-8601 quoted strings
-          * string types single-quote-double-escape (SQL standard),
-            so `1' OR '1'='1` becomes `'1'' OR ''1''=''1'`.
-
-        Parameters declared on the report but missing from params
-        fall back to the report's `default`. If still missing and
-        required, the caller has already rejected the run, so we
-        just substitute empty string.
-        """
-        from datetime import date, datetime, time as _time
-
-        def _lit(value, ptype: str) -> str:
-            if value is None:
-                return "NULL"
-            t = (ptype or "string").lower()
-            if t in ("integer", "int"):
-                try:
-                    return str(int(value))
-                except (ValueError, TypeError) as e:
-                    raise ValueError(f"Expected integer for parameter, got {value!r}") from e
-            if t in ("float", "number", "decimal"):
-                try:
-                    return repr(float(value))
-                except (ValueError, TypeError) as e:
-                    raise ValueError(f"Expected number for parameter, got {value!r}") from e
-            if t in ("boolean", "bool"):
-                # Accept true / "true" / 1 / "1" forms; everything
-                # else is treated as falsy.
-                truthy = value if isinstance(value, bool) else (
-                    str(value).strip().lower() in ("true", "1", "yes", "on")
-                )
-                return "TRUE" if truthy else "FALSE"
-            if t in ("date", "datetime", "timestamp"):
-                if isinstance(value, (date, datetime)):
-                    iso = value.isoformat()
-                else:
-                    # Reject obvious junk; let the driver parse the
-                    # ISO string from there. Single-quote escape it
-                    # as a string literal.
-                    iso = str(value)
-                escaped = iso.replace("'", "''")
-                return f"'{escaped}'"
-            # Default: treat as string. Double single quotes per SQL
-            # standard.
-            escaped = str(value).replace("'", "''")
-            return f"'{escaped}'"
-
-        resolved = template
-        for spec in parameter_specs:
-            name = spec.name
-            value = params.get(name, spec.default)
-            literal = _lit(value, getattr(spec, "type", "string"))
-            resolved = resolved.replace(f"{{{{{name}}}}}", literal)
-        return resolved
 
     def _get_credential(self, connection: Connection) -> dict | None:
         """Retrieve raw credential config for a connection, if available.
@@ -790,167 +550,136 @@ class ConnectionStore:
             )
             return None
 
-    def _execute_real_query(
-        self, connection: Connection, query: str
-    ) -> tuple[list[str], list[dict], int] | None:
-        config = connection.config or {}
-        cred = self._get_credential(connection)
-
+    def _execute_report(
+        self, connection: Connection, template: str, values: dict,
+    ) -> tuple[list[str], list[dict], int]:
+        if not template.strip():
+            raise ReportError("The report has no query.")
+        config = dict(connection.config or {})
+        if connection.type in ("rest_api", "oracle_api", "oracle_fusion"):
+            return self._execute_rest_query(connection, fill_address(template, values))
+        if connection.type in ("postgresql", "mysql", "mssql", "sqlite"):
+            try:
+                self._validate_report_sql_policy(template)
+            except ValueError as exc:
+                raise ReportError(f"Report SQL rejected by policy: {exc}") from None
         if connection.type == "sqlite":
-            return self._execute_sqlite(config, query)
-        elif connection.type in ("postgresql", "mysql", "mssql"):
-            return self._execute_db(connection.type, config, cred, query)
-        return None
+            return self._execute_sqlite(config, *bind_sql("sqlite", template, values))
+        if connection.type in ("postgresql", "mysql", "mssql"):
+            cred = self._get_credential(connection)
+            if cred:
+                from .credentials import apply_linked_credential
+                apply_linked_credential(config, dict(cred))
+            return self._execute_db(connection.type, config, *bind_sql(connection.type, template, values))
+        raise ReportError(
+            "Reports cannot run on this type of connection. They run on PostgreSQL, MySQL, SQL Server, "
+            "SQLite and REST API connections.")
+
+    @staticmethod
+    def _read_rows(db_type: str, config: dict, conn, query: str, values: list) -> tuple[list[str], list[dict], int]:
+        """Run the query on an open connection. The database's own reason is
+        shown, because it says what to correct, unless it repeats a password."""
+        start = time.time()
+        try:
+            cursor = conn.cursor()
+            # Without values the drivers must get none, or they would read a % in the query.
+            cursor.execute(query, values) if values else cursor.execute(query)
+            columns = [desc[0] for desc in cursor.description or []]
+            rows = [dict(zip(columns, row)) for row in cursor.fetchall()] if columns else []
+        except Exception as exc:  # noqa: BLE001 - every driver has its own error classes
+            reason = " ".join(str(exc.args[-1] if exc.args else "").split("\nLINE ")[0].split())[:500]
+            if not reason or holds_a_secret(reason, config, db_type):
+                raise ReportError("The database could not run the query. Check the query.") from None
+            raise ReportError(f"The database could not run the query: {reason}") from None
+        if not columns:
+            raise ReportError("The query returned no table. A report needs a query that reads data, such as SELECT.")
+        return columns, rows, int((time.time() - start) * 1000)
 
     def _execute_sqlite(
-        self, config: dict, query: str
-    ) -> tuple[list[str], list[dict], int] | None:
+        self, config: dict, query: str, values: list,
+    ) -> tuple[list[str], list[dict], int]:
         import os
 
-        from .sqlite_path import sqlite_db_path
+        from revoluzen_flow.security.sql_sandbox import is_own_database
+
+        from .sqlite_path import _data_dir, sqlite_db_path
 
         db_path = sqlite_db_path(config)
         if not db_path or not os.path.isfile(db_path):
-            return None
+            raise ReportError("The database file was not found.")
+        if is_own_database(db_path, _data_dir()):
+            raise ReportError("This file belongs to Flow itself. A report cannot read it.")
 
-        start = time.time()
         conn = sqlite3.connect(db_path)
         try:
-            conn.row_factory = sqlite3.Row
-            cursor = conn.execute(query)
-            columns = [desc[0] for desc in cursor.description] if cursor.description else []
-            rows = [dict(row) for row in cursor.fetchall()]
-            duration_ms = int((time.time() - start) * 1000)
-            return columns, rows, duration_ms
+            # sqlite3 takes no Decimal.
+            values = [float(v) if isinstance(v, Decimal) else v for v in values]
+            return self._read_rows("sqlite", config, conn, query, values)
         finally:
             conn.close()
 
     def _execute_db(
-        self,
-        db_type: str,
-        config: dict,
-        cred: dict | None,
-        query: str,
-    ) -> tuple[list[str], list[dict], int] | None:
-        merged = {**config}
-        if cred:
-            from .credentials import apply_linked_credential
-            apply_linked_credential(merged, cred)
-
-        host = merged.get("host")
-        database = merged.get("database")
-
-        if not host or not database:
-            return None
-
-        result = self._try_native_driver(db_type, merged, query)
-        if result is not None:
-            return result
-
+        self, db_type: str, config: dict, query: str, values: list,
+    ) -> tuple[list[str], list[dict], int]:
+        if not config.get("host") or not config.get("database"):
+            raise ReportError("The connection needs a host and a database.")
         try:
-            import duckdb
+            conn = self._connect_db(db_type, config)
+        except ImportError:
+            raise ReportError("The driver for this database is not installed on the server.") from None
+        except Exception as exc:  # noqa: BLE001 - its own words can hold the password
+            logger.info("A report could not connect to its %s database: %s", db_type, type(exc).__name__)
+            raise ReportError(
+                "Flow could not connect to the database. Test the connection to see the reason.") from None
+        try:
+            return self._read_rows(db_type, config, conn, query, values)
+        finally:
+            conn.close()
 
-            start = time.time()
-            duck_result = duckdb.sql(query)
-            columns = [desc[0] for desc in duck_result.description]
-            rows = [dict(zip(columns, row)) for row in duck_result.fetchall()]
-            duration_ms = int((time.time() - start) * 1000)
-            return columns, rows, duration_ms
-        except Exception:
-            return None
-
-    def _try_native_driver(
-        self,
-        db_type: str,
-        config: dict,
-        query: str,
-    ) -> tuple[list[str], list[dict], int] | None:
+    @staticmethod
+    def _connect_db(db_type: str, config: dict):
         host = config.get("host")
         port = config.get("port")
         database = config.get("database")
         user = config.get("user") or config.get("username")
         password = config.get("password")
-        schema = config.get("schema")
 
-        try:
-            if db_type == "postgresql":
-                import psycopg2  # type: ignore
-                start = time.time()
-                conn = psycopg2.connect(
-                    host=host, port=port or 5432,
-                    dbname=database, user=user, password=password,
-                    connect_timeout=5,
-                    options=f"-c search_path={schema}" if schema else None,
-                )
-                try:
-                    cur = conn.cursor()
-                    cur.execute(query)
-                    columns = [desc[0] for desc in cur.description] if cur.description else []
-                    rows = [dict(zip(columns, row)) for row in cur.fetchall()]
-                    duration_ms = int((time.time() - start) * 1000)
-                    return columns, rows, duration_ms
-                finally:
-                    conn.close()
+        if db_type == "postgresql":
+            import psycopg2  # type: ignore
+            schema = config.get("schema")
+            return psycopg2.connect(
+                host=host, port=port or 5432,
+                dbname=database, user=user, password=password,
+                connect_timeout=5,
+                options=f"-c search_path={schema}" if schema else None,
+            )
+        if db_type == "mysql":
+            import pymysql  # type: ignore
+            return pymysql.connect(
+                host=host, port=int(port or 3306),
+                database=database, user=user, password=password,
+                connect_timeout=5,
+            )
+        import pyodbc  # type: ignore
 
-            elif db_type == "mysql":
-                import pymysql  # type: ignore
-                start = time.time()
-                conn = pymysql.connect(
-                    host=host, port=int(port or 3306),
-                    database=database, user=user, password=password,
-                    connect_timeout=5,
-                )
-                try:
-                    cur = conn.cursor()
-                    cur.execute(query)
-                    columns = [desc[0] for desc in cur.description] if cur.description else []
-                    rows = [dict(zip(columns, row)) for row in cur.fetchall()]
-                    duration_ms = int((time.time() - start) * 1000)
-                    return columns, rows, duration_ms
-                finally:
-                    conn.close()
-
-            elif db_type == "mssql":
-                import pyodbc  # type: ignore
-                start = time.time()
-                conn_str = (
-                    f"DRIVER={{ODBC Driver 17 for SQL Server}};"
-                    f"SERVER={host},{port or 1433};"
-                    f"DATABASE={database};"
-                    f"UID={user};PWD={password};"
-                    f"Connection Timeout=5;"
-                )
-                conn = pyodbc.connect(conn_str)
-                try:
-                    cur = conn.cursor()
-                    cur.execute(query)
-                    columns = [desc[0] for desc in cur.description] if cur.description else []
-                    rows = [dict(zip(columns, row)) for row in cur.fetchall()]
-                    duration_ms = int((time.time() - start) * 1000)
-                    return columns, rows, duration_ms
-                finally:
-                    conn.close()
-
-        except ImportError:
-            return None
-        except Exception:
-            return None
-
-        return None
+        from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+        # The whole config: encryption, certificate and Windows sign-in count here too.
+        return pyodbc.connect(build_mssql_odbc_conn_str(
+            {**config, "port": port or 1433, "user": user}, pyodbc, timeout=5), timeout=5)
 
     def _execute_rest_query(
         self, connection: Connection, resolved_query: str
-    ) -> tuple[list[str], list[dict], int] | None:
+    ) -> tuple[list[str], list[dict], int]:
         config = connection.config or {}
         cred = self._get_credential(connection)
 
         base_url = config.get("base_url", "").rstrip("/")
         if not base_url:
-            return None
+            raise ReportError("The connection has no base URL.")
 
         match = re.match(r"^(GET|POST)\s+(.+)$", resolved_query.strip())
         if not match:
-            return None
+            raise ReportError("A report on an API starts with GET or POST and a path, for example GET /orders.")
 
         method = match.group(1)
         path = match.group(2).strip()
@@ -968,9 +697,16 @@ class ConnectionStore:
         try:
             req = urllib.request.Request(url, method=method, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
-        except Exception:
-            return None
+                answer = resp.read()
+        except urllib.error.HTTPError as exc:
+            raise ReportError(f"The API refused the request (HTTP {exc.code}).") from None
+        except Exception as exc:  # noqa: BLE001 - its own words can hold the address with a key
+            logger.info("A report could not reach its API: %s", type(exc).__name__)
+            raise ReportError("Flow could not reach the API. Test the connection to see the reason.") from None
+        try:
+            body = json.loads(answer.decode("utf-8"))
+        except ValueError:
+            raise ReportError("The API did not answer with JSON.") from None
 
         duration_ms = int((time.time() - start) * 1000)
 
@@ -984,126 +720,13 @@ class ConnectionStore:
             else:
                 rows = [body]
         else:
-            return None
+            raise ReportError("The API did not answer with a list of records.")
 
-        if not rows:
-            return [], [], duration_ms
-
-        columns = list(rows[0].keys()) if rows else []
         clean_rows = [r for r in rows if isinstance(r, dict)]
+        if rows and not clean_rows:
+            raise ReportError("The API did not answer with a list of records.")
+        columns = list(clean_rows[0].keys()) if clean_rows else []
         return columns, clean_rows, duration_ms
-
-    def _generate_mock_data(
-        self, connection: Connection, report: ConnectionReport, params: dict
-    ) -> tuple[list[dict], list[str]]:
-        try:
-            import duckdb
-
-            mock_sql = self._build_mock_query(connection, report, params)
-            result = duckdb.sql(mock_sql)
-            columns = [desc[0] for desc in result.description]
-            rows = [dict(zip(columns, row)) for row in result.fetchall()]
-            return rows, columns
-        except ImportError:
-            return self._fallback_mock_data(connection, report, params)
-
-    def _build_mock_query(
-        self, connection: Connection, report: ConnectionReport, params: dict
-    ) -> str:
-        limit = min(int(params.get("limit", 10)), 100)
-        report_lower = report.name.lower()
-
-        if "order" in report_lower:
-            return f"""
-                SELECT
-                    'ORD-' || printf('%04d', i) AS order_id,
-                    CASE (i % 5)
-                        WHEN 0 THEN 'Alice' WHEN 1 THEN 'Bob'
-                        WHEN 2 THEN 'Carol' WHEN 3 THEN 'Dave'
-                        ELSE 'Eve'
-                    END AS customer,
-                    round(random() * 500 + 10, 2) AS amount,
-                    CASE (i % 3)
-                        WHEN 0 THEN 'completed' WHEN 1 THEN 'pending'
-                        ELSE 'shipped'
-                    END AS status,
-                    current_date - (i % 30) AS order_date
-                FROM generate_series(1, {limit}) AS t(i)
-            """
-        elif "customer" in report_lower or "user" in report_lower:
-            return f"""
-                SELECT
-                    'USR-' || printf('%04d', i) AS user_id,
-                    CASE (i % 4)
-                        WHEN 0 THEN 'Alice Smith' WHEN 1 THEN 'Bob Jones'
-                        WHEN 2 THEN 'Carol White' ELSE 'Dave Brown'
-                    END AS name,
-                    CASE (i % 4)
-                        WHEN 0 THEN 'alice@example.com' WHEN 1 THEN 'bob@example.com'
-                        WHEN 2 THEN 'carol@example.com' ELSE 'dave@example.com'
-                    END AS email,
-                    CASE (i % 3) WHEN 0 THEN 'active' WHEN 1 THEN 'inactive' ELSE 'pending' END AS status
-                FROM generate_series(1, {limit}) AS t(i)
-            """
-        elif "invoice" in report_lower or "payment" in report_lower:
-            return f"""
-                SELECT
-                    'INV-' || printf('%06d', i) AS invoice_id,
-                    'CUST-' || printf('%03d', (i % 20) + 1) AS customer_id,
-                    round(random() * 10000 + 100, 2) AS total,
-                    CASE (i % 4)
-                        WHEN 0 THEN 'paid' WHEN 1 THEN 'overdue'
-                        WHEN 2 THEN 'pending' ELSE 'draft'
-                    END AS status,
-                    current_date - (i % 90) AS invoice_date,
-                    current_date - (i % 90) + 30 AS due_date
-                FROM generate_series(1, {limit}) AS t(i)
-            """
-        elif "product" in report_lower or "inventory" in report_lower:
-            return f"""
-                SELECT
-                    'SKU-' || printf('%04d', i) AS sku,
-                    CASE (i % 5)
-                        WHEN 0 THEN 'Widget A' WHEN 1 THEN 'Gadget B'
-                        WHEN 2 THEN 'Tool C' WHEN 3 THEN 'Part D'
-                        ELSE 'Supply E'
-                    END AS product_name,
-                    (i * 7 % 500) AS quantity,
-                    round(random() * 200 + 5, 2) AS unit_price,
-                    CASE (i % 3)
-                        WHEN 0 THEN 'Electronics' WHEN 1 THEN 'Hardware'
-                        ELSE 'Supplies'
-                    END AS category
-                FROM generate_series(1, {limit}) AS t(i)
-            """
-        else:
-            return f"""
-                SELECT
-                    i AS id,
-                    'Record ' || i AS name,
-                    round(random() * 1000, 2) AS value,
-                    CASE (i % 3)
-                        WHEN 0 THEN 'active' WHEN 1 THEN 'inactive' ELSE 'pending'
-                    END AS status,
-                    current_date - (i % 60) AS created_date
-                FROM generate_series(1, {limit}) AS t(i)
-            """
-
-    def _fallback_mock_data(
-        self, connection: Connection, report: ConnectionReport, params: dict
-    ) -> tuple[list[dict], list[str]]:
-        limit = min(int(params.get("limit", 10)), 100)
-        columns = ["id", "name", "value", "status"]
-        rows = [
-            {
-                "id": i,
-                "name": f"Record {i}",
-                "value": round(random.random() * 1000, 2),
-                "status": random.choice(["active", "inactive", "pending"]),
-            }
-            for i in range(1, limit + 1)
-        ]
-        return rows, columns
 
     # ── Test Connection (real) ──
 

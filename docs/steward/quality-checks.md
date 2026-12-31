@@ -1,18 +1,10 @@
-# Revoluzen Flow Steward — Native data-quality checks
+# Data quality results
 
-P4 of the reviewer audit: a native surface for data-quality assertion
-results. Event-driven, same architecture as `schema-drift` and
-`connector-health` — an external runner (Revoluzen Flow executor, dbt test,
-Great Expectations checkpoint, Soda scan, or a hand-rolled probe)
-evaluates an assertion against a dataset and posts the result to
-`POST /api/steward/quality-check`. Failed assertions become standard
-`StewardFinding` records flowing through the same surface as every
-other detector.
+If you check your data with dbt, Great Expectations, Soda or your own script, you can send the
+results to Steward. Failed checks then appear next to its other findings. Steward does not run
+these checks itself.
 
-Revoluzen Flow does **not** evaluate the assertion itself. That's the
-runner's job. Steward is the place those runners report into so
-failures land alongside duplicate / schema-drift / connector-health
-findings — and pick up the same alert-fatigue guarantees for free.
+To check data inside a pipeline, use the **Data Quality** or **Validate** step instead.
 
 ## Supported assertion types
 
@@ -119,7 +111,6 @@ drift finding once it hits the journal:
 | **Great Expectations** | A `StoreValidationResultAction` action variant that POSTs the validation result. Each expectation maps to one assertion. |
 | **Soda Core** | After the scan call `soda scan --result-output-json`, parse, and POST. Soda's check IDs map to `source_signature`. |
 | **Custom runners** | Anything that produces a true/false answer per row over a dataset can POST. The `message` field is free text for human context. |
-| **Revoluzen Flow executor** | Will record built-in node assertions automatically in a future release (1.2 — same pattern as connector-health's auto-record from Test Connection). |
 
 ## What does NOT happen
 
@@ -134,22 +125,9 @@ drift finding once it hits the journal:
   — is an idempotent operation; finding ids are deterministic per
   `(source, check, column)`.)
 
-## What Plus adds
-
-OSS gets the full recording surface, the journal, the detector. Plus
-will add:
-
-- A built-in **Revoluzen Flow executor DQ node** that runs not_null /
-  unique / etc. against any source-shaped node in the canvas and
-  auto-POSTs the result
-- A **DQ rule library** sharing common checks across workspaces
-- An **assertion-history viewer** in the UI rendering pass/fail trends
-
-Storage format stays identical between OSS and Plus.
-
 ## See also
 
-- [`overview.md`](overview.md) — the 7-level Steward contract
+- [`overview.md`](overview.md)
 - [`schema-drift.md`](schema-drift.md) — companion event-driven detector
 - [`connector-health.md`](connector-health.md) — companion event-driven detector
 - [`custom-rules.md`](custom-rules.md) — admins can layer additional checks via YAML

@@ -5,7 +5,7 @@
  * It is a data file, not part of HelpPage.tsx, so a test can hold it to the
  * palette (see __tests__/helpNodeCatalog.test.ts). The page used to carry its
  * own hand-written list of 91 entries — one per file format, cloud and sink,
- * plus nodes that are hidden or switched off — against the 45 nodes the
+ * plus nodes that are hidden or switched off — against the 47 nodes the
  * editor actually offers. Formats and connections are chosen inside the
  * Source and Destination nodes; they are not nodes of their own.
  *

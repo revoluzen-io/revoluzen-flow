@@ -483,7 +483,7 @@ export const CONNECTION_FIELDS: Record<string, ConnField[]> = {
     { key: 'username', label: 'Username', type: 'text', placeholder: 'sa', required: true },
     { key: 'password', label: 'Password', type: 'password', placeholder: '', required: true },
     { key: 'encrypt', label: 'Encrypt Connection', type: 'checkbox', placeholder: '', hint: 'Required for Azure SQL' },
-    { key: 'trust_server_certificate', label: 'Trust Server Certificate', type: 'checkbox', placeholder: '' },
+    { key: 'trust_server_certificate', label: 'Trust Server Certificate', type: 'checkbox', placeholder: '', hint: 'Accepts the certificate without a check. For a server you know with its own certificate.' },
   ],
   oracle: [
     { key: 'host', label: 'Host', type: 'text', placeholder: 'oracle-server', required: true },
@@ -1841,7 +1841,7 @@ export default function ConnectionsPage({ projectId, projectName: activeProjectN
     try {
       const result = await api.runConnectionReport(selectedConnection.id, reportId, paramValues);
       setReportResult(result);
-    } catch (e: any) { setReportResult({ error: e.message }); }
+    } catch (e: any) { setReportResult({ report_id: reportId, error: e?.message || 'The report could not run.' }); }
     setRunningReport(null);
   };
 

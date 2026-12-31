@@ -299,17 +299,8 @@ def describe_table_columns(
 
     if ct == "mssql":
         import pyodbc  # type: ignore
-        host = config.get("host")
-        port = config.get("port") or 1433
-        database = config.get("database")
-        user = config.get("user") or config.get("username")
-        password = config.get("password")
-        conn_str = (
-            f"DRIVER={{ODBC Driver 17 for SQL Server}};"
-            f"SERVER={host},{port};DATABASE={database};"
-            f"UID={user};PWD={password};Connection Timeout=10;"
-        )
-        conn = pyodbc.connect(conn_str)
+        from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+        conn = pyodbc.connect(build_mssql_odbc_conn_str(config, pyodbc))
         try:
             cur = conn.cursor()
             cur.execute(
@@ -407,16 +398,9 @@ def describe_table_canonical(
             CANONICAL_COLUMN_QUERY_MSSQL,
             mssql_columns_to_canonical,
         )
-        # Driver string is operator-controllable; default to "ODBC Driver 18".
-        driver = config.get("odbc_driver") or "ODBC Driver 18 for SQL Server"
-        cs = (
-            f"DRIVER={{{driver}}};"
-            f"SERVER={config.get('host')},{config.get('port') or 1433};"
-            f"DATABASE={config.get('database')};"
-            f"UID={config.get('user') or config.get('username')};"
-            f"PWD={config.get('password')};"
-            f"TrustServerCertificate=yes;"
-        )
+        from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+        cs = build_mssql_odbc_conn_str(
+            {**config, "driver": config.get("driver") or config.get("odbc_driver")}, pyodbc)
         conn = pyodbc.connect(cs, timeout=10)
         try:
             cur = conn.cursor()

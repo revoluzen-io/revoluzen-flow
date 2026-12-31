@@ -121,7 +121,6 @@ def preview_file(
     Total row count is included on the rows path when cheap (Parquet
     stores it in the footer; CSV would need a full scan, so omitted).
     """
-    import duckdb
 
     if not os.path.isfile(abs_path):
         raise FileNotFoundError(f"preview: file not found: {abs_path}")
@@ -140,7 +139,8 @@ def preview_file(
             # Object root → render as document, skip DuckDB entirely.
             return _json_document_preview(abs_path, fmt)
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         try:
             rel = _open_relation(conn, abs_path, fmt)
@@ -217,13 +217,13 @@ def profile_relation(conn, rel, *, sample_rows: int = PROFILE_SAMPLE_ROWS) -> di
 def profile_file(abs_path: str, fmt: str, *, sample_rows: int = PROFILE_SAMPLE_ROWS) -> dict[str, Any]:
     """Profile a stored file. A JSON document that is not a list of
     records has no columns to profile, which is said plainly."""
-    import duckdb
 
     if not os.path.isfile(abs_path):
         raise FileNotFoundError(f"profile: file not found: {abs_path}")
     if fmt == "json" and _peek_json_shape(abs_path) == "object":
         raise ValueError("This JSON file is a single document, not a list of records, so it has no columns to profile.")
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         return profile_relation(conn, _open_relation(conn, abs_path, fmt), sample_rows=sample_rows)
     finally:
@@ -236,7 +236,6 @@ def infer_schema(abs_path: str, fmt: str) -> list[dict[str, Any]]:
     On a non-records JSON the column list is empty — the document
     structure is exposed by the preview endpoint, not the schema one.
     """
-    import duckdb
 
     if not os.path.isfile(abs_path):
         raise FileNotFoundError(f"schema: file not found: {abs_path}")
@@ -244,7 +243,8 @@ def infer_schema(abs_path: str, fmt: str) -> list[dict[str, Any]]:
     if fmt == "json" and _peek_json_shape(abs_path) == "object":
         return []
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         rel = _open_relation(conn, abs_path, fmt)
         # fetch_one applies its own limit(1); `rel.limit(1).fetchone()` broke
@@ -452,11 +452,11 @@ def compute_file_stats(abs_path: str, fmt: str) -> tuple[int | None, int | None]
     than failing the upload (a file the user just put on the canvas
     must always be saved; counts are nice-to-have, not load-bearing).
     """
-    import duckdb
     if not os.path.isfile(abs_path):
         return None, None
     fmt = (fmt or "").lower()
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         try:
             rel = _open_relation(conn, abs_path, fmt)

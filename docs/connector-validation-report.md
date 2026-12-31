@@ -1,5 +1,8 @@
 # Revoluzen Flow Connector Validation Report
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Generated: `2026-08-23T12:31:49.927945+00:00`
 
 ## Summary

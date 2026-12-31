@@ -251,11 +251,11 @@ def test_report_execution_gets_the_real_password(client, store, monkeypatch):
     ))
     seen = {}
 
-    def fake_driver(db_type, config, query):
+    def fake_database(db_type, config, query, values):
         seen.update(config)
         return ["one"], [{"one": 1}], 1
 
-    monkeypatch.setattr(store, "_try_native_driver", fake_driver)
+    monkeypatch.setattr(store, "_execute_db", fake_database)
     result = store.run_report(connection_id, report.id, {})
     assert result.status == "success", result.error
     assert seen["password"] == PASSWORD

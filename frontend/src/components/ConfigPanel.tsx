@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useRef, useMemo, lazy, Suspense, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense, createContext, useContext } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkflowStore } from '../stores/workflowStore';
 import { returnFromReveal, revealNode, setSettingsDockOpen } from './editor/revealNode';
@@ -1619,7 +1619,7 @@ export default function ConfigPanel() {
           <ExcelSinkConfig params={params} nodeId={node.id} onChange={updateNodeParams} columns={upstreamColumns} />
         )}
         {stepType === 's3_sink' && (
-          <S3SinkConfig params={params} nodeId={node.id} onChange={updateNodeParams} columns={upstreamColumns} />
+          <S3SinkConfig params={params} nodeId={node.id} onChange={updateNodeParams} />
         )}
         {stepType === 'kafka_sink' && (
           <KafkaSinkConfig params={params} nodeId={node.id} onChange={updateNodeParams} columns={upstreamColumns} />
@@ -7830,8 +7830,77 @@ function BoxConfig({ params, nodeId, onChange, isSink }: CloudConfigProps) {
   );
 }
 
-function S3SourceConfig({ params, nodeId, onChange }: ConfigProps) {
+/** Bucket, and for a step without a saved connection its region, keys and
+ *  endpoint. The keys may be saved under older names (nodes/_s3_settings.py);
+ *  editing one saves the form's name and clears the older one. */
+function S3Place({ params, nodeId, onChange, placeholder }: ConfigProps & { placeholder: string }) {
   const hasConn = !!params.connection_id;
+  const own = (name: string, older: string) => ({
+    value: String(params[name] || params[older] || ''),
+    onChange: (v: string) => onChange(nodeId, { [name]: v, ...(params[older] ? { [older]: '' } : {}) }),
+  });
+  return (
+    <>
+      <Field label={hasConn ? 'Bucket' : 'Bucket *'}>
+        <TextInput value={params.bucket || ''} onChange={(v) => onChange(nodeId, { bucket: v })} placeholder={placeholder} />
+        {hasConn && (
+          <p className="text-[11px] text-slate-500 mt-1">
+            The connection&apos;s bucket is used. This one counts only when the connection has none.
+          </p>
+        )}
+      </Field>
+      {hasConn ? (
+        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+          Using region + AWS credentials + endpoint from this connection. Edit the connection in <strong>Connections</strong> to change.
+        </div>
+      ) : (
+        <>
+          <Field label="Region">
+            <Select value={params.region || 'us-east-1'} onChange={(v) => onChange(nodeId, { region: v })}
+              options={['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'ap-south-1', 'ap-southeast-1', 'ap-northeast-1']} />
+          </Field>
+          <Field label="Access Key ID">
+            <TextInput {...own('access_key_id', 'access_key')} placeholder="AKIA..." />
+          </Field>
+          <Field label="Secret Access Key">
+            <SecretInput {...own('secret_access_key', 'secret_key')} placeholder="••••••••" />
+          </Field>
+          <Field label="Endpoint URL (MinIO / custom)">
+            <TextInput {...own('endpoint_url', 'endpoint')} placeholder="http://localhost:9000" />
+          </Field>
+        </>
+      )}
+    </>
+  );
+}
+
+const S3_READS = ['auto', 'csv', 'tsv', 'json', 'jsonl', 'parquet', 'avro', 'orc', 'excel', 'xml'];
+const S3_WRITES = ['parquet', 'csv', 'json', 'jsonl', 'excel', 'xml'];
+
+/** The S3 step's own File Format. A saved format it does not have stays
+ *  visible, with what happens to the run. */
+function S3Format({ params, nodeId, onChange, isSink }: ConfigProps & { isSink: boolean }) {
+  const formats = isSink ? S3_WRITES : S3_READS;
+  const saved = params.file_format || params.format || formats[0];
+  const format = isSink && saved === 'auto' ? formats[0] : saved;
+  const known = formats.includes(format);
+  return (
+    <Field label="File Format">
+      <Select value={format} onChange={(v) => onChange(nodeId, { file_format: v })}
+        options={known ? formats : [...formats, format]}
+        labels={{ auto: 'From the file name', ...(known ? {} : { [format]: `${format} (not available)` }) }} />
+      {!known && (
+        <p role="alert" className="text-[11px] text-amber-800 mt-1">
+          This step cannot {isSink ? 'write' : 'read'} {format} files, so the run stops. Choose another format.
+        </p>
+      )}
+    </Field>
+  );
+}
+
+function S3SourceConfig({ params, nodeId, onChange }: ConfigProps) {
+  const operation = ['read_folder', 'list_objects'].includes(params.operation) ? params.operation : 'read_file';
+  const folder = operation === 'read_folder';
   return (
     <>
       <Field label="Connection">
@@ -7844,46 +7913,32 @@ function S3SourceConfig({ params, nodeId, onChange }: ConfigProps) {
       </Field>
       <Field label="Operation *">
         <Select
-          value={params.operation || 'read_file'}
+          value={operation}
           onChange={(v) => onChange(nodeId, { operation: v })}
-          options={['read_file', 'read_folder', 'list_objects']}
+          options={['read_file', 'read_folder', ...(operation === 'list_objects' ? ['list_objects'] : [])]}
+          labels={{ read_file: 'Read one file', read_folder: 'Read all files in a folder', list_objects: 'List objects (not available)' }}
         />
+        {operation === 'list_objects' && (
+          <p role="alert" className="text-[11px] text-amber-800 mt-1">
+            This step cannot list files, so the run stops. Choose one of the other operations.
+          </p>
+        )}
       </Field>
-      <Field label="Bucket *">
-        <TextInput value={params.bucket || ''} onChange={(v) => onChange(nodeId, { bucket: v })} placeholder="my-data-bucket" />
-      </Field>
-      <Field label={params.operation === 'list_objects' ? 'Prefix *' : params.operation === 'read_folder' ? 'Folder Prefix *' : 'Key *'}>
+      <S3Place params={params} nodeId={nodeId} onChange={onChange} placeholder="my-data-bucket" />
+      <Field label={folder ? 'Folder *' : 'Key *'}>
         <TextInput value={params.key || ''} onChange={(v) => onChange(nodeId, { key: v })}
-          placeholder={params.operation === 'read_folder' ? 'data/input/' : 'data/input/orders.csv'} />
+          placeholder={folder ? 'data/input/' : 'data/input/orders.csv'} />
+        {folder && <p className="text-[11px] text-slate-500 mt-1">Use / for the top of the bucket. Folders inside it are not read.</p>}
       </Field>
-      {params.operation === 'read_folder' && (
+      {folder && (
         <Field label="File Pattern">
-          <TextInput value={params.file_pattern || '*'} onChange={(v) => onChange(nodeId, { file_pattern: v })} placeholder="*.parquet" />
+          <TextInput value={params.file_pattern ?? '*'} onChange={(v) => onChange(nodeId, { file_pattern: v })} placeholder="*.parquet" />
+          <p className="text-[11px] text-slate-500 mt-1">
+            The files become one table, with columns matched by name. A sample run reads only the first files.
+          </p>
         </Field>
       )}
-      {hasConn && (
-        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-          Using region + AWS credentials + endpoint from this connection. Edit the connection in <strong>Connections</strong> to change.
-        </div>
-      )}
-      {!hasConn && <>
-        <Field label="Region">
-          <Select value={params.region || 'us-east-1'} onChange={(v) => onChange(nodeId, { region: v })}
-            options={['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'ap-south-1', 'ap-southeast-1', 'ap-northeast-1']} />
-        </Field>
-        <Field label="Access Key ID">
-          <TextInput value={params.access_key_id || ''} onChange={(v) => onChange(nodeId, { access_key_id: v })} placeholder="AKIA..." />
-        </Field>
-        <Field label="Secret Access Key">
-          <SecretInput value={params.secret_access_key || ''} onChange={(v) => onChange(nodeId, { secret_access_key: v })} placeholder="••••••••" />
-        </Field>
-        <Field label="Endpoint URL (MinIO / custom)">
-          <TextInput value={params.endpoint_url || ''} onChange={(v) => onChange(nodeId, { endpoint_url: v })} placeholder="http://localhost:9000" />
-        </Field>
-      </>}
-      <Field label="File Format">
-        <Select value={params.file_format || 'csv'} onChange={(v) => onChange(nodeId, { file_format: v })} options={['csv', 'json', 'parquet', 'jsonl', 'tsv']} />
-      </Field>
+      <S3Format params={params} nodeId={nodeId} onChange={onChange} isSink={false} />
     </>
   );
 }
@@ -8110,7 +8165,10 @@ function KafkaSourceConfig({ params, nodeId, onChange }: ConfigProps) {
 
 function FtpSourceConfig({ params, nodeId, onChange, isSink }: ConfigProps & { isSink?: boolean }) {
   const hasConn = !!params.connection_id;
-  const protocol = params.protocol || 'ftp';
+  const protocol = params.protocol || (params.connector_type === 'sftp' ? 'sftp' : 'ftp');
+  // With no format saved the destination writes CSV and the source goes by the file name.
+  const formats = isSink ? ['csv', 'json', 'parquet'] : ['auto', 'csv', 'json', 'parquet'];
+  const format = params.format && !(isSink && params.format === 'auto') ? params.format : formats[0];
   return (
     <>
       <Field label="Connection">
@@ -8125,8 +8183,8 @@ function FtpSourceConfig({ params, nodeId, onChange, isSink }: ConfigProps & { i
         // P0-3 (2026-05-18): host/port/credentials come from the saved
         // connection record when one is picked. Inline overrides hidden.
         <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-          Using host + credentials from this connection. Edit the connection in
-          <strong> Connections</strong> to change host / port / username / password / SSH key.
+          Using protocol + host + credentials from this connection. Edit the connection in
+          <strong> Connections</strong> to change protocol / host / port / username / password / SSH key.
         </div>
       )}
       {!hasConn && <>
@@ -8145,7 +8203,7 @@ function FtpSourceConfig({ params, nodeId, onChange, isSink }: ConfigProps & { i
       </>}
       <Field label="Remote Path *">
         <TextInput value={params.remote_path || ''} onChange={(v) => onChange(nodeId, { remote_path: v })} placeholder={isSink ? '/uploads/results.csv' : '/data/exports/orders.csv'} />
-        {isSink && <div className="text-[10px] text-slate-500 mt-1">The folder must already exist on the server.</div>}
+        {isSink && <div className="text-[10px] text-slate-500 mt-1">The full path with the file name. The folder must already exist on the server. Each run replaces the file.</div>}
       </Field>
       {!hasConn && (
       <Field label="Protocol">
@@ -8156,7 +8214,8 @@ function FtpSourceConfig({ params, nodeId, onChange, isSink }: ConfigProps & { i
         {/* 2026-06-17 — write `format` (not `file_format`): FtpSourceNode /
             FtpSinkNode read params["format"]. Options limited to what the
             node actually reads/writes (csv/json/parquet). */}
-        <Select value={params.format || 'csv'} onChange={(v) => onChange(nodeId, { format: v })} options={['csv', 'json', 'parquet']} />
+        <Select value={format} onChange={(v) => onChange(nodeId, { format: v })}
+          options={formats} labels={{ auto: 'From the file name' }} />
       </Field>
       {/* Tier-6 fix (2026-05-18): SSH Private Key only appears when
           Protocol is sftp. Was always visible; ftp / ftps protocols
@@ -8326,8 +8385,7 @@ function ExcelSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps
   );
 }
 
-function S3SinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
-  const hasConn = !!params.connection_id;
+function S3SinkConfig({ params, nodeId, onChange }: ConfigProps) {
   return (
     <>
       <Field label="Connection">
@@ -8338,38 +8396,41 @@ function S3SinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
           requireCapability="write"
         />
       </Field>
-      <Field label="Bucket *">
-        <TextInput value={params.bucket || ''} onChange={(v) => onChange(nodeId, { bucket: v })} placeholder="my-output-bucket" />
-      </Field>
+      <S3Place params={params} nodeId={nodeId} onChange={onChange} placeholder="my-output-bucket" />
       <Field label="Key / Path *">
         <TextInput value={params.key || ''} onChange={(v) => onChange(nodeId, { key: v })} placeholder="output/results/data.parquet" />
       </Field>
-      {hasConn && (
-        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-          Using region + AWS credentials + endpoint from this connection. Edit the connection in <strong>Connections</strong> to change.
+      <S3Format params={params} nodeId={nodeId} onChange={onChange} isSink />
+      {String(params.write_mode || '').toLowerCase() === 'append' ? (
+        <div role="alert" className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-md px-3 py-2">
+          This step was saved with Write Mode append, but it never added rows: each run replaces the file.
+          <button type="button" className="ml-1 font-semibold underline" onClick={() => onChange(nodeId, { write_mode: '' })}>OK, replace the file</button>
         </div>
+      ) : (
+        <p className="text-[11px] text-slate-500">Each run replaces the file at this path.</p>
       )}
-      {!hasConn && <>
-        <Field label="Region">
-          <Select value={params.region || 'us-east-1'} onChange={(v) => onChange(nodeId, { region: v })}
-            options={['us-east-1', 'us-east-2', 'us-west-1', 'us-west-2', 'eu-west-1', 'eu-west-2', 'eu-central-1', 'ap-south-1', 'ap-southeast-1', 'ap-northeast-1']} />
-        </Field>
-        <Field label="Access Key ID">
-          <TextInput value={params.access_key_id || ''} onChange={(v) => onChange(nodeId, { access_key_id: v })} placeholder="AKIA..." />
-        </Field>
-        <Field label="Secret Access Key">
-          <SecretInput value={params.secret_access_key || ''} onChange={(v) => onChange(nodeId, { secret_access_key: v })} placeholder="••••••••" />
-        </Field>
-        <Field label="Endpoint URL (MinIO / custom)">
-          <TextInput value={params.endpoint_url || ''} onChange={(v) => onChange(nodeId, { endpoint_url: v })} placeholder="http://localhost:9000" />
-        </Field>
-      </>}
-      <Field label="File Format">
-        <Select value={params.file_format || 'parquet'} onChange={(v) => onChange(nodeId, { file_format: v })} options={['parquet', 'csv', 'json', 'jsonl']} />
+    </>
+  );
+}
+
+/** "Send each row once", for every destination that sends messages (backend sinks/send_once.py). */
+export function SendOnceFields({ params, nodeId, onChange }: Pick<ConfigProps, 'params' | 'nodeId' | 'onChange'>) {
+  const key = String(params.idempotency_key || '');
+  return (
+    <>
+      <Field label="Send Each Row Once, by Key (optional)">
+        <TextInput value={key} onChange={(v) => onChange(nodeId, { idempotency_key: v })} placeholder="{order_id}" />
+        <p className="text-[11px] text-slate-500 mt-1">
+          Column names in braces that identify a row. A row this step already sent is left out of later runs,
+          retries and backfills. Empty: every run sends every row.
+        </p>
       </Field>
-      <Field label="Write Mode">
-        <Select value={params.write_mode || 'overwrite'} onChange={(v) => onChange(nodeId, { write_mode: v })} options={['overwrite', 'append']} />
-      </Field>
+      {key.trim() && (
+        <Field label="Remember Sent Rows (days)">
+          <TextInput value={String(params.idempotency_ttl_days ?? 30)}
+            onChange={(v) => onChange(nodeId, { idempotency_ttl_days: parseInt(v) || 30 })} placeholder="30" />
+        </Field>
+      )}
     </>
   );
 }
@@ -8417,6 +8478,7 @@ function KafkaSinkConfig({ params, nodeId, onChange }: ConfigProps) {
         <p className="text-[11px] text-slate-500 mt-1">Messages sent before the step waits for Kafka to confirm them.</p>
       </Field>
       <p className="text-[11px] text-slate-500">Each row is sent as one message.</p>
+      <SendOnceFields params={params} nodeId={nodeId} onChange={onChange} />
     </>
   );
 }
@@ -8577,6 +8639,7 @@ function StreamStepConfig({ system, isSink, params, nodeId, onChange }: ConfigPr
               <Toggle value={!!params.retain} onChange={(v) => onChange(nodeId, { retain: v })} label="Retain: the broker keeps the last message for new subscribers" />
             </>
           )}
+          <SendOnceFields params={params} nodeId={nodeId} onChange={onChange} />
         </>
       ) : (
         <>
@@ -8705,9 +8768,11 @@ function ApiSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) 
       </Field>
       {/* P2-A: inline auth replaced with <AuthSection> primitive. */}
       <AuthSection params={params} onChange={(patch) => onChange(nodeId, patch)} />
-      <Field label="Batch Size (rows per request)">
-        <TextInput value={String(params.batch_size ?? 100)} onChange={(v) => onChange(nodeId, { batch_size: parseInt(v) || 100 })} placeholder="100" />
-      </Field>
+      {params.batch_mode !== 'per_record' && (
+        <Field label="Batch Size (rows per request)">
+          <TextInput value={params.batch_size ? String(params.batch_size) : ''} onChange={(v) => onChange(nodeId, { batch_size: Math.max(0, parseInt(v) || 0) })} placeholder="All rows in one request" />
+        </Field>
+      )}
       {/* P0-4: per-node Retry Count + On Error removed — use the
           Universal Settings tab for retries + error handling. */}
       <Field label="Timeout (seconds)">
@@ -8716,6 +8781,7 @@ function ApiSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) 
       <div className="text-xs text-slate-500 -mt-1">
         Retry uses exponential backoff on 429/5xx. Honors Retry-After header.
       </div>
+      <SendOnceFields params={params} nodeId={nodeId} onChange={onChange} />
     </>
   );
 }
@@ -8731,8 +8797,9 @@ function WebhookSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigPro
           requireCapability="write"
         />
       </Field>
-      <Field label="Webhook URL *">
-        <TextInput value={params.url || ''} onChange={(v) => onChange(nodeId, { url: v })} placeholder="https://hooks.slack.com/services/..." />
+      <Field label="Webhook URL">
+        <TextInput value={params.url || params.webhook_url || ''} onChange={(v) => onChange(nodeId, { url: v, webhook_url: '' })} placeholder="https://hooks.slack.com/services/..." />
+        <p className="text-[11px] text-slate-500 mt-1">Empty: the address in the connection, if it has one, as a Slack connection does.</p>
       </Field>
       <Field label="Method">
         <Select value={params.method || 'POST'} onChange={(v) => onChange(nodeId, { method: v })} options={['POST', 'PUT']} />
@@ -8740,8 +8807,9 @@ function WebhookSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigPro
       <Field label="Content Type">
         <Select value={params.content_type || 'application/json'} onChange={(v) => onChange(nodeId, { content_type: v })} options={['application/json', 'application/x-www-form-urlencoded', 'text/plain']} />
       </Field>
-      <Field label="Secret / Signing Key (optional)">
+      <Field label="Signing Key (optional)">
         <SecretInput value={params.secret || ''} onChange={(v) => onChange(nodeId, { secret: v })} placeholder="whsec_..." />
+        <p className="text-[11px] text-slate-500 mt-1">Signs each request in the Standard Webhooks format. Use the key the receiver gives you.</p>
       </Field>
       <Field label="Headers">
         {/* P2-D-2: JSON textarea replaced with KeyValueRepeater (P0-1: secret also masked) */}
@@ -8755,17 +8823,24 @@ function WebhookSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigPro
       </Field>
       <Field label="Payload Template (optional)">
         <TextArea value={params.payload_template || ''} onChange={(v) => onChange(nodeId, { payload_template: v })}
-          placeholder='{"text": "Pipeline complete: {{row_count}} rows processed"}'
+          placeholder='{"text": "Pipeline complete: {row_count} rows processed"}'
           rows={3}
         />
+        <p className="text-[11px] text-slate-500 mt-1">
+          {'{row_count} and {data} (the rows as JSON) are filled in. Empty: the rows. For a form, write name=value&name=value.'}
+        </p>
       </Field>
       {/* P0-4: per-node Retry Count removed — use Universal Settings tab. */}
+      <SendOnceFields params={params} nodeId={nodeId} onChange={onChange} />
     </>
   );
 }
 
 function EmailSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
   const hasConn = !!params.connection_id;
+  // Pipelines written by hand, and older ones, use the second name. The step
+  // reads both, the first one first (_email_setting in nodes/sinks.py).
+  const attachment = params.attachment_format ?? params.attach_format ?? 'csv';
   return (
     <>
       <Field label="Connection">
@@ -8776,53 +8851,30 @@ function EmailSinkConfig({ params, nodeId, onChange, columns = [] }: ConfigProps
           requireCapability="write"
         />
       </Field>
-      {hasConn && (
-        // P0-3 (2026-05-18): connection takes precedence — hide inline
-        // SMTP/auth fields so the user doesn't fill in conflicting
-        // credentials. Username/password/from come from the saved
-        // connection record; if the user needs to override, they edit
-        // the connection in Connections page.
-        <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
-          Using credentials from this connection. Inline SMTP fields are
-          hidden. Edit the connection in <strong>Connections</strong> to change
-          host / port / credentials.
-        </div>
-      )}
-      {!hasConn && <>
-      <Field label="SMTP Host *">
-        <TextInput value={params.smtp_host || ''} onChange={(v) => onChange(nodeId, { smtp_host: v })} placeholder="smtp.gmail.com" />
-      </Field>
-      <Field label="SMTP Port">
-        <TextInput value={String(params.smtp_port ?? 587)} onChange={(v) => onChange(nodeId, { smtp_port: parseInt(v) || 587 })} placeholder="587" />
-      </Field>
-      <Field label="Username *">
-        <TextInput value={params.username || ''} onChange={(v) => onChange(nodeId, { username: v })} placeholder="sender@example.com" />
-      </Field>
-      <Field label="Password *">
-        <SecretInput value={params.password || ''} onChange={(v) => onChange(nodeId, { password: v })} placeholder="••••••••" />
-      </Field>
-      <Field label="From Address *">
-        <TextInput value={params.from_address || ''} onChange={(v) => onChange(nodeId, { from_address: v })} placeholder="pipeline@company.com" />
-      </Field>
-      </>}
+      <div className="text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-md px-3 py-2">
+        {hasConn
+          ? 'The mail server, sign-in, STARTTLS and sender come from this connection. Change them in Connections.'
+          : 'Choose a saved SMTP or SendGrid connection. It gives the mail server, the sign-in and the sender. The step cannot run without one.'}
+      </div>
       <Field label="To Addresses * (comma-separated)">
         <TextInput value={params.to_addresses || ''} onChange={(v) => onChange(nodeId, { to_addresses: v })} placeholder="team@company.com, lead@company.com" />
       </Field>
       <Field label="Subject">
-        <TextInput value={params.subject || ''} onChange={(v) => onChange(nodeId, { subject: v })} placeholder="Pipeline Results - {{date}}" />
+        <TextInput value={params.subject || ''} onChange={(v) => onChange(nodeId, { subject: v })} placeholder="Pipeline Results - {date}" />
       </Field>
       <Field label="Body Template">
-        <TextArea value={params.body || ''} onChange={(v) => onChange(nodeId, { body: v })}
-          placeholder="Pipeline completed. {{row_count}} rows processed."
+        <TextArea value={params.body ?? params.body_text ?? ''} onChange={(v) => onChange(nodeId, { body: v })}
+          placeholder="Pipeline completed. {row_count} rows processed."
           rows={3}
         />
+        <p className="text-[11px] text-slate-500 mt-1">
+          {'{row_count} and {date} are filled in, here and in the subject. Empty: a summary of the rows.'}
+        </p>
       </Field>
       <Field label="Attachment Format">
-        <Select value={params.attachment_format || 'csv'} onChange={(v) => onChange(nodeId, { attachment_format: v })} options={['csv', 'json', 'xlsx', 'none']} />
+        <Select value={attachment || 'csv'} onChange={(v) => onChange(nodeId, { attachment_format: v })} options={['csv', 'json', 'xlsx', 'parquet', 'none']} />
       </Field>
-      <Field label="Use TLS">
-        <Toggle value={params.use_tls !== false} onChange={(v) => onChange(nodeId, { use_tls: v })} label="Enable TLS/STARTTLS" />
-      </Field>
+      <SendOnceFields params={params} nodeId={nodeId} onChange={onChange} />
     </>
   );
 }
@@ -9065,6 +9117,15 @@ export function WarehouseSinkConfig({ params, nodeId, onChange, columns = [], so
           </Field>
         );
       })()}
+      {!modeUnavailable && mode === 'merge' && connType !== 'bigquery' && (
+        <Field label="Tombstone Column (optional)">
+          <TextInput value={params.tombstone_column || ''} onChange={(v) => onChange(nodeId, { tombstone_column: v })} placeholder="is_deleted" />
+          <p className="text-[11px] text-slate-500 mt-1">
+            A column that marks deleted rows, such as is_deleted or deleted_at. A row is deleted from the
+            destination when it is true, not 0, or filled in.
+          </p>
+        </Field>
+      )}
       <Field label="Batch Size">
         <TextInput value={String(params.batch_size ?? 10000)} onChange={(v) => onChange(nodeId, { batch_size: parseInt(v) || 10000 })} placeholder="10000" />
       </Field>
@@ -11538,7 +11599,7 @@ function DeleteDataConfig({ params, nodeId, onChange }: ConfigProps) {
    always profiles the upstream). The old hand-built Dataset/Field-list form
    was removed 2026-06-16: it exposed fields the executor ignored. */
 
-function SendEmailConfig({ params, nodeId, onChange }: ConfigProps) {
+export function SendEmailConfig({ params, nodeId, onChange }: ConfigProps) {
   return (
     <>
       <Field label="Connection">
@@ -11579,7 +11640,7 @@ function SendEmailConfig({ params, nodeId, onChange }: ConfigProps) {
         <TextInput value={params.bcc || ''} onChange={(v) => onChange(nodeId, { bcc: v })} placeholder="audit@example.com" />
       </Field>
       <Field label="Subject *">
-        <TextInput value={params.subject || ''} onChange={(v) => onChange(nodeId, { subject: v })} placeholder="Pipeline {{pipeline_name}} completed" />
+        <TextInput value={params.subject || ''} onChange={(v) => onChange(nodeId, { subject: v })} placeholder="Order {order_id} is ready" />
       </Field>
       <Field label="Body Type">
         <Select value={params.body_type || 'plain'} onChange={(v) => onChange(nodeId, { body_type: v })}
@@ -11589,9 +11650,12 @@ function SendEmailConfig({ params, nodeId, onChange }: ConfigProps) {
         <TextArea
           value={params.body || ''}
           onChange={(v) => onChange(nodeId, { body: v })}
-          placeholder={params.body_type === 'html' ? '<h1>Report</h1>\n<p>Rows: {{row_count}}</p>' : 'Pipeline completed.\n\nRows: {{row_count}}\nDuration: {{duration}}'}
+          placeholder={params.body_type === 'html' ? '<h1>Order {order_id}</h1>\n<p>Customer: {customer}</p>' : 'Order {order_id} is ready.\nCustomer: {customer}'}
           rows={6}
         />
+        <p className="text-[11px] text-slate-500 mt-1">
+          {'A column name in braces, such as {order_id}, is filled in here and in the subject: from the first row, or from each row in Per-Row Mode.'}
+        </p>
       </Field>
       <Field label="Per-Row Mode">
         <Toggle value={!!params.per_row} onChange={(v) => onChange(nodeId, { per_row: v })}
@@ -11964,6 +12028,9 @@ const STORAGE_CONN_TYPES = new Set([
 // file mode requiring a connection.
 const FILE_LOCAL_CONNECTORS = new Set(['csv', 'json', 'parquet', 'excel', 'xml', 'file']);
 
+// These forms have a File Format of their own, under the name their step reads.
+const OWN_FORMAT_FIELD = new Set(['s3', 'ftp', 'sftp']);
+
 const FILE_FORMAT_OPTIONS = [
   { value: 'csv', label: 'CSV / Delimited' },
   { value: 'json', label: 'JSON' },
@@ -12093,7 +12160,7 @@ function FileReadAsChoice({ params, nodeId, onChange, isSink }: {
   );
 }
 
-function GenericSourceConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
+export function GenericSourceConfig({ params, nodeId, onChange, columns = [] }: ConfigProps) {
   const [connections, setConnections] = useState<any[]>([]);
   useEffect(() => { api.listConnections().then(setConnections).catch(() => {}); }, []);
 
@@ -12122,9 +12189,8 @@ function GenericSourceConfig({ params, nodeId, onChange, columns = [] }: ConfigP
         </Field>
       )}
 
-      {/* File format for storage connections. FTP has its own, which writes the
-          key its node reads. */}
-      {params.connection_id && isStorage && connectorType !== 'ftp' && connectorType !== 'file' && (
+      {/* File format for storage connections whose form has none of its own. */}
+      {params.connection_id && isStorage && !OWN_FORMAT_FIELD.has(connectorType) && connectorType !== 'file' && (
         <Field label="File Format *">
           <Select
             value={params.file_format || 'csv'}
@@ -12153,7 +12219,7 @@ function GenericSourceConfig({ params, nodeId, onChange, columns = [] }: ConfigP
       {connectorType === 'sharepoint' && <SharePointConfig params={params} nodeId={nodeId} onChange={onChange} isSink={false} />}
       {connectorType === 'onedrive' && <OneDriveConfig params={params} nodeId={nodeId} onChange={onChange} isSink={false} />}
       {connectorType === 'kafka' && <KafkaSourceConfig params={params} nodeId={nodeId} onChange={onChange} />}
-      {connectorType === 'ftp' && <FtpSourceConfig params={params} nodeId={nodeId} onChange={onChange} />}
+      {(connectorType === 'ftp' || connectorType === 'sftp') && <FtpSourceConfig params={params} nodeId={nodeId} onChange={onChange} />}
       {connectorType === 'gsheet' && <GSheetSourceConfig params={params} nodeId={nodeId} onChange={onChange} />}
       {connectorType === 'delta' && <DeltaSourceConfig params={params} nodeId={nodeId} onChange={onChange} />}
       {connectorType === 'file' && <FileNodeConfig params={params} nodeId={nodeId} onChange={onChange} isSink={false} />}
@@ -12205,9 +12271,8 @@ export function GenericDestinationConfig({ params, nodeId, onChange, columns = [
 
       <FileReadAsChoice params={params} nodeId={nodeId} onChange={onChange} isSink />
 
-      {/* File format for storage connections. FTP has its own, which writes the
-          key its node reads. */}
-      {params.connection_id && isStorage && connectorType !== 'ftp' && connectorType !== 'file' && (
+      {/* File format for storage connections whose form has none of its own. */}
+      {params.connection_id && isStorage && !OWN_FORMAT_FIELD.has(connectorType) && connectorType !== 'file' && (
         <Field label="File Format *">
           <Select
             value={params.file_format || 'csv'}
@@ -12225,14 +12290,14 @@ export function GenericDestinationConfig({ params, nodeId, onChange, columns = [
       {connectorType === 'csv' && <CsvSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {/* A saved FTP / SFTP connection could be picked here, but there was no
           field for where the file goes, so an upload couldn't be set up at all. */}
-      {connectorType === 'ftp' && <FtpSourceConfig params={params} nodeId={nodeId} onChange={onChange} isSink />}
+      {(connectorType === 'ftp' || connectorType === 'sftp') && <FtpSourceConfig params={params} nodeId={nodeId} onChange={onChange} isSink />}
       {connectorType === 'json' && <JsonSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'excel' && <ExcelSinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
       {connectorType === 'database' && <DbSinkConfig
         // A pipeline the assistant built has no saved connection type; the write modes depend on it.
         params={{ ...params, _connection_type: connType || connections.find((c) => c.id === params.connection_id)?.type }}
         nodeId={nodeId} onChange={onChange} columns={columns} sourceTypes={sourceTypes} mappingOnly={mappingOnly} hideConnection />}
-      {connectorType === 's3' && <S3SinkConfig params={params} nodeId={nodeId} onChange={onChange} columns={columns} />}
+      {connectorType === 's3' && <S3SinkConfig params={params} nodeId={nodeId} onChange={onChange} />}
       {connectorType === 'azure_blob' && <AzureBlobConfig params={params} nodeId={nodeId} onChange={onChange} isSink={true} />}
       {connectorType === 'gcs' && <GcsConfig params={params} nodeId={nodeId} onChange={onChange} isSink={true} />}
       {connectorType === 'sharepoint' && <SharePointConfig params={params} nodeId={nodeId} onChange={onChange} isSink={true} />}

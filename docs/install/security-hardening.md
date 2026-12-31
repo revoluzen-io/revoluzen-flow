@@ -1,27 +1,8 @@
-# Revoluzen Flow — security hardening (local-first defaults)
+# Protection on your own computer
 
-Revoluzen Flow is a single-user, local-first tool. As of 2026-06-02 it
-defaults to a hardened local-only mode that closes the LAN-exposure
-class of attack. This page documents what changed, why, and how to
-override the defaults when you genuinely need to.
-
-## TL;DR
-
-| | Before 2026-06-02 | After |
-|---|---|---|
-| Backend bind host | `0.0.0.0` (LAN-visible) | **`127.0.0.1`** (loopback only) |
-| Cross-origin requests | Open to any origin with valid CORS preflight | Refused unless Origin/Referer is loopback |
-| Dev-mode auth bypass | Works from any IP | Refused unless caller is loopback |
-| UI awareness of bind state | None | Warning banner if non-loopback |
-| `/api/health/bind-info` | Did not exist | Returns current bind state for the UI |
-
-If your workflow is "open browser, type `http://localhost:8001`, build
-a pipeline on your laptop" — **nothing changes**. The defaults match
-that intent.
-
-If your workflow is "deploy to a Linux VM, multiple people hit the
-same instance from the LAN" — **you now have to opt in explicitly**.
-That's intentional: most users were getting LAN exposure by accident.
+By default, only the computer that runs Flow can open it. Other computers on your network
+cannot. This page explains that protection, how to change it, and how to run Flow without
+internet.
 
 ## How to opt into LAN binding
 
@@ -59,10 +40,10 @@ your local network." That banner is dismissible per session — there's
 no way to disable it permanently. Visible-by-default exposure is the
 whole point.
 
-## Security mode: `local` vs `server` (2026-07)
+## Security mode: `local` or `server`
 
-The 2026-06 loopback default (above) stops *accidental* LAN exposure.
-The 2026-07 `REVOLUZEN_FLOW_SECURITY_MODE` switch governs what the API does
+The default stops you from opening Flow to a network by accident.
+`REVOLUZEN_FLOW_SECURITY_MODE` decides what the API does
 once it *is* reachable — most importantly, whether an unauthenticated
 caller is allowed at all.
 
@@ -187,10 +168,8 @@ Three legitimate scenarios:
    new sign-ups once its account exists. A shared team server is
    scenario 3.
 
-3. **Revoluzen Flow Enterprise server install** — Plus is designed for the
-   browser/server model. Set `REVOLUZEN_FLOW_BIND_HOST=0.0.0.0` (or run
-   behind a reverse proxy that terminates TLS) and let the Plus
-   license + RBAC enforce who can do what.
+3. **A server for a team** — this needs
+   [Enterprise](../editions.md), which has accounts and roles.
 
 For scenarios #2 and #3, also consider:
 - Putting Revoluzen Flow behind a TLS-terminating reverse proxy (nginx, Caddy)
@@ -205,7 +184,7 @@ For scenarios #2 and #3, also consider:
 curl http://127.0.0.1:8001/api/health/bind-info
 ```
 
-Expected response in default OSS mode:
+What you should see:
 
 ```json
 {
@@ -229,7 +208,7 @@ container's own networking is the boundary:
 - `.github/workflows/e2e-playwright.yml` (CI)
 
 If you're shipping a Docker image, nothing to do. The hardening
-defaults apply only to the OSS local-launcher path (`start.bat`,
+defaults apply only to the start scripts (`start.bat`,
 `start.ps1`, `revoluzen serve` without `--host`, direct `python -m
 revoluzen_flow.main` without `REVOLUZEN_FLOW_BIND_HOST`).
 
@@ -316,19 +295,3 @@ machine with internet access, then copy the results across:
   `python -c "import duckdb; c = duckdb.connect(); [c.install_extension(e) for e in ('httpfs', 'azure', 'spatial')]"`
   on a connected machine with the same DuckDB version and platform, and
   copy `~/.duckdb/extensions` to the server.
-
-## What's coming next — desktop packaging
-
-The 1.0 hardening above closes the LAN-exposure risk, but the
-"open browser, type localhost" UX is still developer-shaped, not
-end-user-shaped. A native desktop experience is on the OSS 1.1
-roadmap — see [`docs/roadmap/oss-1-1.md`](../roadmap/oss-1-1.md)
-for the two candidate paths under evaluation (Tauri shell + Python
-sidecar, vs. a lighter pip-install + auto-launched browser pattern
-like Jupyter / Streamlit).
-
-The desktop path is **deliberately deferred until after 1.0 launch**
-so we can let real OSS usage tell us whether browser-UX friction is
-the actual adoption blocker. If it is, the desktop work gets
-prioritized in 1.1; if it isn't, the engineering budget goes to the
-correctness items higher up on the roadmap.

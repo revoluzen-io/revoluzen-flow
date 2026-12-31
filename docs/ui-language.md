@@ -1,5 +1,8 @@
 # UI Language Style Guide
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 The locked glossary for **user-visible** strings in Revoluzen Flow. Locked here so it doesn't regress over time.
 
 > **Related:** [abstraction-boundary.md](abstraction-boundary.md) — the execution-vs-user-architecture contract (hide physical execution, expose logical results + trust signals, defer advanced controls). The "two languages" idea below is the *wording* side of that same boundary.

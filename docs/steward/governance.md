@@ -1,7 +1,6 @@
-# Revoluzen Flow Steward — Governance detectors
+# Data rules
 
-Activates **three** of the four contract-only governance
-`FindingKind`s:
+Steward can check three rules about where data goes:
 
 - **`env_crossing`** — a single workflow uses connections tagged with
   multiple environments (dev credential referenced inside a prod-
@@ -9,7 +8,7 @@ Activates **three** of the four contract-only governance
 - **`unapproved_destination`** — a workflow writes to a sink connection
   not on the workspace's approved-destinations allowlist (when one is
   configured). P2.
-- **`pii_leak`** *(added 2026-06-08)* — schema-name-based heuristic.
+- **`pii_leak`** — schema-name-based heuristic.
   When a `POST /api/steward/schema-snapshot` lands with column names
   matching the curated PII catalog (`email`, `ssn`, `phone`, `address`,
   `dob`, `government_id`, `financial`, `health`, `credential_in_column`),
@@ -17,9 +16,6 @@ Activates **three** of the four contract-only governance
   (passwords, national IDs, financial, health); P2 for common PII
   (email/phone/address/dob/government_id). Rides the existing
   schema-snapshot path — no new instrumentation needed.
-
-The fourth governance kind (`credential_sprawl`) still needs a real
-credential catalog + scanning infrastructure — deferred.
 
 ## Configuration
 
@@ -87,7 +83,7 @@ finding on the same workflow keep firing.
 ## What does NOT happen
 
 - **Steward doesn't tag connections itself.** Admins tag connections
-  via the policy file (or via Plus's authoring UI when that ships).
+  in the policy file.
   Auto-tagging based on naming heuristics ("contains 'prod'") was
   considered and rejected — too many false negatives on real-world
   naming.
@@ -99,24 +95,9 @@ finding on the same workflow keep firing.
   proposed action suggests adding the unapproved connection to the
   policy or changing the pipeline — the user makes the call.
 
-## What Plus adds
-
-OSS gets the full detector + policy file + GET/PUT endpoints. Plus
-will add:
-
-- A **governance authoring UI** for tagging connections + managing
-  approved-destination allowlists without hand-editing JSON
-- **Two-gate approval** before a governance policy change activates
-- **Cross-workspace policy templates** so a centralised team can
-  publish a baseline policy that subordinate workspaces inherit
-- The **`pii_leak` + `credential_sprawl` detectors** with a
-  professionally-curated regex catalog
-
-Storage format stays identical between OSS and Plus.
-
 ## See also
 
-- [`overview.md`](overview.md) — the 7-level Steward contract
+- [`overview.md`](overview.md)
 - [`custom-rules.md`](custom-rules.md) — layer additional governance
   rules via YAML (e.g. "PII columns must not flow to S3")
 - [`quality-checks.md`](quality-checks.md) — companion data-level detector

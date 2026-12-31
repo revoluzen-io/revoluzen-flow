@@ -1,14 +1,10 @@
-# Security & Diagnostics
+# Security and diagnostics page
 
-Open Settings > Security & Diagnostics. Legacy #trust and #cert-matrix links
-resolve to this Settings section. The Insights navigation no longer lists Trust.
+Open **Settings → Security & Diagnostics** to see which protections are on. The page shows
+what Flow could check on this server. It never shows passwords or private addresses.
 
-The signed-in view reads /api/trust/diagnostics. Provider resolution uses the
-current account and workspace and excludes credentials and private endpoints.
-The legacy public /api/trust/posture endpoint remains available; version 2.0
-distinguishes unknown values from false and replaces hardcoded OK controls.
+## What each status means
 
-Status meanings:
 - Verified: the stated, limited check completed, with its check timestamp.
 - Configured: configuration was found; enforcement or connectivity was not tested.
 - Not checked: no supporting measurement is available.

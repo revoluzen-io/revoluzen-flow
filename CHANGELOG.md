@@ -10,6 +10,69 @@ follows the compatibility rules documented there.
 
 ## [Unreleased]
 
+**Before you upgrade,** open the S3 steps in your pipelines. Some settings that had no effect work now:
+
+- Keys and an endpoint typed in a step with no saved connection are used. Correct or clear old values.
+- "Read folder" reads every matching file. Make sure that the step names a folder.
+- A step saved with "List objects", or with a file format the step does not have, stops with an error that says what to choose.
+
+**If you use SQL Server with encryption on,** test each connection. Flow now checks the server's certificate, unless Trust Server Certificate is on. With Microsoft's driver 18 it accepted every certificate, whatever the setting said. A server with a certificate of its own, as a new SQL Server has, is refused until you install that certificate or turn on Trust Server Certificate.
+
+**If a Warehouse destination that merges has a Tombstone Column saved,** check it. The setting had no effect. Now it deletes the marked rows from your table.
+
+**If you use Email, API or Webhook destinations,** open them and check the settings. Some had no effect and work now. Clear old values you do not want:
+
+- Email: the message and the attachment format. STARTTLS is now on or off as the saved connection says, not as the step says.
+- API: the sign-in and Batch Size of the step. The step's sign-in is used in place of the connection's. A connection saved with Authentication "None" no longer sends an old token. A step whose URL is on a different site from its connection stops when the connection has a sign-in, as in HTTP Request, so the sign-in is not sent there.
+- Webhook: Content Type, Signing Key and Payload Template. A Signing Key that is not a base64 key stops the run.
+
+**If you use reports on the page of a connection,** run them again and do not trust earlier results. If the database could not be reached or the query was wrong, a report could show an answer that did not come from your database. A report parameter now stands for a value only, not for a table or column name.
+
+### Added
+
+- Send Each Row Once, by Key, in the Email, API, Webhook, Kafka and other stream and queue destinations. Later runs, retries and backfills leave out the rows this step already sent. A run that stops right after a send can still repeat some rows. See `docs/idempotency.md`.
+- Tombstone Column in the Warehouse destination, for merge. Rows that the source marks as deleted are deleted from the destination. Tested on PostgreSQL and SQL Server; not yet on a real Snowflake or Redshift. Not available for BigQuery.
+- A plugin can add a new step to the canvas. See `docs/extend/build-a-node.md`.
+- The S3 Source reads a folder: every file that matches File Pattern becomes one table, with columns matched by name. Folders inside the folder are not read. This choice was in the form, but the step read one file only.
+- The S3 Source reads Avro, ORC, Excel and XML files, and the S3 Destination writes Excel and XML. The form offered these formats, but the step read them as CSV and wrote Parquet.
+
+### Fixed
+
+- The Email destination uses the message and attachment format chosen in its form. They were saved under names the step did not read, so each email had the standard text and a CSV file. Excel and "none" work now, Parquet is in the list, and `{row_count}` and `{date}` are filled in in the subject and the message. The form suggested `{{row_count}}`, which stops a run. Pipelines with the older names work as before.
+- The API destination uses the Auth Type and Batch Size of its form. With no Batch Size, all rows go in one request, as before. The form showed 100.
+- The API destination signs in the way its saved connection says: API key in a header or in the address, Basic, OAuth 2.0 client credentials or a custom header. It sent every key as a Bearer token and left the others out. It also follows Custom Headers and Verify SSL, and adds a URL such as `/orders` to the connection's address.
+- The Webhook destination uses its Content Type, Signing Key and Payload Template. `{row_count}` and `{data}` are filled in in the template. The form suggested `{{row_count}}`, which stops a run. Requests are signed in the Standard Webhooks format. With no URL, the address of a Slack connection is used.
+- An error of the Webhook destination names only the host, because the rest of the address is often the secret. An error of the API destination leaves out the query string. A key with a line break in it, or an address with a space, no longer puts the key or the address in the error.
+- The Email destination and the Test button of an SMTP connection follow Use STARTTLS, and the Email destination can use port 465.
+- Email destinations and Send Email steps can use a SendGrid connection, through SendGrid's mail server. Not yet tested with a real SendGrid account.
+- The Send Email step suggested `{{pipeline_name}}`, `{{row_count}}` and `{{duration}}`, which stop a run. It now suggests column names, such as `{order_id}`, which it fills in.
+- The Email destination no longer asks for a mail server in the step. A pipeline without a saved connection was refused anyway.
+- `idempotency_key` and `tombstone_column` were in the code but did nothing.
+- SQL Server connections accepted any certificate with Microsoft's driver 18, even with Trust Server Certificate off. Some steps also ignored the driver, encryption and Windows sign-in settings of the connection. All of them use the settings now, and a refused certificate says what to do.
+- A plugin with a new step type could not be used in a pipeline, and the list of steps on the canvas failed while it was installed. A plugin that cannot load now shows why.
+- A report on the page of a connection could run its query in the server's own DuckDB when the database could not be reached or the query was wrong. DuckDB can read files on the server, so a person who may change connections could read them. That way is gone, and the report shows why it failed.
+- A report on a type of connection that has no reports could show made-up rows as if they were real. It now says that this type has no reports.
+- The parameters of a report are sent to the database as separate values, so a quote in a value cannot change the query. Before, `'{{name}}'` with quotes around it was open to this. Numbers, dates and true/false values are checked.
+- A report on a SQLite connection cannot open Flow's own database, and an error never repeats a password.
+- The Connections page shows why a report failed. It showed nothing.
+- Reports on SQL Server use the driver, encryption, certificate and Windows sign-in settings of the connection.
+- With a DuckDB version before 2.0, two runs that both needed more than their memory limit at the same time could overwrite each other's temporary data. The server process could end, or a value could be wrong without an error. Every run, every item of a For Each, and every preview and check now has a folder of its own. It is removed at the end, also after a failure or Stop. DuckDB 2.0.0 did not have this fault in our tests.
+- Temporary folders left by a server that was killed are removed when a server on the same computer runs a pipeline again. Files that an earlier version left directly in `duckdb_spill`, or in a `.tmp` folder where the server starts, can be deleted while the server is stopped.
+- With the SQL sandbox on, a pipeline can no longer read the temporary data of another run.
+- `.env.example` named a setting for the temporary folder that does not exist. The right name is `REVOLUZEN_FLOW_DUCKDB_TEMP_DIR`.
+- S3 steps without a saved connection use the access key, secret key and endpoint typed in the form. They were saved under names the step did not read. Pipelines with the older names work as before.
+- The S3 Source read JSON Lines files as CSV, and tab-separated files with commas unless the name ended in `.tsv`.
+- S3 steps with a saved connection showed two File Format fields. There is one now, with only the formats the step has.
+- An SFTP connection with no protocol saved is read, written and tested over SFTP, not FTP.
+- The form of an FTP / SFTP Source showed CSV when no format was saved, but the step goes by the file name. It says so now.
+- S3 and FTP / SFTP destinations replace their file on each run, so they no longer stop a backfill or show "Re-runs duplicate".
+
+### Removed
+
+- `on_error` in the settings listed for the API destination. The step never read it. To go on after a failed step, use On Error in the Settings tab.
+- "List objects" in the S3 Source, which never listed files.
+- Write Mode "append" in the S3 Destination, which never added rows. A step saved with it still replaces the file, and now says so in the form and in the server log.
+
 ## [1.1.0] — 2026-12-28
 
 Runs no longer lose or repeat rows without saying so, Flow Assistant can change

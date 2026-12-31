@@ -344,6 +344,15 @@ const HOW_TO_GUIDES = [
         ],
       },
       {
+        title: 'Read or Write Files in S3 or MinIO',
+        steps: [
+          '**Read one file**: drag a **Source** node, pick the S3 or MinIO connection, and give the file\'s **Key**, for example `data/orders.csv`.',
+          '**Read all files in a folder**: choose it in **Operation** and give the **Folder**, or `/` for the top of the bucket. **File Pattern**, such as `orders_*.csv`, says which files to read. They become one table, with columns matched by name. Folders inside the folder are not read, and a sample run reads only the first files.',
+          '**Write**: drag a **Destination** node, pick the connection, and give the **Key / Path** and the **File Format**. Each run replaces the file at that path. S3 cannot add rows to a file; use a date in the name to keep each day, for example `out/orders_${utcnow:%Y-%m-%d}.csv`.',
+          'The connection\'s bucket is used. The step\'s **Bucket** counts only when the connection has none.',
+        ],
+      },
+      {
         title: 'Read or Write Files over FTP / SFTP',
         steps: [
           '**Read**: drag a **Source** node. **Write**: drag a **Destination** node. In either one, pick a saved FTP or SFTP connection, so the host and password never live in the pipeline.',

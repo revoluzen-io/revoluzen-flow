@@ -1,5 +1,8 @@
 # Revoluzen Flow 1.1 — roadmap notes
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 This document captures work intentionally **deferred from 1.0** to a
 future 1.1 release. Items here are not commitments — they're the
 prioritized post-launch backlog, ordered by user-visible impact.

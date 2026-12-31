@@ -80,3 +80,12 @@ describe('a configured sink still warns', () => {
     expect(classifyIdempotency('csv_sink', {})?.cls).toBe('replace');
   });
 });
+
+describe('a destination that sends messages', () => {
+  it.each(['email_sink', 'api_sink', 'kafka_sink'])('%s says when it leaves out sent rows', (type) => {
+    const plain = classifyIdempotency(type, {});
+    expect(plain?.cls).toBe('external');
+    expect(classifyIdempotency(type, { idempotency_key: ' ' })).toEqual(plain);
+    expect(classifyIdempotency(type, { idempotency_key: '{order_id}' })?.label).toBe('Leaves out sent rows');
+  });
+});

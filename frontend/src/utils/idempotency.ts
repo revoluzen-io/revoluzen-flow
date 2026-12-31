@@ -103,6 +103,17 @@ const EXTERNAL: IdempotencyInfo = {
   tone: 'red',
 };
 
+// With "Send each row once" (idempotency_key) a later run leaves out what was sent.
+const EXTERNAL_ONCE: IdempotencyInfo = {
+  cls: 'external',
+  label: 'Leaves out sent rows',
+  detail:
+    'Each run sends messages, but a row whose key this step already sent ' +
+    'is left out. A run that stops right after a send can still repeat ' +
+    'those rows.',
+  tone: 'amber',
+};
+
 
 // ─── Classifier ─────────────────────────────────────────────────
 
@@ -154,6 +165,12 @@ export function classifyIdempotency(
   // Mode-driven sinks: behaviour depends on params.mode.
   const mode = String(params?.mode || params?.write_mode || '').toLowerCase();
 
+  // S3 and FTP / SFTP upload one file and replace the one that was there,
+  // whatever mode was saved.
+  const connector = String(params?.connector_type || '').toLowerCase();
+  if (stepType === 's3_sink' || stepType === 'ftp_sink'
+    || (stepType === 'destination' && ['s3', 'ftp', 'sftp'].includes(connector))) return REPLACE;
+
   switch (stepType) {
     case 'local_table_sink':
     case 'parquet_sink':
@@ -197,7 +214,6 @@ export function classifyIdempotency(
     case 'json_sink':
     case 'excel_sink':
     case 'file_sink':
-    case 's3_sink':
     case 'adls_gen2_sink':
     case 'azure_blob_sink':
     case 'gcs_sink':
@@ -219,7 +235,7 @@ export function classifyIdempotency(
     case 'api_sink':
     case 'kafka_sink':
     case 'webhook_sink':
-      return EXTERNAL;
+      return String(params?.idempotency_key || '').trim() ? EXTERNAL_ONCE : EXTERNAL;
 
     // Generic placeholders that route via config — treat as
     // mode-driven; default to append (safest pessimistic call).

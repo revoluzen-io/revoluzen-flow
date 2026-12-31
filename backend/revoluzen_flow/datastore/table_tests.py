@@ -87,7 +87,6 @@ def run_tests_for_table(store: Any, table: Any, *, workspace_id: str, data_dir: 
     """Run every test configured on ``table``. Returns
     ``{ran_at, table_id, passed, failed, results}``; each result is
     ``{test_type, columns, ok, violations, severity, message?, ...}``."""
-    import duckdb
 
     from revoluzen_flow.datastore.paths import safe_join_under
 
@@ -102,7 +101,8 @@ def run_tests_for_table(store: Any, table: Any, *, workspace_id: str, data_dir: 
     glob = os.path.join(abs_dir, "*.parquet").replace("'", "''")
     source = f"read_parquet('{glob}')"
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     results: list[dict[str, Any]] = []
     passed = failed = 0
     try:

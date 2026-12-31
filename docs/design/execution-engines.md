@@ -1,5 +1,8 @@
 # Execution engines — the OSS / Enterprise split
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Status:** protocol implemented 2026-10-29 (`backend/revoluzen_flow/engine/engines.py`).
 Beam and Spark engines designed, not built.
 

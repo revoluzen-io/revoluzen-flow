@@ -1,5 +1,8 @@
 # DESIGN — Data Wrangler Node (Stepwise Visible Transform)
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 **Status:** v1 design — locked 2026-05-17
 **Scope owner:** Revoluzen Flow
 **Effort:** ~10 dev-days (backend ~3, frontend ~5, tests + polish ~2)

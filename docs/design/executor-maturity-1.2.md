@@ -1,5 +1,8 @@
 # Executor maturity — 1.2 design
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 ## What the reviewer asked for
 
 > "Mature tools have: durable run state, retries, cancellation,

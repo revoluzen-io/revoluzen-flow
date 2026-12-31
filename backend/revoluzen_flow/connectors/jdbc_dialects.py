@@ -157,13 +157,8 @@ register_dialect(DialectInfo(
 
 def _mssql_reader(cfg, query, table, limit):
     pyodbc = _import_or_raise("pyodbc", "pyodbc")
-    driver = cfg.get("driver", "ODBC Driver 18 for SQL Server")
-    conn_str = (
-        f"DRIVER={{{driver}}};SERVER={cfg['host']},{cfg.get('port', 1433)};"
-        f"DATABASE={cfg['database']};UID={cfg['user']};PWD={cfg['password']};"
-        f"TrustServerCertificate=yes;"
-    )
-    conn = pyodbc.connect(conn_str)
+    from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
+    conn = pyodbc.connect(build_mssql_odbc_conn_str(cfg, pyodbc))
     # Decode SQL Server extended types (DATETIMEOFFSET / TIME) that pyodbc
     # can't handle natively — otherwise fetch aborts with "ODBC SQL type
     # -155 is not yet supported".

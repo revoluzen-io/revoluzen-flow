@@ -1,5 +1,8 @@
 # Revoluzen Flow — Design Documentation
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 Engineering reference covering architecture, low-level design,
 class diagrams, pseudo code, and end-to-end functional flows for
 both frontend and backend.

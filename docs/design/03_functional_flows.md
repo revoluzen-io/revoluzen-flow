@@ -1,5 +1,8 @@
 # Revoluzen Flow — Functional Flow Diagrams
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 End-to-end sequence diagrams for the five most-traveled flows. Each
 diagram has three lanes: **Browser** (React), **Backend**
 (FastAPI / Engine), **Stores** (SQLite + DuckDB + file system).

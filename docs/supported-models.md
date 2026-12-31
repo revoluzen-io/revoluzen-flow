@@ -1,107 +1,52 @@
-# Supported AI Models — Revoluzen Flow policy
+# Supported AI models
 
-**Version:** 1.1
-**Last reviewed:** 2026-05-19
-**Audience:** operators, security reviewers, compliance teams
+Flow Assistant works with a model on your own computer or with a cloud provider. This
+page helps you choose. To connect a model, see [AI in Flow](ai.md).
 
-This document is the authoritative supported-models policy for Revoluzen Flow.
-The `/api/trust/supported-models` endpoint returns the same content as
-JSON — both are derived from the same source of truth.
+A model must be able to **use tools**, because that is how Flow Assistant reads your
+pipelines and drafts changes. Many small models cannot do this well. They answer with a
+greeting and do nothing.
 
-## Default posture
+## On your own computer
 
-Revoluzen Flow is a **local-first** system. The default AI provider is a model
-that runs on the operator's own host:
+Install [Ollama](https://ollama.com/download), then download a model:
 
-| Setting | Default value |
-| --- | --- |
-| Provider | Ollama (local) |
-| CPU model | `qwen2.5:7b` (4.7 GB on disk; ~6 GB RAM at Q4_K_M) — the 2026-05-19 tool-use floor |
-| Tool support | Yes |
-| Data leaves the host? | No |
-| Telemetry | Off (opt-in) |
+| Your computer | Model | Memory | Time for an answer |
+|---|---|---|---|
+| Laptop without a graphics card | `qwen2.5:7b` | 8 GB | 30 to 60 seconds |
+| Graphics card with 12 GB | `qwen2.5:14b` | 16 GB | 1 to 3 seconds |
+| Graphics server with 48 GB | `llama3.1:70b-q4` | 32 GB | Under 1 second |
 
-Operators using cloud LLM providers must explicitly opt in via
-**Insights → AI Provider**.
+The times are what we usually see. Yours can be different. `llama3.1:8b` and `phi-4`
+also work.
 
-## Hardware tiers
+Do not use `qwen2.5:1.5b` or `qwen2.5:3b`. They are too small to use tools reliably.
 
-The trust page surfaces a recommended model per hardware class. These are
-guidelines, not hard requirements — pick the largest model whose
-tool-call latency is acceptable for your workload.
+Other Ollama models can work too. After you connect one, Flow asks it five short
+questions and tells you which features it is not good enough for.
 
-| Tier | Hardware | Recommended model | Min RAM | Min VRAM | Typical tool-call latency |
-| --- | --- | --- | --- | --- | --- |
-| CPU laptop *(default)* | 8 GB+ RAM laptop | `qwen2.5:7b` | 8 GB | — | 30–60 s |
-| Workstation / consumer GPU | RTX 4060 Ti+ | `qwen2.5:14b` | 16 GB | 12 GB | 1–3 s |
-| GPU server | RTX 4090 / Ada / H100 | `llama3.1:70b-q4` | 32 GB | 48 GB | < 1 s |
+## In the cloud
 
-The 2026-05-19 floor revision raised the CPU-laptop recommendation from
-`qwen2.5:3b` to `qwen2.5:7b`. Three independent reviews converged that
-sub-7B local models advertise tool schemas but fail to drive the agent's
-tool-use loop reliably — they silently reply with greetings or empty
-text instead of calling tools. `qwen2.5:7b`, `llama3.1:8b`, and `phi-4`
-are equally-supported picks at the floor.
+You need your own API key. Your questions, and the details that Flow needs to answer
+them, are sent to the provider. See
+[What is sent](trust.md#what-is-sent-to-a-cloud-provider).
 
-Models outside this list still work — Revoluzen Flow delegates resolution to
-Ollama and supports anything the local Ollama daemon can serve. The
-tiers above are simply what we test and certify.
-
-## Cloud provider escape hatch
-
-Revoluzen Flow keeps cloud providers in code as an explicit opt-in escape
-hatch. They are **disabled by default**. Choosing one means the
-operator has reviewed the privacy implications and accepts that
-**prompts and tool inputs leave the host**.
-
-Supported cloud providers:
-
-- Anthropic Claude
+- Anthropic
 - OpenAI
-- OpenRouter (multi-model gateway)
 - Google Gemini
+- Azure OpenAI
+- Mistral
 - DeepSeek
 - Groq
-- Mistral
-- Azure OpenAI
+- OpenRouter, which gives you many models with one key
+- Any service that works like the OpenAI API
 
-These are listed in case the operator's organisation has already
-contracted privacy and data-handling terms with that vendor. Revoluzen Flow
-itself does not transmit any data to the vendor — the operator's
-configuration controls the destination.
+## For developers
 
-## Tool-capability requirement
+`GET /api/trust/supported-models` returns the recommended models as JSON. If you change
+this page, also change `_SUPPORTED_MODELS` in `backend/revoluzen_flow/api/trust.py`.
 
-The agent surface (Insights → AI Provider) only marks a model as
-"agentic" when its prefix matches one of the curated tool-capable
-families. The list lives in two places that must stay in sync:
+The list of model names that can use tools is in two files, which must stay the same:
 
-- `frontend/src/util/aiModels.ts` → `OLLAMA_TOOL_CAPABLE_PREFIXES`
-- `backend/revoluzen_flow/planner/ai_client.py` → `_TOOL_CAPABLE_PREFIXES`
-
-Adding a new model to one but not the other is a UX bug — the
-self-test `tests/test_supported_models_consistency.py` catches it
-in CI.
-
-## Deprecated recommendations
-
-We keep a public record of older defaults so reviewers can audit how
-the policy has evolved.
-
-| Model | Deprecated on | Reason |
-| --- | --- | --- |
-| `qwen2.5:3b` | 2026-05-19 | Sub-floor tool-use reliability — advertises tool schemas but returns greetings or empty responses instead of calling tools. Replaced by `qwen2.5:7b`. |
-| `qwen2.5:1.5b` | 2026-05-19 | Same failure mode as `qwen2.5:3b` (silent greetings instead of tool calls). |
-| `llama3.1:8b` | 2026-05-03 | 30–60 s/turn on CPU-only laptops — at the time considered unusable for interactive tool-use. Re-instated as an equally-supported alternative at the 2026-05-19 floor revision since the floor itself is now at that latency. |
-
-## Updating this policy
-
-This file is reviewed at every minor release. To propose a change:
-
-1. Open a PR that edits this file AND the `_SUPPORTED_MODELS` struct in
-   `backend/revoluzen_flow/api/trust.py` together. The diff is reviewed by a
-   security reviewer who is not the change author.
-2. Bump `policy_version` if the change is backwards-incompatible for
-   compliance scrapers reading `/api/trust/supported-models`.
-3. Note the deprecation in this document if you remove a previously
-   recommended model.
+- `frontend/src/util/aiModels.ts`
+- `backend/revoluzen_flow/planner/ai_client.py`

@@ -1,21 +1,7 @@
-# Revoluzen Flow Steward — Schema drift
+# Changed columns
 
-The first **data-level** Steward detector and the first **event-driven**
-one. Where Archeologist and user-rules derive findings from current
-workspace state on every scan, schema drift only matters at the moment
-a new schema appears — so the architecture is:
-
-1. A pipeline run (or external recorder) posts the **current** schema
-   for a source to `POST /api/steward/schema-snapshot`.
-2. The recorder compares against the previous snapshot for that source.
-3. If the diff is non-empty, a `SCHEMA_DRIFT` finding is appended to
-   the per-workspace journal.
-4. Every subsequent `/findings` call re-surfaces open drift findings
-   from the journal (until dismissed or resolved).
-
-This activates `FindingKind.SCHEMA_DRIFT` at `FindingLevel.DATA` — the
-fifth of the seven Steward levels to ship an active detector in OSS
-(after architecture / connector via Archeologist + connector-health).
+After each complete run, Flow notes the columns of every source. If they differ from the time
+before, Steward tells you what changed. The first run is the starting point.
 
 ## Three change classes
 
@@ -72,8 +58,8 @@ Response when the diff is non-empty:
 
 | Source | When |
 |---|---|
-| **External POST** | The primary path today. Pipeline runners, CI jobs, scheduled probes, or admin scripts all push snapshots here. |
-| **Future: built-in pipeline executor** | Will record a snapshot automatically on every successful source read. Not shipped in 1.1.x — the storage format will absorb auto-recorded snapshots without schema change. |
+| **Pipeline runs** | Flow does this after every complete run. A sample run does not count. |
+| **Your own tools** | They can send the columns of a source to the API. |
 
 ## What "drift" actually compares
 
@@ -132,9 +118,7 @@ fresh finding — dismiss is per-drift-event, not per-source.
 
 ## What does NOT happen
 
-- **Steward never probes a source to read its schema.** Schemas are
-  pushed in. Probing would be a hidden side effect on production
-  sources, against Rule 1 (read-only).
+- **Steward never connects to a source by itself.** It uses what a run has read.
 - **Steward never auto-mutates downstream pipelines.** If a column was
   dropped and a downstream transform references it, the finding tells
   you — the fix is yours.
@@ -142,21 +126,8 @@ fresh finding — dismiss is per-drift-event, not per-source.
   of drift.** That would punish bootstrapping. The first snapshot is
   always the baseline.
 
-## What needs Plus
-
-OSS gets the full detector, journal, recording API. Plus will add:
-
-- An **in-app schema-history viewer** rendering past snapshots + diffs
-- **Scheduled snapshot probes** that the platform runs (not waiting
-  on external POSTs)
-- **Cross-workspace drift correlation** (the same source signature
-  drifting across multiple Plus workspaces, surfaced as a single roll-up)
-
-Storage format stays identical between OSS and Plus.
-
 ## See also
 
-- [`overview.md`](overview.md) — the 7-level Steward contract this fits into
+- [`overview.md`](overview.md)
 - [`connector-health.md`](connector-health.md) — the connector-level companion detector
 - [`custom-rules.md`](custom-rules.md) — admins can layer additional data-level checks on top
-- [`positioning.md`](positioning.md) — 4-pillar product framing

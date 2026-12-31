@@ -1,8 +1,7 @@
-# Storage — workspace data home
+# Storage
 
-The **Storage** page (sidebar between Pool and Insights, URL `#storage`) is Revoluzen Flow's data estate. Every uploaded file, every managed Parquet table, every pipeline output is visible there. It closes the **Connect → Store → Transform → Reuse** loop — the gap that previously made pipeline outputs feel ephemeral.
-
-Storage shipped 2026-05-23 in OSS v1.0.
+The **Storage** page shows the data that Flow keeps for you: files you upload, tables
+that pipelines fill, and the files that runs create.
 
 ## The three tabs
 
@@ -59,7 +58,7 @@ Files written by pipeline runs, grouped by `(pipeline_id, run_id)`. Each group i
 
 The **Pipeline Output** node (Editor → Publish) writes here without a path or a connection: give it a name and a format (CSV, Parquet or JSON). It keeps one file per pipeline and name, at `outputs/{workspace}/{pipeline}/latest/{name}.{format}`, and every run replaces it, the way Managed Table Sink's replace mode replaces a table. The file is listed once, under the run that last wrote it.
 
-## Reports auto-persist to Storage (added 2026-05-25)
+## Reports are saved here too
 
 Every PDF/DOCX you generate from **Insights → Reports** is automatically written into your workspace storage tree (under `uploads/`) and indexed with a `report` tag. The download fires immediately as before; the toast confirms the saved copy ("*Downloaded ... — also saved to Storage*"). Re-downloading or sharing the same snapshot later doesn't require re-running the report — open Storage → Files and grab it from the row.
 
@@ -171,7 +170,7 @@ $REVOLUZEN_FLOW_DATA_DIR/
 
 Metadata for files + tables lives in SQLite (`storage_objects` / `storage_tables` / `storage_columns`, schema v25/v26). Bytes live on the filesystem; the index just lets us query without walking the tree.
 
-A **reconciler** runs once per install on first boot after upgrade (sentinel file `$REVOLUZEN_FLOW_DATA_DIR/.datastore-reconciled`) and back-fills `storage_objects` rows for any pre-existing files under `uploads/` and `outputs/`. Add-only — never deletes a row. Delete the sentinel to force a rescan.
+A **reconciler** runs once per install on first boot after upgrade and back-fills `storage_objects` rows for any pre-existing files under `uploads/` and `outputs/`. Add-only — never deletes a row.
 
 ## Cleanup + retention
 
@@ -180,7 +179,7 @@ A **Clean up files older than 30 days** button appears in the footer when there'
 1. Get a dry-run preview: *"3 files (12 MB) will be deleted permanently."*
 2. Confirm → bytes leave disk + metadata rows hard-delete.
 
-There are no enforced workspace quotas in OSS — cleanup is manual. Plus adds retention policies, quotas, and audit logging on storage operations.
+There is no limit on space, and you start the cleanup yourself.
 
 ## API surface
 
@@ -204,22 +203,11 @@ The Storage page is a thin client over twelve REST endpoints (auth + workspace s
 | `DELETE /api/storage/tables/{id}` | Hard-delete a managed table (index + bytes). |
 | `POST /api/storage/cleanup` | Bulk purge of old trash / outputs (dry-run by default). |
 
-## Plus differences (post v1.0)
-
-Plus v1.0 (Nov 2026 target) adds the operational layer on top of the OSS substrate:
-
-* **Volumes** — registered folders addressable by URI (Unity-Catalog-style); deferred from OSS to avoid UX confusion with Files.
-* **Delta Lake managed tables** — time travel, MERGE INTO with statistics-based skip, ACID transactions. Replaces the OSS Parquet implementation for promoted tables.
-* **Remote storage backends** — S3 / Azure Blob / GCS via the `backend` field on every metadata row.
-* **Storage governance** — workspace quotas, retention policies, RBAC on storage paths, audit log of every operation.
-
-OSS today carries the `backend` column on every row but only the `local` value is implemented; Plus extends the dispatch without a schema migration.
-
 ## Common questions
 
 **Can I upload a pipeline JSON?** You can, but you shouldn't. Storage is for data files. When you preview an accidentally-uploaded pipeline JSON, an amber banner offers the **Open in Editor** recovery path (1-click handoff to Workflows → Import).
 
-**Can I version a managed table?** Not in OSS v1.0. Drop + re-promote is the workaround. Time-travel arrives with Plus's Delta Lake managed tables.
+**Can I version a managed table?** No. The **History** tab lists its last 20 loads, but older data is not kept. To keep old data, write it to a second table.
 
 **What happens if I delete a file that 3 pipelines reference?** The delete confirm dialog lists the affected pipelines first. You can still proceed — they'll fail on their next run with a "file not found" error. The gate is informational so you can decide whether to fix the upstream pipelines or restore from trash.
 

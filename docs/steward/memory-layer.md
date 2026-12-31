@@ -1,16 +1,7 @@
-# Revoluzen Flow Memory Layer
+# Lessons
 
-The Memory Layer is the part of Revoluzen Flow Steward that turns one-off
-operator decisions into durable institutional knowledge. It is the
-**why** that survives team turnover — the runbook the Steward writes
-*with you*, not for you.
-
-This page is the user-facing description. For the storage contract,
-file layout, and integration points, see
-[`backend/revoluzen_flow/steward/lessons.py`](../../backend/revoluzen_flow/steward/lessons.py)
-and [`architecture.md`](architecture.md).
-
----
+When you fix a problem, you can write down what helped. Steward keeps that as a lesson and can
+show it when the same problem comes back. A lesson counts only after you approve it.
 
 ## What it stores
 
@@ -198,25 +189,6 @@ All endpoints are workspace-scoped (default `"default"`) and auth-gated.
 
 ---
 
-## How this is different from generic "AI memory"
-
-A few things ChatGPT-style "memory" features get wrong that the
-Memory Layer is built to avoid:
-
-| Generic AI memory             | Revoluzen Flow Memory Layer                                         |
-|-------------------------------|--------------------------------------------------------------|
-| Stores raw chat transcripts   | Stores typed, structured lessons with explicit fields        |
-| Silent auto-promotion         | Explicit `propose() -> approve()` step; PROPOSED is inert    |
-| Vector-DB fuzzy retrieval     | Deterministic source + substring match; ranked by confidence |
-| Opaque "the AI remembered X"  | Every lesson has YAML on disk with `evidence` provenance     |
-| Drifts as models change       | YAML format is model-agnostic; LLM only renders the body     |
-
-The bet: **the most useful memory in a data team is the one a human
-already vouched for.** Steward's role is to *propose* — humans
-*approve*. That's what makes the recommendations safe to act on.
-
----
-
 ## What the LLM does and does not do in the Memory Layer
 
 | Step                                            | Code? | LLM? |
@@ -235,20 +207,4 @@ clicking Approve. The decision-making path stays in code.
 
 ---
 
-## Roadmap dependencies
-
-The Memory Layer unlocks several follow-on sub-agents:
-
-- **Autopsy (1.2)** — uses `search_for_failure()` to find matching
-  past incidents when a new failure lands.
-- **Foreseer (1.3)** — proposes `schema_drift` and `volume_anomaly`
-  lessons from statistical signals; operator approves to make them
-  durable.
-- **Curator (1.4)** — distills `REVOLUZEN_RUNBOOK.md` from the lesson
-  set, grouped by source and lesson_type, so onboarding a new
-  engineer is "read the runbook" instead of "shadow the senior."
-- **Optimizer (2.0)** — consumes `cost_anomaly` lessons to propose
-  warehouse / instance changes.
-
-Every sub-agent reads + writes through the same `LessonStore`. None
-of them invent a parallel knowledge layer.
+Back to [Steward](overview.md).

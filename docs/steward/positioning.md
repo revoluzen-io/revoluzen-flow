@@ -1,5 +1,8 @@
 # Revoluzen Flow Steward — Positioning
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 A short summary of what the Steward is and why it matters, for anyone
 asking "what's the actual differentiator here?" — separate from the
 contributor-facing [`architecture.md`](architecture.md).

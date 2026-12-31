@@ -986,6 +986,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # arrive after warmup completes.
     pass
 
+    # 2.5) Load plugins (only if plugin_manager was instantiated — flag-gated).
+    # Before the workers and the scheduler: a pipeline with a plugin's step
+    # cannot be read until its step type exists.
+    if "plugin_manager" in app_state:
+        try:
+            plugin_mgr: PluginManager = app_state["plugin_manager"]
+            plugin_result = plugin_mgr.load_all()
+            if plugin_result.get("loaded"):
+                print(
+                    f"  Plugins:   {plugin_result['loaded']} loaded "
+                    f"({plugin_result['nodes']} nodes)",
+                )
+        except Exception as exc:
+            logger.warning("Plugin loading failed: %s", exc)
+
     # 3) Start worker pool
     try:
         worker_pool: WorkerPool = app_state["worker_pool"]
@@ -1026,19 +1041,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
     except Exception as exc:
         logger.error("Scheduler failed to start: %s", exc)
-
-    # 5) Load plugins (only if plugin_manager was instantiated — flag-gated)
-    if "plugin_manager" in app_state:
-        try:
-            plugin_mgr: PluginManager = app_state["plugin_manager"]
-            plugin_result = plugin_mgr.load_all()
-            if plugin_result.get("loaded"):
-                print(
-                    f"  Plugins:   {plugin_result['loaded']} loaded "
-                    f"({plugin_result['nodes']} nodes)",
-                )
-        except Exception as exc:
-            logger.warning("Plugin loading failed: %s", exc)
 
     # 6) Warmup — schedule AFTER all critical startup so the import
     # cost lands on a thread that can't block readiness. The status field

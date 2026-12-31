@@ -19,8 +19,8 @@ file access away; it takes away the secrets:
   (``allowed_directories`` / ``allowed_paths``), then ``lock_configuration``
   so pipeline SQL cannot turn it back on.
 * The allowlist is: the data dir's own sub-folders (uploads, managed tables,
-  outputs, spill...), user data files sitting in the data dir root, the
-  DuckDB spill dir, the system temp dir, and every file / folder / bucket a
+  outputs...), user data files sitting in the data dir root, the connection's
+  own spill folder but not those of other runs, the system temp dir, and every file / folder / bucket a
   step of THIS pipeline names in its parameters.
 * Anything that is, or contains, a protected location is dropped from the
   allowlist: the master key file, the app's SQLite databases and their WAL
@@ -61,7 +61,7 @@ _PROTECTED_SUBDIRS = {"backups", "migration_backups", "secrets", "keys"}
 # data_dir sub-folders runs read and write. Allowed even before they exist:
 # a run creates tables/<ws>/<schema>/<table>/ the first time it loads one.
 _DATA_SUBDIRS = ("tables", "outputs", "uploads", "samples", "cache", "staging",
-                 "files", "exports", "step_cache", "sandbox", "duckdb_spill", "extraction")
+                 "files", "exports", "step_cache", "sandbox", "extraction")
 # File-name rules for things in the data dir root (and anywhere else).
 _PROTECTED_SUFFIXES = (".db", ".db-wal", ".db-shm", ".db-journal", ".sqlite", ".sqlite3",
                        ".sqlite-wal", ".sqlite-shm", ".key", ".pem", ".p12", ".pfx")
@@ -150,6 +150,25 @@ def is_protected_file(path: str, data_dir: str | None) -> bool:
     if not path:
         return False
     return _touches_protected(_norm(path), protected_locations(data_dir), is_dir=os.path.isdir(path))
+
+
+def is_own_database(path: str, data_dir: str | None) -> bool:
+    """True when ``path`` is a SQLite database Flow keeps itself, or a backup of
+    one. Unlike ``is_protected_file`` it leaves a customer's own ``.db`` in the
+    data folder alone: a SQLite connection may point there."""
+    if not path:
+        return False
+    file = _norm(os.path.realpath(path))
+    events = os.environ.get("REVOLUZEN_FLOW_EVENT_DB", "").strip()
+    if events and file == _norm(os.path.realpath(events)):
+        return True
+    if not data_dir:
+        return False
+    root = _norm(os.path.realpath(data_dir))
+    if any(_within(file, _norm(os.path.join(root, name))) for name in _PROTECTED_SUBDIRS):
+        return True
+    return os.path.dirname(file) == root and os.path.basename(file).lower().startswith(
+        ("revoluzen_flow", ".revoluzen_flow", ".restore_temp", ".preview_temp", "rag.db"))
 
 
 def _touches_protected(candidate: str, protected: Iterable[str], is_dir: bool) -> bool:
@@ -252,16 +271,20 @@ def allowlist(workflow: Any = None, data_dir: str | None = None) -> tuple[list[s
                     files.add(_abs(entry.path))
         except OSError:
             pass
-    try:
-        from revoluzen_flow import runtime_config
-        dirs.add(_abs(runtime_config.DUCKDB_TEMP_DIRECTORY))
-    except Exception:  # noqa: BLE001
-        pass
     dirs.add(_abs(tempfile.gettempdir()))
 
     d_dirs, d_files, remote, exts = _declared_locations(workflow, data_dir)
     dirs |= d_dirs
     files |= d_files
+
+    # Each run spills to a folder of its own there (engine/spill_folder.py), and
+    # DuckDB allows a connection its own one by itself. The rest holds the rows
+    # of other runs.
+    from revoluzen_flow import runtime_config
+    spill = _norm(runtime_config.DUCKDB_TEMP_DIRECTORY)
+    temp = _norm(tempfile.gettempdir())
+    dirs = {d for d in dirs if _norm(d) == temp or not _within(_norm(d), spill)}
+    files = {f for f in files if spill == temp or not _within(_norm(f), spill)}
 
     allowed_dirs = sorted(d for d in dirs if not _touches_protected(_norm(d), protected, is_dir=True))
     allowed_files = sorted(f for f in files if not _touches_protected(_norm(f), protected, is_dir=False))

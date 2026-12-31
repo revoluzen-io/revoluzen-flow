@@ -1,5 +1,8 @@
 # Reliability Sprint — post-1.0 (4-6 weeks)
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Status:** planned for immediately post-1.0 launch.
 **Goal:** prove Revoluzen Flow is **boring-reliable** before adding any AI-Native
 marketing claim. Earn the right to v1.1 positioning by shipping

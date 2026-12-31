@@ -1,5 +1,8 @@
 # Revoluzen Flow Frontend Design Audit
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Date: 2026-09-17. Verdict: visual acceptance NOT passed.
 
 Integration note: changes were reapplied on `revoluzen/flow` main at e54fc47

@@ -1,5 +1,8 @@
 # Repair evaluation
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 Can Flow Assistant fix a broken pipeline, and can we prove it? Each case saves a broken pipeline, runs it on the real engine, and passes the real error to the real agent loop. Whatever the agent drafts then runs on the engine against the visible data and against held-out data it never saw. The output is compared with answers computed in plain Python.
 
 Code: `backend/revoluzen_flow/eval/repair/`. Tests: `backend/tests/test_eval_repair.py`, `backend/tests/test_copilot_repair.py`.

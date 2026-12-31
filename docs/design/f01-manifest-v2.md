@@ -1,5 +1,8 @@
 # Design: Connector Manifest Schema v2 (F0.1)
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Status:** Design — review pending
 **Date:** 2026-05-03
 **Owner:** Revoluzen Flow core

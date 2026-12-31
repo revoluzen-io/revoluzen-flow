@@ -1,5 +1,8 @@
 # Steward — Validation Scenario Matrix
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 Structured per the converged feedback from four independent reviewers
 (Pack v1 = Reviewer 1's 12-item core; matrix format = Reviewer 2;
 80-test gold standard = Reviewer 3 long-term; FindingLevel grouping =

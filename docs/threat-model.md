@@ -1,13 +1,9 @@
-# Revoluzen Flow Threat Model
+# Threat model
 
-> **Status:** Draft 1 — 2026-06-03. Authored as part of pre-v1.0 launch
-> security self-audit. Pairs with [security.md](../SECURITY.md) (disclosure
-> policy) and [security/audit-2026-06-03.md](security/audit-2026-06-03.md)
-> (the audit findings this model is built on).
->
-> **Scope:** Revoluzen Flow v1.0. Revoluzen Flow Enterprise delta is called out where it
-> differs. Updated each release; significant changes recorded in
-> [changelog.md](../CHANGELOG.md).
+What Flow protects, what could go wrong, and what it does not protect against. This page is for
+security reviewers. For practical steps, read [Security for a server](security-deployment.md).
+
+It describes the free edition. To report a problem, follow the [security policy](../SECURITY.md).
 
 ---
 
@@ -22,7 +18,7 @@ holds three categories of asset:
 | **Pipeline definitions** | Workflow JSON, SQL transforms, connector manifests | Medium | `data/workflows/` — plaintext; the SQL these contain may reference sensitive table names but the definitions themselves aren't secrets |
 | **Sample data + run artifacts** | DuckDB tables, pipeline outputs, parquet spill files | Variable — whatever the user feeds in | `data/samples/`, `data/duckdb_spill/` |
 | **Master encryption key** | The Fernet symmetric key that unlocks every credential blob | **Critical** | `~/.revoluzen-flow/secret.key` (mode 600, refuses to start if group-readable on POSIX) |
-| **User accounts** | Email + password hash for the local auth store | High | `data/auth.db` — password hashes only; see audit finding H1 for current hashing weakness |
+| **User accounts** | Email + password hash for the local auth store | High | `data/auth.db` — password hashes only (bcrypt) |
 
 ---
 
@@ -80,8 +76,8 @@ holds three categories of asset:
 
 - **OS-level isolation between users on the same host.** Revoluzen Flow runs
   as one POSIX user. Anyone with that UID — or root — sees everything.
-  This is by design for OSS: it's the same trust model as `git`,
-  `postgres`, or any user-installed daemon. Multi-user separation is an
+  This is by design in the free edition: it's the same trust model as `git`,
+  `postgres`, or any user-installed daemon. Multi-user separation is a
   Revoluzen Flow Enterprise feature (workspace RBAC + per-user data dirs).
 - **In-process sandboxing of Python/SQL transforms.** The Python and
   SQL transform nodes execute with the same privileges as the Revoluzen Flow
@@ -101,7 +97,7 @@ Info-disclosure / DoS / Elevation) and record the mitigation.
 | Threat | Mitigation today | Residual risk |
 |---|---|---|
 | Disk-image theft → decrypt credentials | Fernet AES-128-CBC + HMAC-SHA256, key in separate file with mode 600 | Master key must travel with backups — if both are stolen, credentials are recoverable. Documented in `docs/deployment.md` backup section. |
-| Compromised process → read decrypted credentials in RAM | None (in-process secrets) | Out of scope for single-host OSS. Revoluzen Flow Enterprise on-prem operators wanting HSM/vault integration are routed to the commercial track. |
+| Compromised process → read decrypted credentials in RAM | None (in-process secrets) | Out of scope for the free edition. Revoluzen Flow Enterprise on-prem operators wanting HSM/vault integration are routed to the commercial track. |
 | Credential injection via API | Pydantic request validation + encrypt-on-write via `Encryptor.encrypt_config()` (sensitive-field allowlist) | A new sensitive field name not in `_SENSITIVE_FIELD_NAMES` stays plaintext. Mitigation: PR template asks "did you add a new credential field?" |
 | Side-channel via logs | Centralised log sanitisation in `ai/sanitize.py`; credential fields scrubbed before any log line written | Spot-check that every new endpoint uses the sanitised logger. |
 
@@ -109,7 +105,7 @@ Info-disclosure / DoS / Elevation) and record the mitigation.
 
 | Threat | Mitigation today | Residual risk |
 |---|---|---|
-| Unauthorised modification of a published pipeline | Edit access gated on RBAC `developer` role + DEV/PROD environment split + (Plus) approval gate on PROD deploys | Single-user OSS install: any logged-in admin can modify any pipeline. By design. |
+| Unauthorised modification of a published pipeline | A sign-in is required. Enterprise adds roles, separate servers and approval before production | The free edition has one account: any logged-in admin can modify any pipeline. By design. |
 | Malicious SQL in a transform → arbitrary DuckDB call | DuckDB itself is the trust boundary; we run it in the Revoluzen Flow process | A malicious pipeline author can read/write any file the Revoluzen Flow process can. RBAC the authoring role. |
 | Arbitrary code via the legacy Code Script node | **Disabled by default** and not in the node palette. It runs only when an operator sets `REVOLUZEN_FLOW_ENABLE_CODE_SCRIPT=1` on a trusted single-tenant install; even then it is in-process with restricted builtins + import allowlist, but NOT a sandbox. `REVOLUZEN_FLOW_DISABLE_CODE_SCRIPT=1` force-disables it. | With the default (opt-out) posture there is no user-code execution path. There is no run-your-own-Python node offered in either edition. |
 
@@ -117,8 +113,8 @@ Info-disclosure / DoS / Elevation) and record the mitigation.
 
 | Threat | Mitigation today | Residual risk |
 |---|---|---|
-| Cross-pipeline data leak via shared DuckDB | Each run creates an isolated DuckDB connection; relations are not persisted across runs unless explicitly written to a Storage table | Spill files in `duckdb_spill/` are co-located. Different pipelines spilling at the same time could see each other's intermediate files until purge. Acceptable for single-tenant; on a busy multi-tenant box, set per-pipeline spill dirs. |
-| PII in run history | Run-history rows store row counts + status, NOT data. Failed-step error messages may include sample row values for debugging, and captured step samples in the `step_outputs` store hold real rows (TTL 30 days) | ⚠ **No toggle exists today.** Earlier revisions of this table named `REVOLUZEN_FLOW_CAPTURE_ERROR_ROWS=0` and pointed at `docs/install/security-hardening.md`; neither the variable nor that guidance exists — nothing in the codebase reads it, so an operator setting it would get silence rather than protection. Until a real switch lands, operators handling regulated data should treat the run history and step-sample store as in-scope for their data-retention policy. Note that redaction *does* apply on the AI boundary (`backend/revoluzen_flow/ai/sanitize.py`) before anything reaches an LLM — that is a different control and does not limit what is stored. |
+| Cross-pipeline data leak via shared DuckDB | Each run creates an isolated DuckDB connection; relations are not persisted across runs unless explicitly written to a Storage table | Each run spills to a folder of its own in `duckdb_spill/`, removed when the run ends. With the SQL sandbox on (server mode), a pipeline cannot read the folder of another run, unless the spill directory is inside a folder that the pipeline names. With it off, it can. |
+| PII in run history | Run-history rows store row counts + status, NOT data. Failed-step error messages may include sample row values for debugging, and captured step samples in the `step_outputs` store hold real rows (TTL 30 days) | ⚠ **No toggle exists today.** Operators handling regulated data should treat the run history and step-sample store as in-scope for their data-retention policy. Note that redaction *does* apply on the AI boundary (`backend/revoluzen_flow/ai/sanitize.py`) before anything reaches an LLM — that is a different control and does not limit what is stored. |
 
 ### 3.4 Master encryption key
 
@@ -135,7 +131,7 @@ Theft = full credential compromise.
 
 | Threat | Mitigation today | Residual risk |
 |---|---|---|
-| Brute-force login | Per-IP rate limit + per-account exponential backoff (`tests/test_security_hardening.py`); **bcrypt cost 12** for password hashing (`auth/models.py`, since 2026-06-03 — H1 closed). | Legacy `salt:sha256` hashes from installs created before 2026-06-03 are transparently re-hashed to bcrypt on the next successful login. Until every legacy user has logged in once, a leaked auth-store file could contain a mix of bcrypt + legacy hashes; the legacy ones would still be GPU-crackable. Operator action: force a one-time password rotation if the database file ever left the host. |
+| Brute-force login | Per-IP rate limit + per-account exponential backoff (`tests/test_security_hardening.py`); **bcrypt cost 12** for password hashing (`auth/models.py`). | Legacy `salt:sha256` hashes from installs created before 2026-06-03 are transparently re-hashed to bcrypt on the next successful login. Until every legacy user has logged in once, a leaked auth-store file could contain a mix of bcrypt + legacy hashes; the legacy ones would still be GPU-crackable. Operator action: force a one-time password rotation if the database file ever left the host. |
 | Session theft | Sessions are 32-byte URL-safe tokens, server-side state (revocable), 8-hour timeout, machine-fingerprint bound | Token in transit relies on operator's TLS choice (reverse-proxy guidance in `docs/deployment.md`). |
 | Privilege escalation via API | Every write route checks `current_user.role` via the RBAC dependency. Anonymous-access regression test enforces no bypass | A new route forgetting the dependency would be caught by the CI regression test (`run_all_tests.py --security`). |
 
@@ -151,7 +147,7 @@ attention because they touch user-supplied URLs / file paths / SQL:
 | Surface | Status |
 |---|---|
 | **OpenAPI API Explorer fetch** (`ai_authoring.py:_ssrf_check_url`) | **Strong** — scheme allowlist, DNS resolution check, blocks 169.254/16 + RFC1918 + loopback, resolved-IP fetch to defeat DNS rebinding, redirect re-validation, 2MB response cap. Opt-in escape via `REVOLUZEN_FLOW_OPENAPI_FETCH_ALLOW_PRIVATE=1` for trusted internal networks. |
-| **`api_source` node HTTP fetch** (`nodes/activities.py`) | **Strong** (since 2026-06-03 — H2 closed) — every `urllib.request.urlopen()` site (initial + pagination) wraps `revoluzen_flow.security.ssrf.check_url()` first. Same defence as OpenAPI fetch. Operators with internal API catalogs can opt in via `REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE=1`. |
+| **`api_source` node HTTP fetch** (`nodes/activities.py`) | **Strong** — every `urllib.request.urlopen()` site (initial + pagination) wraps `revoluzen_flow.security.ssrf.check_url()` first. Same defence as OpenAPI fetch. Operators with internal API catalogs can opt in via `REVOLUZEN_FLOW_API_SOURCE_ALLOW_PRIVATE=1`. |
 | **`http_request` action node** | Strong — uses the same `_do_request` path as `api_source`, inherits the SSRF guard. |
 | **Published endpoint** (`/api/published/{path}`) | Inbound, not outbound. The caller sends an API key in the `X-API-Key` header, the server keeps only its hash, and calls are rate limited per key and per endpoint. An endpoint can be set to need no key: it then refuses a pipeline that places request values in SQL, unless the operator overrides that. |
 
@@ -175,20 +171,20 @@ attention because they touch user-supplied URLs / file paths / SQL:
 
 ## 5. Out of scope (and why)
 
-These are real concerns we deliberately do NOT defend against in v1.0
-OSS. Each is either out-of-product-shape, or routed to the operator's
-deployment posture, or only meaningful in Revoluzen Flow Enterprise enterprise.
+These are real concerns we deliberately do NOT defend against in the
+free edition. Each is either out-of-product-shape, or routed to the operator's
+deployment posture, or only meaningful in Revoluzen Flow Enterprise.
 
 | Out-of-scope item | Why |
 |---|---|
 | Malicious admin on the same host | Revoluzen Flow runs as one OS user. We can't protect against root or the user we run as. Same trust model as every other user-installed daemon. |
-| Side-channel timing attacks on the auth path | Out of scope at OSS scale. Bcrypt fix from H1 will incidentally make this less exploitable. |
-| HSM / vault-backed master key | Revoluzen Flow Enterprise feature. OSS uses local file with mode 600. |
+| Side-channel timing attacks on the auth path | Out of scope. Bcrypt makes this harder to use. |
+| HSM / vault-backed master key | Revoluzen Flow Enterprise feature. The free edition uses a local file with mode 600. |
 | Network-layer isolation (firewalls, mTLS between services) | Operator's responsibility. We document the reverse-proxy pattern in `docs/deployment.md`. |
-| Code-signing of binary releases | Planned for v1.1; today's releases are unsigned. Verify by SHA-256 from changelog. |
+| Code-signing of binary releases | Not yet. Today's releases are unsigned. Verify by SHA-256 from changelog. |
 | Anti-tampering for compiled wheels | Not feasible for pure-Python install; trust comes from `pip install` over TLS + pypi-side typo-squat scanning. |
 | Sandboxed user-code execution | There is no run-your-own-Python node in either edition, and the legacy Code Script executor is **off by default** (opt in with `REVOLUZEN_FLOW_ENABLE_CODE_SCRIPT=1`). When enabled it is in-process only, not sandboxed — a sandboxed code node is not offered. |
-| Multi-tenant data isolation | Revoluzen Flow Enterprise feature. OSS is single-tenant by design. |
+| Multi-tenant data isolation | Revoluzen Flow Enterprise feature. The free edition has one workspace owner by design. |
 
 ---
 
@@ -210,18 +206,3 @@ Every claim above can be checked against running code:
 The Trust page in the running app surfaces these claims as live signals
 with the same endpoint links — see `frontend/src/components/pages/TrustPage.tsx`.
 
----
-
-## 7. Disclosure + audit history
-
-- **2026-06-03** — Initial threat model published. Paired self-audit at
-  `docs/security/audit-2026-06-03.md` recorded findings H1 (password
-  hashing weakness), H2 (api_source SSRF gap), L1 (UI text inaccuracy
-  about crypto algorithms). All three closed in the same cycle:
-  H1 migrated to bcrypt cost 12 with transparent legacy rehash, H2 wired
-  the shared `security.ssrf.check_url` into both `_do_request` and the
-  pagination loop, L1 corrected the UI label to name Fernet honestly.
-  M1 (file-source absolute paths) documented as a known boundary; will
-  be addressed when Revoluzen Flow Enterprise multi-tenant ships.
-- Disclosure policy: see [security.md](../SECURITY.md). Reports to
-  `security@revoluzen.io`.

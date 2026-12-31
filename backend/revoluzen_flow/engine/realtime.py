@@ -151,9 +151,9 @@ class RealtimeExecutor:
             status="running",
         )
 
-        import duckdb  # method-scoped (Stage 2.5b)
         from revoluzen_flow.security import sql_sandbox
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         sql_sandbox.apply(conn, workflow, self.data_dir)  # same sandbox as the executor
         ctx = ExecutionContext(conn=conn, data_dir=self.data_dir)
         t0 = time.perf_counter()

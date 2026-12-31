@@ -1,5 +1,8 @@
 # Revoluzen Flow — System Architecture Overview
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Audience:** engineers joining the codebase, integrators evaluating
 embedding paths, security reviewers building a threat model.
 

@@ -102,6 +102,24 @@ _CONTRACTS: dict[str, InputContract] = {
     "transform":        {"required": 1, "optional": 0, "variadic": True},
 }
 
+
+def describe_plugin_step(step_type: str, node_class: type) -> None:
+    """What a plugin's class says about itself, for the checks on a pipeline.
+
+    ``category = "source"`` takes no input. A step that writes or sends
+    (``category = "output"``, or ``writes_outside = True``) is left out of a
+    Sample run, like Flow's own destinations."""
+    category = str(getattr(node_class, "category", "") or "").lower()
+    if category == "source":
+        _CONTRACTS[step_type] = _SOURCE_CONTRACT
+    else:
+        _CONTRACTS.pop(step_type, None)
+    if category in ("output", "sink") or getattr(node_class, "writes_outside", False):
+        SIDE_EFFECT_CLASS[step_type] = "passthrough"
+    else:
+        SIDE_EFFECT_CLASS.pop(step_type, None)
+
+
 _SOURCE_CONTRACT: InputContract = {"required": 0, "optional": 0, "variadic": False}
 _TRANSFORM_CONTRACT: InputContract = {"required": 1, "optional": 0, "variadic": False}
 

@@ -1,23 +1,12 @@
-# Revoluzen Flow — Run as a Service (no terminal, auto-restart)
+# Keep Flow running in the background
 
-**Problem:** `start.bat` / `start.ps1` / `./start.sh` run Revoluzen Flow
-**inside the terminal window** you launched them from. Close the
-terminal → Revoluzen Flow stops. There's no boot survival, no auto-restart
-on crash, no background behaviour.
+When you start Flow in a terminal, it stops when you close the window. To keep it running
+and start it again after a restart, set it up as a service. For most people, option 1 is
+the right one.
 
-**You have two choices.** Either install with a packaged installer
-(`.exe` / `.pkg` / `.deb` / `.rpm` — see [`installer/readme.md`](../installer/readme.md))
-which handles all of this automatically, or run the cross-platform
-service CLI yourself (Option 1 below). Both end up at the same
-place: Revoluzen Flow registered as an OS-native service.
+## Option 1 — `python -m revoluzen_flow install-service` (recommended)
 
----
-
-## Option 1 — `python -m revoluzen_flow install-service` (recommended, all OSes)
-
-The new built-in CLI registers Revoluzen Flow as a proper OS service in
-**one command on Windows, macOS, and Linux**. Same UX everywhere,
-different machinery underneath.
+One command on Windows, macOS and Linux.
 
 **What you get:**
 
@@ -83,14 +72,10 @@ Open `http://localhost:8001/` after install, unless you passed a different
 
 ---
 
-## Option 2 — Packaged installer (`.exe` / `.pkg` / `.deb` / `.rpm`)
+## Option 2 — A Linux package
 
-For non-technical users on machines without Python / Node installed.
-The installer bundles a frozen Python runtime + the compiled frontend,
-then calls `revoluzen install-service` for you in its post-install step.
-
-See [`installer/readme.md`](../installer/readme.md) for build recipes
-per OS. End-user install is one double-click and a UAC / admin prompt.
+The `.deb` and `.rpm` packages set up the service for you. See
+[Install and run](install/readme.md).
 
 ---
 
@@ -174,10 +159,8 @@ Group=revoluzen-flow
 WorkingDirectory=/opt/revoluzen-flow/backend
 Environment=PYTHONPATH=/opt/revoluzen-flow/backend
 Environment=REVOLUZEN_FLOW_DATA_DIR=/var/lib/revoluzen-flow
-# 2026-06-02 hardening: default to loopback (127.0.0.1). If this service
-# host is reachable from a trusted private network and you want LAN
-# access, change to --host 0.0.0.0 OR set Environment=REVOLUZEN_FLOW_ALLOW_LAN=1.
-# Background on the choice: docs/install/security-hardening.md
+# Only this computer can open Flow. To open it to a network, read
+# docs/security-deployment.md first.
 ExecStart=/opt/revoluzen-flow/.venv/bin/python -m uvicorn revoluzen_flow.main:app --host 127.0.0.1 --port 8001
 Restart=on-failure
 RestartSec=5s
@@ -197,22 +180,18 @@ journalctl -u revoluzen-flow -f
 
 ---
 
-## Decision tree
+## Which one do I need?
 
-```
-Need to install on someone else's machine (non-developer)?
-└── YES → packaged installer (Option 2) — handles everything
-
-Otherwise (developer / power user on own machine):
-├── Want one cmd that works on any OS?       → Option 1 (revoluzen install-service)
-├── Windows + need "starts before login"?    → Option 3 (NSSM)
-├── Linux VPS / headless / root-managed?     → Option 5 (system systemd unit)
-└── Containerised deploy / shared infra?     → Option 4 (Docker)
-```
+| You have | Use |
+|---|---|
+| Your own computer | Option 1 |
+| Windows, and Flow must run before anyone signs in | Option 3 |
+| Containers | Option 4 |
+| A Linux server | Option 5 |
 
 ---
 
-## 4. Serving the frontend in service mode
+## If you installed from source
 
 `start.ps1` launches **two** processes: the uvicorn backend AND the
 Vite dev server (for hot-reload during development). The service
@@ -234,16 +213,13 @@ After that, the frontend lives at `frontend/dist/` and is served by
 the backend at the same port (8001 by default). One URL, no Vite
 dev server, no port 5174.
 
-The packaged installer (Option 2) does this `npm run build` step for
-you at build time, so end users never see it.
-
 If you skip this step and start the service manually, you'll see the
 API at `/api/*` work fine but the UI page will be empty / 404. The
 fix is `npm run build` and restart the service.
 
 ---
 
-## 5. Updates
+## Update
 
 | You installed via | You update by |
 |---|---|
@@ -257,7 +233,7 @@ run history, credentials, and managed tables all survive.
 
 ---
 
-## 6. Quick verification after install
+## Check that it works
 
 After whichever option above:
 
@@ -272,8 +248,8 @@ Start-Process http://localhost:8001       # service-mode (frontend served by bac
 Start-Process http://localhost:5174       # dev-mode (Vite running separately)
 ```
 
-If `/api/health` returns 200 but the UI page is empty, see §4 —
-you need to build the frontend.
+If `/api/health` returns 200 but the UI page is empty, build the
+frontend as shown above.
 
 If you used `python -m revoluzen_flow open` instead of service mode and saw a message like
 `port 8001 was in use — using 8003 instead`, verify and open the printed port:

@@ -1,5 +1,8 @@
 # Design: Tier-1 connector uplift to depth-score 5
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Status:** Design — implementation pending (blocked on F0.1 manifest v2)
 **Owner:** Revoluzen Flow core
 **Estimated effort:** ~3 weeks (one engineer, focused) for all 18 production-grade SaaS connectors

@@ -1,53 +1,21 @@
 ---
 name: Feature request
-about: Propose a new feature or enhancement
-title: "[feat] "
+about: Suggest something new or an improvement
+title: "[feature] "
 labels: ["enhancement", "needs-triage"]
 assignees: []
 ---
 
-<!--
-For a NEW CONNECTOR specifically, use the "Connector request" template instead.
-For a NEW NODE TYPE specifically, use the "Node request" template instead.
-This template is for everything else (UI, API, scheduler, alerts, observability, etc.).
--->
+<!-- For a connector or a step, please use its own form. -->
 
-## The problem
+## What do you want to do?
 
-<!--
-What's the pain you're trying to solve? Concrete scenario beats abstract
-desire. "When I onboard a new analyst, they need to manually re-enter
-3 connection IDs across 4 workflows" is much easier to action than
-"workflows should share connection IDs."
--->
+<!-- A real example helps us most. -->
 
-## Proposed solution
+## What stops you now?
 
-<!--
-Describe the shape of the feature. UI mockups, API signatures,
-config snippets, or just plain prose are all welcome. If you're not
-sure of the shape, say so — that's a useful signal.
--->
+## What would help?
 
-## Alternatives considered
+<!-- A sketch, a setting or a few words. It is fine if you are not sure. -->
 
-<!--
-What else have you tried, or what could we do instead? Helps avoid
-us re-deriving solutions you've already ruled out.
--->
-
-## Who benefits?
-
-- [ ] Individual operators running Revoluzen Flow on a laptop / VM
-- [ ] Small teams sharing a single Revoluzen Flow install
-- [ ] Enterprise / multi-workspace deployments
-- [ ] Integrators embedding Revoluzen Flow in another product
-
-## OSS or Plus?
-
-<!--
-Be honest: would this fit the OSS positioning (single-user / single-team
-local-first), or does it pull toward the Revoluzen Flow Enterprise commercial tier
-(multi-tenant, audit, RBAC matrix, vault-backed secrets)? Either is fine
-to ask — just helps us route the work.
--->
+## What have you tried instead?

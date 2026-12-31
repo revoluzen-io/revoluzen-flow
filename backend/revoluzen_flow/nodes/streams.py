@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 from revoluzen_flow.ir.schema import StepType
 from revoluzen_flow.nodes.base import BaseNode, ExecutionContext
 from revoluzen_flow.nodes.registry import register
+from revoluzen_flow.sinks.send_once import SEND_ONCE_PARAMS, SendOnce
 from revoluzen_flow.streams import messages as msgs
 from revoluzen_flow.streams import positions
 from revoluzen_flow.streams.holds import HeldMessages, hold
@@ -148,8 +149,9 @@ class _StreamSink(BaseNode):
         out = msgs.Outgoing(fmt, list(source.columns), str(self.params.get("key_column") or "").strip(),
                             str(self.params.get("attributes_column") or "").strip(),
                             str(self.params.get("text_column") or "").strip(), who)
-        items = [(out.body(r), out.key(r), out.attributes(r)) for r in records]
-        self.write(ctx, config, target, items, who)
+        SendOnce(ctx, self.params, list(source.columns), who).send(
+            records, lambda rows: self.write(
+                ctx, config, target, [(out.body(r), out.key(r), out.attributes(r)) for r in rows], who))
         return source
 
     target_required = True
@@ -166,7 +168,7 @@ class _StreamSink(BaseNode):
     def param_schema(cls) -> list[dict]:
         return [_connection_param(cls.label),
                 {"name": cls.target, "type": "text", "label": cls.target_label, "required": cls.target_required},
-                *_COMMON_SINK, *cls.extra_sink_params()]
+                *_COMMON_SINK, *cls.extra_sink_params(), *SEND_ONCE_PARAMS]
 
     @classmethod
     def extra_sink_params(cls) -> list[dict]:

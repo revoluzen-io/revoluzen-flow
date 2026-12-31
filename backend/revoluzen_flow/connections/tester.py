@@ -145,7 +145,7 @@ class ConnectionTester:
         "s3": "_test_s3",
         "kafka": "_test_kafka",
         "ftp": "_test_ftp",
-        "sftp": "_test_ftp",   # protocol-aware: _test_ftp branches on `protocol`
+        "sftp": "_test_sftp_connection",   # SFTP unless another protocol is saved
         "smb": "_test_smb",    # Windows file shares, 2026-11-11
         "smtp": "_test_smtp",
         "slack": "_test_slack",
@@ -739,7 +739,10 @@ class ConnectionTester:
                 conn.close()
 
         except Exception as exc:
-            return _fail(f"MSSQL connection failed to {host}:{port}", exc, "mssql")
+            from revoluzen_flow.connections.mssql_odbc import certificate_advice
+            result = _fail(f"MSSQL connection failed to {host}:{port}", exc, "mssql")
+            result["suggestion"] = certificate_advice(exc) or result["suggestion"]
+            return result
 
     # ── SQLite ──
 
@@ -1190,6 +1193,10 @@ class ConnectionTester:
         except Exception as exc:
             return _fail(f"{protocol.upper()} connection failed to {host}:{port}", exc, protocol)
 
+    def _test_sftp_connection(self, config: dict) -> dict:
+        """An SFTP connection with no protocol saved is SFTP, as in the steps."""
+        return self._test_ftp({**config, "protocol": config.get("protocol") or "sftp"})
+
     def _test_sftp(self, host: str, port: int, user: str, password: str, private_key: str) -> dict:
         """SFTP (SSH) connectivity test — mirrors FtpSourceNode's paramiko path
         (password or PEM private key). Lazy-imports paramiko with a clear hint."""
@@ -1272,7 +1279,9 @@ class ConnectionTester:
         port = int(config.get("port", 587))
         user = config.get("user") or config.get("username")
         password = config.get("password")
-        use_tls = config.get("tls", True) or config.get("starttls", True)
+        # As the steps read it. Turning STARTTLS off had no effect here either.
+        from revoluzen_flow.nodes.flow_control import SendEmailNode
+        use_tls = SendEmailNode._smtp_from_connection(config)["security"] == "tls"
 
         start = time.time()
         try:

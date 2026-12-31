@@ -1,5 +1,8 @@
 # Revoluzen Flow — Frontend Low-Level Design
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Reading order:** §1 module map → §2 component tree → §3 state
 (Zustand) → §4 React Flow canvas → §5 ConfigPanel pattern →
 §6 routing → §7 API client → §8 pseudo code.

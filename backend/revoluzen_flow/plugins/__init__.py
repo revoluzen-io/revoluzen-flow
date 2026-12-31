@@ -101,7 +101,7 @@ class PluginManager:
                 continue
 
             try:
-                with open(manifest_path, "r") as f:
+                with open(manifest_path, "r", encoding="utf-8") as f:
                     data = json.load(f)
                 manifest = PluginManifest(data, plugin_path)
                 self._plugins[manifest.id] = manifest
@@ -153,10 +153,16 @@ class PluginManager:
 
     def _load_plugin(self, manifest: PluginManifest) -> int:
         """Load a single plugin's node modules into the registry."""
-        from revoluzen_flow.ir.schema import StepType
-        from revoluzen_flow.nodes.registry import _REGISTRY
+        from revoluzen_flow.ir.node_metadata import describe_plugin_step
+        from revoluzen_flow.ir.schema import add_plugin_step_type, is_plugin_step_type
         from revoluzen_flow.nodes.base import BaseNode
+        from revoluzen_flow.nodes.registry import _REGISTRY, get_registry
 
+        if manifest.nodes:
+            # Flow's own steps first: loaded later, they would replace a
+            # plugin's version of the same step.
+            get_registry()
+        problems: list[str] = []
         nodes_loaded = 0
         plugin_path = manifest.path
 
@@ -170,19 +176,20 @@ class PluginManager:
             step_type_str = node_def.get("step_type", "")
 
             if not all([module_name, class_name, step_type_str]):
+                problems.append("a step in manifest.json needs module, class and step_type")
                 continue
 
             try:
-                # Dynamic import
-                spec = importlib.util.find_spec(module_name)
-                if spec is None:
-                    # Try relative to plugin path
-                    module_path = os.path.join(plugin_path, module_name.replace(".", os.sep) + ".py")
-                    if os.path.isfile(module_path):
-                        spec = importlib.util.spec_from_file_location(module_name, module_path)
+                # The plugin's own file first: two plugins may both have a
+                # nodes/my_node.py.
+                module_path = os.path.join(plugin_path, module_name.replace(".", os.sep) + ".py")
+                if os.path.isfile(module_path):
+                    spec = importlib.util.spec_from_file_location(module_name, module_path)
+                else:
+                    spec = importlib.util.find_spec(module_name)
 
                 if spec is None:
-                    logger.warning("Cannot find module %s for plugin %s", module_name, manifest.id)
+                    problems.append(f"{step_type_str}: module {module_name} was not found")
                     continue
 
                 module = importlib.util.module_from_spec(spec)
@@ -190,29 +197,32 @@ class PluginManager:
 
                 cls = getattr(module, class_name, None)
                 if cls is None:
-                    logger.warning("Class %s not found in %s", class_name, module_name)
+                    problems.append(f"{step_type_str}: class {class_name} is not in {module_name}")
                     continue
 
                 # Ensure it's a BaseNode subclass
                 if not (isinstance(cls, type) and issubclass(cls, BaseNode)):
-                    logger.warning("%s is not a BaseNode subclass", class_name)
+                    problems.append(f"{step_type_str}: {class_name} is not a BaseNode class")
                     continue
 
-                # Register with a dynamic StepType
-                # For plugins, we store as a string in a separate dict
-                try:
-                    stype = StepType(step_type_str)
-                except ValueError:
-                    # Not in the enum — register as a dynamic type
-                    stype = step_type_str
-
+                # A step type of Flow's own keeps its type and gets this class.
+                # Any other becomes a new one. Until 2026-12-31 a new one was
+                # loaded but no pipeline could use it, and it broke the list
+                # of steps on the canvas.
+                stype = add_plugin_step_type(step_type_str)
+                if is_plugin_step_type(stype):
+                    describe_plugin_step(step_type_str, cls)
                 _REGISTRY[stype] = cls
                 self._loaded_nodes.append(step_type_str)
                 nodes_loaded += 1
                 logger.info("Loaded plugin node: %s.%s as %s", module_name, class_name, step_type_str)
             except Exception as e:
-                logger.warning("Failed to load node %s from plugin %s: %s", class_name, manifest.id, e)
+                problems.append(f"{step_type_str}: {e}")
 
+        # Shown by GET /api/plugins; before, these were only in the server log.
+        manifest.error = "; ".join(problems)
+        if problems:
+            logger.warning("Plugin %s: %s", manifest.id, manifest.error)
         return nodes_loaded
 
     # ── Management ────────────────────────────────────────────────────

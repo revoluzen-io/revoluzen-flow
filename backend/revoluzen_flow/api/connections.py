@@ -1106,14 +1106,17 @@ async def delete_report(
 
 
 @router.post("/{connection_id}/reports/{report_id}/run")
-async def run_report(
+def run_report(
     connection_id: str,
     report_id: str,
     body: RunReportRequest | None = None,
     _user = Depends(_require_author),
     workspace_id: str = Depends(_safe_workspace_id),
 ):
-    """Run a report — scoped via parent connection workspace."""
+    """Run a report — scoped via parent connection workspace.
+
+    A report that fails answers 400 with the reason, never with rows. Not
+    ``async``: a database that does not answer would hold up the whole server."""
     store = get_store()
     if not store.get(connection_id, workspace_id=workspace_id):
         raise HTTPException(404, "Connection not found")

@@ -160,7 +160,6 @@ def query_managed_tables(
     module comment above). Returns ``{columns, rows, row_count, limit,
     truncated, tables_available}``.
     """
-    import duckdb
 
     raw = (body.sql or "").strip()
     cleaned = _strip_sql_comments(raw).rstrip(";").strip()
@@ -183,7 +182,8 @@ def query_managed_tables(
     paths = workspace_paths(data_dir, workspace_id)
     tables = store.list_tables(workspace_id) or []
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         available: list[str] = []
         schemas_seen: set[str] = set()
@@ -1403,7 +1403,6 @@ def promote_to_table(
     the same target replaces the existing part-000 file. Use sink
     nodes for append/merge semantics.
     """
-    import duckdb
 
     store = get_datastore()
     obj = store.get_object(body.object_id, workspace_id=workspace_id)
@@ -1426,7 +1425,8 @@ def promote_to_table(
     if not fmt:
         raise HTTPException(400, f"unknown format for source object {obj.name!r}")
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         from revoluzen_flow.datastore.reader import _open_relation  # type: ignore[attr-defined]
         rel = _open_relation(conn, src_abs, fmt)
@@ -1531,11 +1531,11 @@ def promote_to_table(
 
 def _file_columns(obj: StorageObject) -> list[str]:
     """The columns a file has, read the way Promote reads it."""
-    import duckdb
     from revoluzen_flow.datastore.reader import _open_relation  # type: ignore[attr-defined]
 
     fmt = obj.format or format_from_filename(obj.name)
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         return list(_open_relation(conn, _abs_path_for(obj), fmt).columns)
     finally:
@@ -1952,7 +1952,6 @@ def preview_table(
     offset: int = 0,
 ):
     """Return a bounded row preview for a managed Parquet table."""
-    import duckdb
     import json
 
     store = get_datastore()
@@ -1966,7 +1965,8 @@ def preview_table(
     limit = max(1, min(int(limit or 100), 1000))
     offset = max(0, int(offset or 0))
 
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         rel = conn.read_parquet(parquet_glob)
         sample = rel.limit(limit, offset)
@@ -2003,7 +2003,6 @@ def profile_table(
     """Column statistics for a managed table, as the Data Profile step
     reports them. Larger tables are profiled on a random sample, and the
     reply says how many rows were read."""
-    import duckdb
 
     store = get_datastore()
     table = store.get_table(table_id, workspace_id=workspace_id)
@@ -2013,7 +2012,8 @@ def profile_table(
     if not os.path.isdir(abs_dir):
         raise HTTPException(404, "table directory not found on disk")
     sample_rows = max(1_000, min(int(sample_rows or PROFILE_SAMPLE_ROWS), 1_000_000))
-    conn = duckdb.connect()
+    from revoluzen_flow.engine import spill_folder
+    conn = spill_folder.connect()
     try:
         return profile_relation(
             conn, conn.read_parquet(os.path.join(abs_dir, "*.parquet")), sample_rows=sample_rows,

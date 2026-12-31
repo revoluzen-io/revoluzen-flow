@@ -1,31 +1,10 @@
-# Revoluzen Flow Steward — Custom rules (YAML)
+# Your own rules
 
-The Steward ships two built-in detectors today (`duplicate_source`,
-`duplicate_pipeline`). The **user-defined rules engine** lets admins
-write additional detectors as YAML files — no code, no plugins, no
-fork.
+You can add your own checks to Steward. A rule is a small YAML file. It has no code, so it is
+easy to read and to keep in git.
 
-Rules live in `<data_dir>/steward/<workspace>/rules/` as `.yaml` files
-(one rule per file). The Steward discovers them on every scan; matches
-become regular findings that flow through the same surface as
-Archeologist findings — eye-icon dropdown, notification bell,
-dismiss-with-reason, time-clamped escalation, rebound detection,
-de-dup invariant.
-
-## Why YAML, not Python plugins
-
-| Option | Why we didn't pick it |
-|---|---|
-| Python plugin directory | Admin code = arbitrary execution inside the backend process. Can shell out, exfiltrate credentials, crash the server. Enterprise procurement rejects this on day one. |
-| Embedded scripting (WASM / Rhai) | Safer than Python, more expressive than YAML — but adds a heavy runtime dependency in a language nobody uses elsewhere in Revoluzen Flow. Wrong cost/benefit. |
-| UI-only rule builder | Looks friendly until you need to GitOps it, code-review it, or diff it across environments. Falls apart for serious teams. |
-
-YAML wins because: it's data (no code execution); GitOps-native
-(rules sit in your repo, reviewed via PRs, promoted staging→prod like
-any other config); reviewable by non-engineers (a team lead can read
-the YAML and understand it); reuses the existing `StewardFinding`
-contract (no new surface to build); and matches industry precedent
-(Prometheus alerts, Datadog monitors, Soda Core, dbt tests).
+Put one rule in each file, in `<data folder>/steward/<workspace>/rules/`. Steward reads them at
+every check. What a rule finds appears next to the other findings.
 
 ## Anatomy of a rule
 
@@ -200,29 +179,8 @@ GET /api/steward/rules
 
 A bad rule never silences the good rules in the same directory.
 
-## OSS vs Plus split
-
-| Capability | OSS | Plus |
-|---|---|---|
-| YAML schema | ✓ | ✓ |
-| Rule evaluator runtime | ✓ | ✓ |
-| Rules from `<data_dir>/steward/<ws>/rules/*.yaml` on disk | ✓ | ✓ |
-| `GET /api/steward/rules` (read-only listing + errors) | ✓ | ✓ |
-| In-app authoring UI (editor with validation + preview) | — | ✓ |
-| Rule library / catalog (browse community-contributed rules) | — | ✓ |
-| SQL escape hatch (DuckDB query over pipeline metadata) | — | ✓ |
-| Cross-workspace rule sharing | — | ✓ |
-| RBAC on who can author rules | — | ✓ |
-| Two-gate approval before a rule activates | — | ✓ |
-
-The capability is in OSS so power users aren't locked out and the
-format is forkable. Plus adds the polished product experience around
-the capability — same shape as how OSS gets Steward and Plus adds
-cross-workspace correlation around it.
-
 ## See also
 
-- [`overview.md`](overview.md) — what Steward is + the 7-level finding contract
+- [`overview.md`](overview.md)
 - [`architecture.md`](architecture.md) — the 7 hard architectural rules
 - [`memory-layer.md`](memory-layer.md) — the gated lesson store
-- [`positioning.md`](positioning.md) — 4-pillar product framing

@@ -1,235 +1,95 @@
 # Releasing Revoluzen Flow
 
-The release pipeline is fully automated. Pushing a `v*.*.*` git tag
-fires `.github/workflows/release.yml`, which publishes:
+This page is for the maintainers. To install Flow, read
+[Install and run](docs/install/readme.md).
 
-| Artifact          | Where                                | Status            |
-|-------------------|--------------------------------------|-------------------|
-| Docker image      | `revoluzen/flow:<version>` + `:latest` on Docker Hub | ✅ enabled |
-| GitHub release    | release page with notes from CHANGELOG | ✅ enabled |
-| PyPI sdist+wheel  | `revoluzen` on pypi.org                 | ⏸️  gated — see below |
+When a tag such as `v1.2.3` is pushed, GitHub builds and publishes the release with
+[`release.yml`](.github/workflows/release.yml).
 
-## Cutting a release
+| What | Where it goes | When |
+|---|---|---|
+| Python package | [PyPI](https://pypi.org/project/revoluzen-flow/) | If the repository variable `PUBLISH_PYPI` is `true` |
+| Docker image | `revoluzen/flow` on Docker Hub | If `PUBLISH_DOCKER` is `true` |
+| Release notes and Linux packages | GitHub releases | Always |
+| Windows and macOS installers | Only in the workflow run, because they are not signed | Always |
 
-1. **Land everything on `main`.** The tag must point at a green commit.
-2. **Update [`changelog.md`](CHANGELOG.md).** Add a `## [x.y.z] - YYYY-MM-DD`
-   section above the previous release. The release workflow extracts
-   this section verbatim into the GitHub release notes — if it can't
-   find a matching section, it falls back to a minimal placeholder.
-3. **Bump the version in [`pyproject.toml`](pyproject.toml) — the only
-   place it is edited.** It must match the tag (without the `v` prefix).
-   Then bring along the few files that cannot read it, and regenerate the
-   SBOM and licence list, which record the version they describe:
+## Make a release
+
+1. Check that `main` is green.
+2. Add a section `## [1.2.3] - YYYY-MM-DD` to the [changelog](CHANGELOG.md). It becomes the
+   text of the GitHub release.
+3. Change the version in `pyproject.toml`. This is the only place to edit it. Then update
+   the files that repeat it:
+
    ```bash
    python scripts/check_version_sync.py --fix
-   python scripts/gen_third_party_licenses.py . "Revoluzen Flow" X.Y.Z YYYY-MM-DD backend/requirements.txt
+   python scripts/gen_third_party_licenses.py . "Revoluzen Flow" 1.2.3 YYYY-MM-DD backend/requirements.txt
    python scripts/check_version_sync.py --release
    ```
-   Everything else derives it. The backend reads `pyproject.toml` (or, in a
-   wheel install, the package metadata built from it) into
-   `revoluzen_flow.app_meta.VERSION` and `revoluzen_flow.__version__`, which
-   `/api/app/info`, `/api/health`, the CLI and exports serve. The frontend's
-   `APP_VERSION` is injected at build time from `frontend/package.json`. The
-   Windows, macOS and Linux installer builds read `pyproject.toml` themselves.
-   `--fix` rewrites `frontend/package.json`, its lockfile, the default image
-   tag in `docker-compose.yml` and `revoluzen.app.yaml`. CI runs the check on
-   every push and fails on a mismatch or on a hard-coded copy anywhere else;
-   the release `package` job runs it with `--release`, which also requires the
-   generated SBOM and `THIRD_PARTY_LICENSES.md` to match.
-4. **Tag and push.** (`vX.Y.Z` below is a placeholder — use the real
-   version; it must match `pyproject.toml`.)
-   ```bash
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
-   ```
-5. **Watch the Actions tab.** The `package` gate builds and stages the UI
-   and docs, runs strict preflight, inspects the wheel, and boots it outside
-   the checkout. Docker, PyPI and GitHub release jobs depend on this gate;
-   the GitHub release also waits for Linux installers. Publishing retains
-   the existing `PUBLISH_DOCKER` and `PUBLISH_PYPI` gates. Manual dispatch
-   retains the suffixed PyPI publishing flow described below.
-6. **Verify** (once the `docker` job is enabled — until then the image
-   is built locally on first `docker compose up`):
-   ```bash
-   docker pull revoluzen/flow:X.Y.Z
-   docker run --rm -p 5174:8001 revoluzen/flow:X.Y.Z
-   curl http://localhost:5174/api/health
-   ```
 
-## One-time setup (Docker Hub)
-
-**Not configured yet — the `docker` job is gated off.** Repository secrets
-do not travel with code, so the credentials from the old repo did not come
-across; without this setup every tag push failed at the login step with
-`Username and password required`, publishing nothing.
-
-To enable:
-
-1. Add `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` repository secrets. The
-   token is a Docker Hub Personal Access Token scoped to **Read & Write**
-   on `revoluzen/flow`.
-2. Set repository **variable** `PUBLISH_DOCKER=true` (Settings → Secrets
-   and variables → Actions → Variables). The job stays skipped until this
-   is set — no code change needed.
-3. Drop the "builds locally on first run" heads-up from `README.md`, which
-   is only true while the image is unpublished.
-
-Rotate the token annually or on staff changes.
-
-## Enabling PyPI publishing
-
-**`revoluzen` is not on PyPI yet.** Until it is, the README's headline
-`pip install revoluzen-flow` fails for every reader, as does every
-`pip install revoluzen-flow[postgres]`-style command in the docs. The name is
-unclaimed — nobody can take it from us — but nothing installs until this
-is done.
-
-1. **Add a PENDING publisher on pypi.org**
-   ([docs](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)).
-
-   `revoluzen-flow` does not exist on PyPI yet, and **you cannot create an
-   empty project** — there is no "new project" button. Instead you pre-register
-   who is allowed to create it, and the project springs into existence on
-   the first successful upload. Go to **Your account → Publishing → Add a
-   new pending publisher** (NOT the per-project "Publishing" tab — that
-   only exists once the project does).
-
-   Every field below is a literal string, and all three of the identity
-   fields were wrong in this document until 2026-10-30 — they still carried
-   the pre-rename coordinates. Take them from the source rather than from
-   memory:
-
-   | Field | Value | Where it comes from |
-   | --- | --- | --- |
-   | PyPI Project Name | `revoluzen-flow` | `[project] name` in `pyproject.toml` — the **distribution** name, not the brand |
-   | Owner | `revoluzen-io` | `REPO_OWNER` in `backend/revoluzen_flow/app_meta.py` |
-   | Repository name | `revoluzen-flow` | `REPO_NAME` in the same file — the repo, exactly as it appears in the URL |
+4. Push the tag. It must match `pyproject.toml`.
 
    ```bash
-   python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['name'])"
-   python -c "import sys;sys.path.insert(0,'backend');from revoluzen_flow import app_meta as m;print(m.REPO_OWNER, m.REPO_NAME)"
+   git tag v1.2.3
+   git push origin v1.2.3
    ```
 
-   ★ The project name is the one people get wrong. It must be the name the
-   wheel declares (`revoluzen-flow`), **not** the company or brand
-   (`revoluzen`), and not the retired name. Registering the brand produces
-   `invalid-publisher` on upload, which says nothing about which field is at
-   fault.
-   - Workflow name: `release.yml`  ← the filename of the workflow doing the
-     upload. Each workflow needs its own publisher: `publish-testpypi.yml`
-     on TestPyPI is a **separate** registration from `release.yml` here.
-   - Environment name: leave blank (the job declares no `environment:`)
+5. Watch the **Actions** tab. Nothing is published until the package has been built, checked
+   and started outside the repository.
+6. Install the new version in an empty environment and run `revoluzen selftest`.
 
-   Every one of these is matched against the OIDC token's claims. Any
-   mismatch fails with `invalid-publisher: valid token, but no
-   corresponding publisher`, which tells you nothing about *which* field is
-   wrong. The job log prints the claims it actually sent — compare them
-   field by field against the form.
-2. **Set the gate.** Repository variable `PUBLISH_PYPI=true`
-   (Settings → Secrets and variables → Actions → Variables). The job stays
-   skipped until this is set — no code change needed.
-3. **Push the version tag.** PyPI refuses re-uploads of an existing
-   version, so a tag publishes exactly once. A bad wheel cannot be
-   replaced in place — only yanked and re-released under a new version.
-   That is why the job verifies the wheel's contents before publishing.
+## Rules to remember
 
-OIDC trusted publishing is preferred over the legacy `PYPI_API_TOKEN`
-secret — no token rotation, scope is implicit from the workflow. Do not
-add a token secret instead.
+- **PyPI accepts each version only once.** You cannot replace a bad package. Yank it and
+  release the next number.
+- **The package must contain the web app.** Run `scripts/stage_frontend.py` before you build
+  by hand. Without it, the package installs but shows no page.
+- **The PyPI name is `revoluzen-flow`**, not `revoluzen`.
 
-### The wheel must carry the UI
-
-`revoluzen` is one pip package that serves its own React app. The app builds
-to `frontend/dist`, **outside** the Python package, so setuptools cannot
-see it. The `pypi` job therefore builds the frontend, runs
-`scripts/stage_frontend.py` to copy it to `backend/revoluzen_flow/frontend_dist`
-(which `[tool.setuptools.package-data]` packages), and only then builds
-the wheel.
-
-Building a wheel without staging first produces a package that installs
-fine and serves a 404 at `/` — no error, no warning. That is what the
-first 1.0.0 wheel did: 445 `.py` files, no UI, no Swagger assets, no
-connector manifests. It survived review because every path the team
-exercised (source checkout, `pip install -e .`, Docker, the desktop
-installers) reads `frontend/dist` directly and works. Only a PyPI install
-hits the gap.
-
-To build a release wheel by hand:
+To build and check a package by hand:
 
 ```bash
 cd frontend && npm ci && npm run build && cd ..
-python scripts/stage_frontend.py     # exits 1 if the frontend isn't built
+python scripts/stage_frontend.py
+python scripts/stage_docs.py
 python -m build
-pytest backend/tests/test_packaging.py -m slow   # asserts the wheel's contents
+python -m pytest backend/tests/test_packaging.py -m slow
 ```
 
-The publish job downloads the exact artifacts that passed validation;
-it does not rebuild them. Account configuration and an actual publish
-must still be completed by an authorized maintainer. No credentials are
-needed for manual validation runs.
+## Set up publishing
 
-## Windows single-file build
+**PyPI** uses a trusted publisher, so there is no token to keep. On PyPI, the publisher must
+have exactly these values:
 
-From a Windows Python 3.12 build environment with Node/npm installed:
+| Field | Value |
+|---|---|
+| Project | `revoluzen-flow` |
+| Owner | `revoluzen-io` |
+| Repository | `revoluzen-flow` |
+| Workflow | `release.yml` |
+| Environment | Leave it empty |
 
-```powershell
-python -m pip install . pyinstaller pywebview
-./installer/windows/build-portable.ps1 -Python python
-```
+If an upload fails with `invalid-publisher`, compare these values with the ones in the log.
 
-The script builds and stages the frontend/docs, runs strict preflight,
-freezes `dist/portable/revoluzen.exe`, and verifies HTTP startup and local
-assets from a disposable directory. It prints the executable's SHA256.
-The manual `Windows portable validation` workflow runs the same steps
-and uploads the executable only after the smoke test passes.
+**Docker Hub** needs two repository secrets, `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. The
+token needs the right to read and write `revoluzen/flow`.
 
-This executable needs no separately installed Python. PyInstaller extracts
-its runtime to a temporary directory at startup; it is not a zero-extraction
-binary. Optional database connectors may still need vendor drivers. The
-artifact is unsigned unless separately signed, so Windows may warn about it.
-Cross-platform binaries require native builds and equivalent smoke tests.
+## An urgent fix
 
-### Local validation (2026-09-17)
+1. Make a branch from the last release tag, not from `main`.
+2. Add the fix, raise the last number of the version and update the changelog.
+3. Tag and push.
+4. Bring the fix into `main` too.
 
-- Windows 11, Python 3.12.14, PyInstaller 6.22.3.
-- Built sdist and wheel; actual wheel assets verified.
-- Installed the wheel into a separate target directory and booted outside
-  the checkout using existing environment dependencies. This is not a clean
-  dependency-resolution test; the release job uses a fresh virtual environment.
-- Built a 158,136,280-byte single executable and passed the same HTTP smoke
-  test: root HTML, referenced scripts/styles, health, and offline Swagger.
-- 14 packaging regression tests passed with a workspace-local pytest temp
-  directory; the default Windows pytest temp directory was permission-blocked.
-- Startup logged existing Atlas source-doc discovery and audit-index migration
-  warnings. HTTP checks passed; this is not full connector/pipeline certification.
-- CI workflows have not yet run on GitHub. PyPI publication, signing, clean-host
-  Windows validation, and native macOS/Linux binary builds remain unverified.
+## Go back to an older version
 
-## Hotfix flow
+- **Docker:** point `latest` to the earlier image.
 
-For a security or correctness fix that can't wait:
+  ```bash
+  docker buildx imagetools create -t revoluzen/flow:latest revoluzen/flow:<earlier version>
+  ```
 
-1. Branch from the previous release tag, not `main`.
-2. Cherry-pick or write the fix.
-3. Bump the patch version, update `changelog.md`, tag, push.
-4. After the release lands, forward-merge the hotfix branch into `main`
-   so the fix doesn't get reverted on the next minor.
+- **PyPI:** yank the bad version on the website and release a new one.
 
-## Rolling back
-
-Docker images are immutable — to "roll back" you re-tag `:latest`:
-
-```bash
-docker buildx imagetools create -t revoluzen/flow:latest revoluzen/flow:<previous-version>
-```
-
-GitHub releases can be deleted from the Releases page. PyPI does not
-allow re-using a version number — yank the bad version
-(`pip install --user pkginfo` then via web UI) and ship `x.y.(z+1)`
-with the fix.
-
-## Tested-with matrix
-
-Each release pins external versions in [`docker-compose.yml`](docker-compose.yml)
-and records what was tested in [`changelog.md`](CHANGELOG.md) under
-*Tested with*. Bump those when the runtime/Ollama version moves.
+Before each release, also go through the
+[release checklist](docs/releases/oss-release-checklist.md).

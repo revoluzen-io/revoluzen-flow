@@ -1,5 +1,8 @@
 # Sprint B — Postgres CDC integration test runbook
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](readme.md).
+
 The decoder + LSN persistence are unit-tested against synthetic byte
 streams (`backend/tests/test_pgoutput_decoder.py`). This runbook covers
 the end-to-end gate: a real Postgres in Docker, an `ALTER TABLE`

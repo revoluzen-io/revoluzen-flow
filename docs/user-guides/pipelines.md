@@ -1,16 +1,13 @@
-# Pipelines — User Guide
+# Pipelines
 
-**Audience:** All users
-**Prerequisites:** Optionally [a project](projects.md) and [a connection](connections.md)
+A pipeline is a set of connected steps that reads data, changes it and writes it. This
+guide covers how to build, run, schedule and look after one. For your first pipeline,
+start with the [Quickstart](../quickstart.md).
 
-A **Pipeline** in Revoluzen Flow (internally called a *workflow*) is a directed graph of nodes that reads from sources, transforms data, and writes to sinks. Pipelines are the primary unit of work in Revoluzen Flow.
-
----
-
-## Table of contents
+## On this page
 
 1. [Anatomy of a pipeline](#1-anatomy-of-a-pipeline)
-2. [Pipeline lifecycle (OSS)](#2-pipeline-lifecycle-oss)
+2. [Pipeline lifecycle](#2-pipeline-lifecycle)
 3. [Creating a pipeline](#3-creating-a-pipeline)
 4. [Building the graph on the canvas](#4-building-the-graph-on-the-canvas)
 5. [Validating a pipeline](#5-validating-a-pipeline)
@@ -23,7 +20,7 @@ A **Pipeline** in Revoluzen Flow (internally called a *workflow*) is a directed 
 12. [Versioning model](#12-versioning-model)
 13. [API reference](#13-api-reference)
 14. [Troubleshooting](#14-troubleshooting)
-15. [Revoluzen Flow Enterprise: governance & approvals](#15-revoluzen-flow-governance--approvals)
+15. [What Enterprise adds](#15-what-enterprise-adds)
 
 ---
 
@@ -42,27 +39,22 @@ Under the hood, the pipeline is stored as a Pydantic `Workflow` object, serialis
 
 ### 1.1 Node categories
 
-Revoluzen Flow ships with **45 nodes across 6 categories**:
+Revoluzen Flow ships with **47 steps in 6 groups**:
 
 | Category | Nodes | Purpose |
 |---|---|---|
-| **Data Movement** (6) | `source`, `destination`, `copy_data`, `local_table_source`, `local_table_sink`, `saas_connector` | Read data in and write it out. One generic Source and one generic Destination — pick the connector inside the node, rather than a node per format. SaaS Connector reads a SaaS application, through a built-in connector or one saved from the API Explorer. |
-| **Transform** (12) | `transform`, `filter`, `derived_column`, `sort`, `deduplicate`, `sample`, `schema_mapper`, `data_wrangler`, `data_quality`, `data_profile`, `flatten_explode`, `scd2` | Change the shape of one input |
+| **Data Movement** (7) | `source`, `destination`, `copy_data`, `local_table_source`, `local_table_sink`, `pipeline_output`, `saas_connector` | Read data in and write it out. One generic Source and one generic Destination — pick the connector inside the node, rather than a node per format. SaaS Connector reads a SaaS application, through a built-in connector or one saved from the API Explorer. |
+| **Transform** (13) | `transform`, `filter`, `derived_column`, `sort`, `deduplicate`, `sample`, `schema_mapper`, `data_wrangler`, `data_quality`, `reconcile`, `data_profile`, `flatten_explode`, `scd2` | Change the shape of one input |
 | **Combine** (7) | `join`, `union`, `aggregate`, `lookup`, `pivot`, `unpivot`, `window` | Bring rows or inputs together |
 | **Control Flow** (10) | `if_condition`, `conditional_split`, `foreach_loop`, `foreach_pipeline`, `execute_pipeline`, `lookup_activity`, `set_variable`, `wait_delay`, `retry_handler`, `fail` | Conditional and looping logic |
 | **Action** (7) | `http_request`, `send_email`, `slack_notify`, `get_metadata`, `delete_data`, `file_system`, `execute_sql_task` | Operational primitives and side effects |
 | **AI / Semantic** (3) | `embedder`, `llm_guardrail`, `semantic_router` | Embeddings and LLM-assisted routing |
 
-> Older docs listed per-format nodes such as `csv_source` or `db_sink`. Those
-> types are still registered so existing pipelines keep running, but they are
-> hidden from the palette — use the generic `source` / `destination` nodes and
-> choose the connector in the node's config panel.
-
 For each connector, see the [connector catalog](../connectors.md). For each node, open the **Nodes** tab in this Help page.
 
 ---
 
-## 2. Pipeline lifecycle (OSS)
+## 2. Pipeline lifecycle
 
 In Revoluzen Flow, every pipeline moves through a simple set of states:
 
@@ -83,7 +75,7 @@ In Revoluzen Flow, every pipeline moves through a simple set of states:
 - **PUBLISHED** means at least one test passed. Runnable on a schedule.
 - **ARCHIVED** is hidden from normal lists but preserved. Restore to DRAFT at any time.
 
-> **Revoluzen Flow Enterprise** adds two more states (`PENDING APPROVAL`, `APPROVED`, `REJECTED`) and a separate `DEPLOYED` notion that pins a specific version for PROD scheduled runs. See [section 15](#15-revoluzen-flow-governance--approvals).
+> **Revoluzen Flow Enterprise** adds three more states (`PENDING APPROVAL`, `APPROVED`, `REJECTED`) and a separate `DEPLOYED` notion that pins a specific version for PROD scheduled runs. See [section 15](#15-what-enterprise-adds).
 
 ---
 
@@ -409,11 +401,6 @@ Per-step logs are kept as `StepLog` records on the execution and shown in
 **Executions → a run → Logs**. Captured output samples are stored separately
 in the `step_outputs` store and pruned after 30 days.
 
-> An earlier version of this page described a 1 MB truncation limit, a
-> `REVOLUZEN_FLOW_STEP_LOG_MAX_MB` setting and raw logs on disk under
-> `exec_logs/`. None of the three exists in the codebase — there is no
-> size cap to tune and no such directory.
-
 ---
 
 ## 9. Archiving, restoring and deleting
@@ -614,33 +601,17 @@ Key endpoints (full list in the [API reference](../api.md)):
 
 ---
 
-## 15. Revoluzen Flow Enterprise: governance & approvals
+## 15. What Enterprise adds
 
-Revoluzen Flow Enterprise adds production governance on top of the OSS lifecycle:
+- Separate development, test and production servers
+- Approval before a pipeline goes to production, with a view of what will change
+- Checks before a deployment, and going back to an earlier version
+- Roles, and a record of who approved and changed what
 
-| Feature | Effect |
-|---|---|
-| **DEV/PROD environments** | Pipelines exist in DEV by default. Promotion to PROD requires the approval workflow below. |
-| **Submit for review** | Sets `approval_status = "pending"`, notifies approvers via in-app + email/Slack/Teams |
-| **Plan stage** | Diff modal showing exactly what will change vs the currently-deployed version, with baseline run statistics |
-| **Two-gate approval** | Gate 1: Sandbox approval — run against PROD connections in an isolated namespace. Gate 2: Deploy approval — review sandbox evidence and approve. |
-| **Pinned `deployed_version`** | PROD schedules execute the approved version, not "whatever is latest" |
-| **Pre-deploy checklist** | 8+ automated checks: structural validation, approval, test history, connections mapped, schedule set, alerts configured |
-| **Rollback with hash verification** | Roll back to any prior version; the stored content hash is re-verified before pinning |
-| **Approval gates** | Per-pipeline / per-project / global approver lists; supports two-person rule |
-| **Activate/Deactivate** | In PROD, a request goes to an approver. In DEV, and on the free edition, a row's ⋯ menu switches it directly: while paused, schedules are skipped and endpoints answer 423, and it can still be run by hand |
-| **Audit log** | Every approval, deploy, rollback, activate event is persisted with retention controls |
-
-[Learn more about Revoluzen Flow Enterprise →](https://revoluzen.io/products/flow-enterprise)
+See [Free and Enterprise compared](../../edition-matrix.md) or
+[the product page](https://revoluzen.io/products/flow-enterprise).
 
 ---
-
-**Document change log**
-
-| Date | Change |
-|---|---|
-| 2026-05-03 | Rewritten for Revoluzen Flow audience. DEV→PROD approval flow + admin-tier features consolidated into section 15 (Revoluzen Flow Enterprise section). |
-| 2026-04-22 | Initial publication. |
 
 ## Reading streams, queues and database changes
 

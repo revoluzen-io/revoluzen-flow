@@ -1,5 +1,8 @@
 # Revoluzen Flow — Design Decisions Log
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 > Locked decisions referenced from PAGE_DESIGN_AUDIT.md and the implementation plan. Captured 2026-05-05.
 >
 > Every entry: the question, the decision, the rationale, and the supersedence rule.

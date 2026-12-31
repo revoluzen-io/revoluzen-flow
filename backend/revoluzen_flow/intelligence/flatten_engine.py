@@ -146,8 +146,8 @@ class FlattenEngine:
             return None
 
         # Simple case: flat or single-level nesting, DuckDB can handle it
-        import duckdb  # method-scoped (Stage 2.5b)
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         try:
             # Write records as JSON for DuckDB
             import tempfile
@@ -386,8 +386,8 @@ class FlattenEngine:
 
     def _flatten_csv(self, raw_data: str, file_path: str | None = None) -> FlattenResult:
         """Flatten CSV — mainly handles embedded JSON columns and repeating groups."""
-        import duckdb  # method-scoped (Stage 2.5b)
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         try:
             import tempfile
             if file_path and os.path.exists(file_path):

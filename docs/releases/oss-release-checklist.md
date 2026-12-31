@@ -1,5 +1,8 @@
 # Revoluzen Flow — release checklist
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 A repeatable pre-release gate for Revoluzen Flow. Split into **verification**
 (must be green before tagging) and **operator guidance** (how the two run
 modes differ, so release notes and docs stay honest).

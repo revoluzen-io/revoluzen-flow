@@ -2488,7 +2488,7 @@ class DbSinkNode(BaseNode):
             self._write_mysql(host, port, database, user, password, table, columns, rows, mode, types, merge_on)
         elif conn_type in ("mssql", "synapse"):
             # 2026-11-11: Azure Synapse SQL pools take SQL Server's protocol and SQL.
-            self._write_mssql(host, port, database, user, password, table, columns, rows, mode, types, merge_on)
+            self._write_mssql(config, table, columns, rows, mode, types, merge_on)
         elif conn_type == "odbc":
             raise ValueError(
                 "DB Sink: an ODBC database can be read but not written to. Write to it "
@@ -2536,7 +2536,7 @@ class DbSinkNode(BaseNode):
         finally:
             conn.close()
 
-    def _write_mssql(self, host, port, database, user, password, table, columns, rows, mode, types=None, merge_on=None):
+    def _write_mssql(self, config, table, columns, rows, mode, types=None, merge_on=None):
         import pyodbc  # type: ignore
         # Use the shared builder rather than a hard-coded driver string.
         # connections/mssql_odbc.py exists precisely so that testing,
@@ -2548,14 +2548,9 @@ class DbSinkNode(BaseNode):
         # install), and it set no Encrypt/TrustServerCertificate, which
         # Driver 18 needs against a self-signed server certificate.
         from revoluzen_flow.connections.mssql_odbc import build_mssql_odbc_conn_str
-        conn_str = build_mssql_odbc_conn_str(
-            {
-                "host": host, "port": port or 1433, "database": database,
-                "user": user, "password": password,
-            },
-            pyodbc,
-        )
-        conn = pyodbc.connect(conn_str)
+        # The whole connection: its encryption, certificate and Windows sign-in
+        # settings were left out here until 2026-12-31.
+        conn = pyodbc.connect(build_mssql_odbc_conn_str(config, pyodbc))
         try:
             self._write_with_conn(conn, table, columns, rows, mode, "?", "mssql", types, merge_on)
             conn.commit()

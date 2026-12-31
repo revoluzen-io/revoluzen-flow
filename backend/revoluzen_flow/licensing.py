@@ -13,7 +13,7 @@ pattern rather than a one-off for CDC.
 
 How tier is determined
 ----------------------
-Per `edition-matrix.md` ("How tier is determined at runtime"): Revoluzen Flow
+Per `edition-matrix.md` ("For developers"): Revoluzen Flow
 has **no environment variable** that declares itself Plus. Plus injects a
 `LicenseManager` into `app_state["license_manager"]` at startup. If it is
 absent, the instance is free. That single check is the source of truth, and

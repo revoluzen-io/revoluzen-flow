@@ -1,56 +1,28 @@
 <!--
-  Use this template when adding or modifying a connector manifest.
-  To select it manually, append `?template=connector.md` to your PR URL.
+We cannot merge code from outside yet, because the contributor agreement is still a
+draft. See CONTRIBUTING.md.
 -->
 
-# Connector
+## Which connector?
 
-<!-- Name (e.g. "Salesforce", "Stripe") and one-line description. -->
+## How does it sign in?
 
-# Auth method
+<!-- OAuth 2.0, API key, user name and password, token, or nothing. -->
 
-<!-- One of: oauth2 / api_key / basic / bearer / none. -->
+## What can it read or write?
 
-# Streams added or modified
+| Stream | What it has | Column for new rows |
+|---|---|---|
+|  |  |  |
 
-<!--
-  List each stream and its primary key + cursor (if incremental).
-  Example:
-  - `accounts` — pk: `id`, cursor: `updated_at`
-  - `opportunities` — pk: `id`, cursor: `last_modified_date`
--->
+## How did you test it with the real system?
 
-# Rate limits documented?
+<!-- Which account you used, without passwords, and what you read. -->
 
-- [ ] `rate_limit.requests_per_minute` set in the manifest
-- [ ] Backoff strategy declared (`exponential`, `fixed`, `none`)
+## Checklist
 
-# Test-connection evidence
-
-<!--
-  How did you verify this manifest works against a real account?
-  - Test account / sandbox URL (no credentials)
-  - Output of `python -m revoluzen_flow.connectors.certify <id>` (paste the depth score line)
-  - One stream you successfully read at least 1 page from
--->
-
-# Maintenance owner
-
-<!--
-  GitHub handle of the person who will respond to issues for this
-  connector. Connectors without a maintainer get archived after 90 days
-  of unanswered breakage.
--->
-
-Maintainer: @
-
-# Checklist
-
-- [ ] Manifest passes `python -m revoluzen_flow.connectors.certify <connector_id>` locally
-- [ ] Auth method declared
-- [ ] At least one stream with a primary key
-- [ ] Rate limits documented
-- [ ] Test-connection note included above
-- [ ] Maintenance owner named
-- [ ] No competitor product names in manifest text or PR description
-- [ ] I understand external PRs are paused for v1.0.0 while the CLA clears legal review (see CONTRIBUTING.md) — this PR may sit until then
+- [ ] The manifest is valid JSON, and Flow lists the connector after a restart
+- [ ] At least one stream gives rows in a pipeline
+- [ ] It reads more than one page, if the API has pages
+- [ ] A wrong key shows a clear error
+- [ ] The rate limit of the API is in the manifest

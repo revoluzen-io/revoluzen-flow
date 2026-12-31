@@ -29,7 +29,8 @@ if TYPE_CHECKING:
 
 from pydantic import BaseModel, Field
 
-from revoluzen_flow.ir.schema import Workflow, Step, StepType, StepConnection
+from revoluzen_flow.ir.node_metadata import contract_for
+from revoluzen_flow.ir.schema import Workflow, Step, StepType, StepConnection, is_plugin_step_type
 
 
 # ---------------------------------------------------------------------------
@@ -204,8 +205,8 @@ class PreValidator:
 
         # Execute source nodes and collect output schemas
         schemas: dict[str, list[str]] = {}  # step_id -> list of column names
-        import duckdb  # method-scoped — first call pays import, rest hit sys.modules cache
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         # Executes source nodes: same file sandbox as a real run (server mode).
         from revoluzen_flow.security import sql_sandbox
         sql_sandbox.apply(conn, workflow, effective_data_dir)
@@ -371,7 +372,8 @@ class PreValidator:
 
         # Validate SQL syntax using DuckDB parser
         import duckdb  # method-scoped (Stage 2.5b)
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         try:
             # Create a dummy table so basic queries don't fail on missing tables
             conn.sql("CREATE TABLE __syntax_check (id INTEGER)")
@@ -427,7 +429,8 @@ class PreValidator:
             has_outputs = len(output_map.get(step.id, [])) > 0
 
             # Non-source nodes must have at least one input
-            if step.type not in _SOURCE_TYPES and not has_inputs:
+            if (step.type not in _SOURCE_TYPES and not has_inputs
+                    and not (is_plugin_step_type(step.type) and contract_for(step.type.value)["required"] == 0)):
                 checks.append(ValidationCheck(
                     step_id=step.id,
                     step_label=step.label or step.id,
@@ -566,7 +569,8 @@ class PreValidator:
         """Validate a SQL expression against a dummy table to catch syntax errors."""
         checks: list[ValidationCheck] = []
         import duckdb  # method-scoped (Stage 2.5b)
-        conn = duckdb.connect(":memory:")
+        from revoluzen_flow.engine import spill_folder
+        conn = spill_folder.connect()
         try:
             # Create a minimal dummy table
             conn.sql("CREATE TABLE __t (dummy INTEGER)")

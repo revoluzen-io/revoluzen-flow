@@ -1,96 +1,93 @@
-# Revoluzen Flow Trust Pillars
+# Trust and your data
 
-Three pillars that define how Revoluzen Flow handles AI, why you can rely on it, and what evidence we provide for each claim.
+This page says where your data goes, what the AI can and cannot do, and where you can
+check it in the code. Flow is open source, so you do not have to take our word for it.
 
-This is the **user-facing** summary. For implementation details, see the [AI boundary contract](ai-boundary-contract.md) and [Performance budgets](performance.md).
+## Your data stays with you
 
-The deterministic kernel, sanitization gateway, dry-run defaults, replay-safe trace, and confirmation cards are all live in this build.
+- Flow runs on your computer or server. We do not host it and cannot see it.
+- Data leaves your computer only when you set that up: a destination in a pipeline, an
+  alert, an AI provider or a backup to the cloud.
+- Anonymous error reports are off. You can turn them on in **Settings → Privacy**.
+  [What a report has](#what-an-error-report-has).
+- Saved passwords and keys are encrypted.
+  [How passwords are stored](user-guides/connections.md#how-passwords-are-stored)
+  explains it.
 
----
+## AI is optional
 
-## Pillar 1 — Deterministic core, probabilistic support
+Pipelines run without AI. No model decides what happens to your data, unless you add
+an AI step to a pipeline yourself.
 
-### The claim
-Revoluzen Flow is a **code-first** pipeline orchestrator. AI assists; AI never decides. Every action that touches your data passes through deterministic code paths. The AI layer suggests; humans confirm — via the inline confirmation card before any write.
+If you use Flow Assistant, you choose the model:
 
-### How it works
-- The core execution engine is deterministic Python — no LLM in the data path. AI enters your data flow only if you explicitly add an AI node (e.g. AI Enrich / Embedder); every built-in source, transform, and sink runs no model.
-- AI features (Builder Co-Pilot, transform helper, root-cause analysis, pre-publish review, mailing summaries) produce **suggestions** rendered as cards. Nothing is written to your environment without an explicit confirmation step.
-- Every AI-callable tool falls back to a deterministic implementation when no LLM provider is configured. Revoluzen Flow remains fully functional in zero-LLM mode.
-- High-impact write tools (create_schedule, send_to_destination, publish, alert changes) default to **dry-run mode** until they pass an internal reliability threshold.
+- **None.** Simple requests are read by fixed rules.
+- **On your own computer**, with Ollama. Nothing is sent out.
+- **A cloud provider**, with your own API key. Requests go from your computer to that
+  provider.
 
-### Proof artifacts
-| Artifact | Where |
+## What is sent to a cloud provider
+
+Before a request goes to a model, Flow:
+
+- removes fields with names such as `password`, `secret` and `token`
+- hides email addresses, phone numbers, card numbers and similar values
+- limits the size of the request
+
+This lowers the risk, but no filter finds everything. If your data must not leave your
+network, use a model on your own computer.
+
+For OpenAI and services that work the same way, Flow also asks the provider not to
+store the request. What a provider does with your data is in your contract with that
+provider. We cannot promise it for them.
+
+The [AI data rules](ai-boundary-contract.md) list what each tool may send.
+
+## The AI asks before it changes anything
+
+- Flow Assistant shows what it wants to do and waits for you to confirm.
+- A pipeline that it writes is a draft. Nothing is saved until you accept it.
+- **Insights → Activity** lists every AI request, with the model, the tokens and the
+  result. Open one to see its steps.
+
+## Check it in the code
+
+| What | Where |
 |---|---|
-| Tool tier registry showing which tools are read / safe-write / high-impact-write | `backend/revoluzen_flow/ai/tools/registry.py` (tiers declared per tool in `backend/revoluzen_flow/ai/tools/__init__.py`) |
-| Confirmation card behavior in pre-publish review | `docs/user-guides/projects.md`, `docs/user-guides/pipelines.md` |
-| Test suite proving deterministic fallback works without an LLM | `backend/tests/ai/` |
-| Architecture invariant: no agent write without idempotency + confirmation | `backend/tests/architecture/test_invariants.py` |
+| Removing private data before a request | [`ai/sanitize.py`](../backend/revoluzen_flow/ai/sanitize.py) |
+| What each AI tool may do | [`ai/tools/`](../backend/revoluzen_flow/ai/tools/) |
+| The record of AI requests | [`ai/trace_store.py`](../backend/revoluzen_flow/ai/trace_store.py) |
+| Encryption of passwords | [`security/encryptor.py`](../backend/revoluzen_flow/security/encryptor.py) |
+| Tests that guard these rules | [`tests/architecture/test_invariants.py`](../backend/tests/architecture/test_invariants.py) |
 
----
+## What an error report has
 
-## Pillar 2 — Data sovereignty
+Flow sends one only if you turned error reports on.
 
-### The claim
-Your data does not leave your environment unless you explicitly enable a managed LLM provider. When you do enable one, you control exactly what fields can be sent, you get the no-training guarantee, and you can switch back to a local model at any time.
-
-### How it works
-- **Two default deployment modes:**
-  1. **Zero-LLM:** all AI features fall back to deterministic implementations. No external calls.
-  2. **BYO key:** your own Anthropic / OpenAI / Ollama key. Revoluzen Flow routes calls through your account using your credentials.
-- **Per-tool field allowlist** enforced in `sanitize_for_llm()`. Only fields declared in each tool's schema can be sent. The full per-tool send-rules table lives in the [AI boundary contract](ai-boundary-contract.md).
-- **PII redaction** applies on input AND output. Configurable redaction patterns.
-- **No-training flags** set on every API call to managed providers. Provider list reviewed each release.
-- Credentials are encrypted at rest; the same redaction rules keep them out of LLM payloads.
-
-### Proof artifacts
-| Artifact | Where |
+| Field | Example |
 |---|---|
-| Per-tool send-rules table | `docs/ai-boundary-contract.md` section 2 |
-| Universal denylist | `docs/ai-boundary-contract.md` section 3 |
-| `sanitize_for_llm()` implementation | `backend/revoluzen_flow/ai/sanitize.py` |
-| Provider no-training configuration | `backend/revoluzen_flow/planner/ai_client.py` |
-| Architecture invariants for size caps and tenant isolation | `backend/tests/architecture/test_invariants.py` |
+| `event_type` | `crash`, `startup` or `shutdown` |
+| `revoluzen_flow_version` | `1.0.1` |
+| `python_version` | `3.11.7` |
+| `os_family` | `Windows`, `Linux` or `Darwin` |
+| `feature_flags` | Which optional features are on |
+| `exception_type` | The type of error, for a crash |
+| `stack_trace` | Where in Flow's own code it happened, for a crash |
+| `installation_id` | A random number for your install |
 
----
+It never has your data, SQL, settings, passwords, API keys, names or AI messages. The code
+is in [`telemetry/`](../backend/revoluzen_flow/telemetry/).
 
-## Pillar 3 — Full observability
+## What we do not claim
 
-### The claim
-Every AI suggestion and every tool call is logged with a trace ID. You can replay any agent run, see exactly what was sent and what came back (as hashes — never raw values), and inspect the trace inline.
+- AI suggestions can be wrong. That is why you confirm them.
+- Hiding private data does not catch every case.
+- Text inside your data can try to mislead a model. Flow treats data as data and asks
+  you to confirm changes, which lowers the risk but does not remove it.
+- A small model on your computer is less capable than a large one in the cloud.
 
-### How it works
-- **Replay-safe trace per agent run.** Every step records: `tool_name`, `tool_tier`, `input_hash` (SHA-256 of canonicalized input), `output_hash`, `timestamp`, `latency_ms`, `tokens_in`, `tokens_out`, `decision_reason` (up to 120 chars), `redactions_applied` (counts and categories only — never raw values), `outcome` (one of: success / llm_failure / tool_failure / policy_block / timeout / user_rejection), `policy_rules_fired`.
-- **Tool-call audit log** is append-only.
-- **Cost visibility per run** rendered inline (`~{N} tokens · ~${cost}`).
-- **Trace retention** is best-effort, capped by SQLite size.
+## Read next
 
-### Proof artifacts
-| Artifact | Where |
-|---|---|
-| Trace schema definition | `docs/ai-boundary-contract.md` section 8 |
-| Trace store implementation | `backend/revoluzen_flow/ai/trace_store.py` |
-| Trace UI panel | `frontend/src/components/pages/ActivityPage.tsx` (Insights → Activity: each AI request, from Flow Assistant or another feature, with model, tokens, estimated cost and result; open a row for its steps) |
-| Cost indicator in agent response | inline in chat UI |
-| Architecture invariant: no tool call without an audit event | `backend/tests/architecture/test_invariants.py` |
-
----
-
-## What this trust framework gives you
-
-| You ask | We answer | Evidence |
-|---|---|---|
-| "Is your AI deterministic?" | The kernel is. AI suggests; deterministic code executes. | Pillar 1 |
-| "Where does my data go?" | Only what's in the per-tool send-rules table; with no-training flags set | Pillar 2 |
-| "Can I audit?" | Every run produces a hashed, inspectable trace | Pillar 3 |
-| "What if AI does the wrong thing?" | Confirmation gate before every write; full trace; idempotency on writes; dry-run mode default | Pillars 1 + 3 |
-| "What if my LLM provider fails?" | Deterministic fallback runs; no degradation of pipeline execution | Pillar 1 |
-
----
-
-## What this framework does **not** claim
-
-- We do not claim AI suggestions are always correct. They are suggestions. Confirmation gates exist because we know suggestions can be wrong.
-- We do not claim a local LLM matches frontier-model quality. Smaller models are weaker; the trade-off is sovereignty.
-- We do not claim zero risk under prompt injection. We claim defense-in-depth: trust-boundary invariant, schema validation, output redaction, confirmation gates. Risk reduction, not elimination.
-- We do not claim PII redaction is exhaustive. You should configure additional patterns specific to your data classification.
+- [Privacy](../PRIVACY.md)
+- [Security and compliance](compliance.md)
+- [Report a security problem](../SECURITY.md)

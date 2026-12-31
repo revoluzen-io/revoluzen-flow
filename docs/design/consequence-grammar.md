@@ -1,5 +1,8 @@
 # DESIGN — Consequence Grammar (Revoluzen Flow)
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 > **Status:** Draft (2026-05-19). Locked as the foundation artifact for the "reasoning data workspace" North Star. Implementation gated on post-v1.0.
 >
 > **Scope:** OSS. Plus may extend the grammar with governance-specific categories later (reserved namespace, section 10).

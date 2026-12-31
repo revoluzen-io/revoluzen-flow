@@ -1,113 +1,74 @@
-# Idempotency keys for external sinks
+# Avoid sending things twice
 
-External sinks (email, webhook, REST API, Kafka, Slack) fire **real-world
-side effects** per row: an email gets sent, a webhook gets POSTed, a
-Slack channel gets pinged. Revoluzen Flow's frontend idempotency classifier
-correctly marks these red — see [`docs/connectors.md`](connectors.md)
-and the badge in the canvas — and backfills refuse to auto-replay
-them.
+A pipeline can run again: you press Run a second time, a retry starts, or a
+backfill repeats a period. For a table this is easy to make safe. For an email,
+a Slack message or an API call it is not, because Flow cannot take back something
+it already sent.
 
-But there are still three cases where duplicates can slip through:
+## What Flow does today
 
-1. The operator **acknowledges** the unsafe-sink warning and runs the
-   backfill anyway (e.g. for a "send daily digest" pipeline where
-   re-firing on every window is the whole point of the second window).
-2. A pipeline **partially fails** mid-run — half the rows fired, then
-   an error. The retry re-fires all rows including the ones the first
-   pass already sent.
-3. A scheduled run **double-fires** because of an operator restart or
-   a watchdog re-dispatch.
+| Destination | When the pipeline runs again |
+|---|---|
+| Table, with **merge** or **replace** | The table ends up the same |
+| Table, with **append** | The rows are added again |
+| Email, webhook, API, Kafka and other streams and queues | Everything is sent again, unless you set a key (see below) |
+| Slack, Teams, Send Email and HTTP Request steps | Everything is sent again |
 
-Idempotency keys close that gap. Set an `idempotency_key` template on
-the sink and Revoluzen Flow will skip rows it has already fired for —
-regardless of which run, which window, or how long ago.
+A [backfill](RELIABILITY.md#backfilling-the-same-dates) checks the destinations
+before it starts. It refuses the ones that are not safe to repeat, unless you
+allow them.
 
-## How it works
+## Leave out the rows that were sent before
 
-1. You set `idempotency_key` on the sink to a `{column}`-substituted
-   string. Example: `"{user_id}|{event_type}|{event_date}"`.
-2. For every row, Revoluzen Flow renders the template against the row, hashes
-   the result with SHA-256, and looks it up in the per-pipeline
-   `sink_idempotency` table inside `revoluzen_flow.db`.
-3. If the (pipeline, sink_step, hash) tuple was recorded within the
-   TTL, the row is **skipped** — the side effect is not fired.
-4. Otherwise the side effect fires and the hash is **recorded** with a
-   TTL (default 30 days).
+These destinations have the setting **Send Each Row Once, by Key**: Email, API,
+Webhook, Kafka, Kinesis, SQS, Pub/Sub, Event Hubs, MQTT, RabbitMQ, NATS and Pulsar.
 
-The skip is reported in the step log: `Sent 8 / Skipped 12 (idempotent
-dedupe)`.
+1. Open the destination step.
+2. In **Send Each Row Once, by Key**, enter the column that identifies a row, in
+   braces: `{order_id}`. You can use more than one: `{customer_id}|{day}`.
+3. If you need to, change **Remember Sent Rows (days)**. It is 30 to start with.
 
-## Configuring the key
+Flow remembers the keys that this step has sent. Later runs, retries and backfills
+leave those rows out. When no rows are left, nothing is sent.
 
-Every external sink (email, webhook, api, kafka, slack) accepts the
-same two params:
+- If two rows in one run have the same key, only the first is sent.
+- A row whose key columns are all empty is always sent.
+- If a column in the key is not in the data, the step stops before it sends anything.
+- After the number of days, a row with the same key is sent again.
+- Each step in each pipeline has its own memory. A copy of a pipeline starts with
+  an empty one.
+- The rows still go on to the next step, including the ones that were left out.
 
-| Param | Type | Default | Notes |
-|---|---|---|---|
-| `idempotency_key` | string | `""` (off) | `{column}` template; empty = no dedup |
-| `idempotency_ttl_days` | int | `30` | Per-row TTL; rows seen this long ago are eligible to re-fire |
+**It cannot rule out every repeat.** Flow remembers a row after it is sent. If Flow
+stops between the two, that row is sent again next time. Streams and queues are
+remembered in groups of up to 1,000 rows, so a failure can repeat up to that many.
+When a second copy would do harm, the receiving system must check for it too.
+Include a unique id in every message, so that it can.
 
-### Pick the right key
+## For the other steps
 
-A good key uniquely identifies "the semantic event we don't want to
-re-fire". Examples:
+Slack, Teams, Send Email and HTTP Request steps do not have this setting. Keep your
+own list of what you have sent:
 
-| Sink | Goal | `idempotency_key` |
-|---|---|---|
-| Order-confirmation email | One email per order, ever | `{order_id}` |
-| Daily digest email | One per recipient per day | `{user_id}|{digest_date}` |
-| Webhook for new signups | One POST per signup | `{signup_id}` |
-| Slack "build broke" alert | One per failed build SHA | `{repo}|{commit_sha}` |
-| Generic event stream → Kafka | At-most-once per source event id | `{event_id}` |
+1. Add a **Source** for a table that holds the ids you already sent, for example
+   `sent_orders`. Create it empty the first time.
+2. Add a **Join** between your rows and that table on the id. Choose the **anti**
+   join, which keeps only the rows that are not in the table.
+3. Send those rows.
+4. Write their ids to `sent_orders` with **merge** on the id.
 
-Bad keys:
-- ❌ `static-string` — dedup catches everything after the first row, ever
-- ❌ `{now}` or `{run_id}` — changes every run, dedup catches nothing
-- ❌ A column that's `NULL` for some rows — all NULLs collide on the
-  empty-string render
+## Choose a good id
 
-## Storage & retention
+| You send | Use |
+|---|---|
+| An order confirmation | The order number |
+| A daily summary to each person | The person's id and the date |
+| A new sign-up to another system | The sign-up id |
 
-- **Location:** the operator's existing `revoluzen_flow.db` (table
-  `sink_idempotency`). No new files.
-- **Scope:** keyed by `(pipeline_id, sink_step_id, key_hash)` — two
-  different sinks with the same key don't collide, two different
-  pipelines don't collide either.
-- **TTL:** `expires_at` per row. Lookup treats past `expires_at` as
-  not-seen and lets the sink re-fire (and record a fresh marker).
-  Stale rows are pruned lazily; there is no background sweeper today.
-- **Reset:** to clear a sink's dedup memory, delete the rows directly:
-  ```sql
-  DELETE FROM sink_idempotency
-   WHERE pipeline_id = 'wf_abc123'
-     AND sink_step_id = 'snk_email_digest';
-  ```
+Do not use the current time or the run id. They change on every run, so nothing
+would ever be left out.
 
-## Failure modes (and what Revoluzen Flow does)
+## Read next
 
-The store is **best-effort**: a failure to read or write the dedup
-record never blocks a sink from firing. The reasoning: duplicates are
-the failure mode this feature is designed to *prevent*, but a hard
-failure of the dedup store must never *cause* a duplicate either. If
-the lookup throws, Revoluzen Flow logs a warning and fires the sink as if no
-key were set.
-
-This means the absolute worst case is the same as today: a duplicate
-side effect on retry. The expected case — store is healthy — gives
-exactly-once semantics per `(pipeline, sink_step, key_hash)` within
-the TTL window.
-
-## Status (as of v1.0.0-rc)
-
-- ✅ Dedup store + helpers shipped (`revoluzen_flow/sinks/dedupe_store.py`,
-  `revoluzen_flow/sinks/idempotency_helper.py`).
-- ✅ SQLite schema migration shipped (`sink_idempotency` table).
-- ✅ Main.py wiring shipped — store is bound on backend startup.
-- ⏳ Sink integration: the `idempotency_key` param needs to be added
-  to each of the 5 external sinks (`EmailSinkNode`, `WebhookSinkNode`,
-  `ApiSinkNode`, `KafkaSinkNode`, `SlackNotifyNode`). Until that
-  lands, configuring the param has no effect — the sink still fires
-  every row. Tracked in the roadmap.
-
-For the current per-sink wiring status check
-`backend/revoluzen_flow/nodes/sinks.py` and `backend/revoluzen_flow/nodes/flow_control.py`.
+- [Reliability](RELIABILITY.md): what happens when a run fails or runs twice
+- [Steps](nodes.md): Join, Destination and the other steps

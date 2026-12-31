@@ -1,5 +1,8 @@
 # Design: Sprint 1 — Bulk loaders + Checkpoint + SCD2
 
+> **Working note.** This page is for people who build Flow, and parts of it can be out of
+> date. To use Flow, start with the [documentation](../readme.md).
+
 **Status:** Design — implementation pending (blocked on F0.1 manifest v2 for sink-side schema)
 **Owner:** Revoluzen Flow core
 **Estimated effort:** ~2 weeks total (one engineer, focused)

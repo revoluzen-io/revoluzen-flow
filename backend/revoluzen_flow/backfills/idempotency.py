@@ -29,12 +29,16 @@ _TABLE_LIKE_SINKS = {
 # File sinks default to REPLACE; append-mode flips to risky.
 _FILE_SINKS = {
     "csv_sink", "json_sink", "excel_sink", "file_sink",
-    "s3_sink", "adls_gen2_sink", "azure_blob_sink", "gcs_sink",
+    "adls_gen2_sink", "azure_blob_sink", "gcs_sink",
     "sharepoint_sink", "onedrive_sink", "gdrive_sink",
     "dropbox_sink", "box_sink",
     # Always replaces its one file, so every re-run leaves the same result.
     "pipeline_output",
 }
+
+# Upload one file and replace the one that was there, whatever mode was saved.
+_UPLOAD_SINKS = {"s3_sink", "ftp_sink"}
+_UPLOAD_CONNECTORS = {"s3", "ftp", "sftp"}
 
 # Sinks that always fire a real-world side effect on every run.
 _EXTERNAL_SINKS = {
@@ -73,6 +77,10 @@ def classify(step_type: str, params: dict[str, Any] | None = None) -> Idempotenc
 
     mode_raw = p.get("mode") or p.get("write_mode") or ""
     mode = str(mode_raw).lower()
+
+    connector = str(p.get("connector_type") or "").strip().lower()
+    if step_type in _UPLOAD_SINKS or (step_type == "destination" and connector in _UPLOAD_CONNECTORS):
+        return "replace"
 
     if step_type in _TABLE_LIKE_SINKS:
         if mode in ("replace", "overwrite", "create", "truncate"):
