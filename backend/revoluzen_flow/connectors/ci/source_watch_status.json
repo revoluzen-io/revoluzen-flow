@@ -1,14 +1,14 @@
 {
-  "generated_at": "2027-01-01T13:20:53.681495+00:00",
+  "generated_at": "2027-01-02T11:52:49.572959+00:00",
   "signals": [
     {
       "connector_id": "asana",
       "fingerprint": "e2625995172bb2bc45a6720ee18f3a97fdec8422556b97b7f1d1f65543993596",
       "kind": "spec",
       "observed": "e2625995172b",
-      "pinned": "54a502a61303",
-      "severity": "warn",
-      "summary": "vendor's published API spec changed since the last run"
+      "pinned": null,
+      "severity": "info",
+      "summary": "spec unchanged"
     },
     {
       "connector_id": "github",
