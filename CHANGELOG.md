@@ -10,7 +10,7 @@ follows the compatibility rules documented there.
 
 ## [Unreleased]
 
-## [1.1.0] — 2026-12-28
+## [1.1.0] — 2027-01-02
 
 Runs no longer lose or repeat rows without saying so, Flow Assistant can change
 the pipelines you have, and pipelines can start from a file, another pipeline or
