@@ -24,7 +24,7 @@ SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 REPO_ROOT="$( cd "$SCRIPT_DIR/../.." && pwd )"
 # 2026-10-28: was hardcoded "1.0.0", so every build produced a 1.0.0 package
 # no matter the tag. Read it from pyproject.toml, the way the Linux scripts do.
-VERSION="$(grep -m1 -E '^version = "' "$REPO_ROOT/pyproject.toml" | sed -E 's/^version = "([^"]+)"/\1/')"
+VERSION="$(grep -m1 -E '^version = "' "$REPO_ROOT/pyproject.toml" | tr -d '\r' | sed -E 's/^version = "([^"]+)"/\1/')"
 [[ -n "$VERSION" ]] || { echo "could not read version from pyproject.toml"; exit 1; }
 SIGN=""
 IDENTITY=""

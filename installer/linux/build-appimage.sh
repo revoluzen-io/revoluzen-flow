@@ -25,7 +25,7 @@ REPO_ROOT="$( cd "$SCRIPT_DIR/../.." && pwd )"
 # Read the version from pyproject.toml rather than hardcoding it — a stale
 # literal here silently ships a package whose filename and metadata disagree
 # with the code inside it.
-VERSION="$(grep -m1 -E '^version = "' "$REPO_ROOT/pyproject.toml" | sed -E 's/^version = "([^"]+)"/\1/')"
+VERSION="$(grep -m1 -E '^version = "' "$REPO_ROOT/pyproject.toml" | tr -d '\r' | sed -E 's/^version = "([^"]+)"/\1/')"
 [[ -n "$VERSION" ]] || { echo "could not read version from pyproject.toml"; exit 1; }
 ARCH="x86_64"
 PKG_NAME="revoluzen-flow"

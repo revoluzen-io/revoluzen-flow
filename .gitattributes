@@ -7,6 +7,9 @@
 *.command      text eol=lf
 Makefile       text eol=lf
 
+# The installer scripts read the version from it on Linux and macOS.
+pyproject.toml text eol=lf
+
 # macOS pkgbuild scripts (no extension)
 installer/macos/scripts/preinstall   text eol=lf
 installer/macos/scripts/postinstall  text eol=lf
